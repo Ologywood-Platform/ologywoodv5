@@ -1,6 +1,8 @@
 import { trpc } from "@/lib/trpc";
 import { TRPCClientError } from "@trpc/client";
 import { useCallback, useEffect, useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearPrivateSession, usePrivacySession } from "@/lib/messaging/privacy";
 import { requestAudioCleanup } from "@/lib/audioSession";
 
 type UseAuthOptions = {
@@ -12,6 +14,8 @@ export function useAuth(options?: UseAuthOptions) {
   const { redirectOnUnauthenticated = false, redirectPath = '/' } =
     options ?? {};
   const utils = trpc.useUtils();
+  const queryClient = useQueryClient();
+  const privacy = usePrivacySession();
 
   const meQuery = (trpc.auth.me as any).useQuery(undefined, {
     retry: 2, // Retry twice on failure (important for mobile network blips)
@@ -30,6 +34,7 @@ export function useAuth(options?: UseAuthOptions) {
   });
 
   const logout = useCallback(async () => {
+    clearPrivateSession(queryClient);
     requestAudioCleanup();
     try {
       await logoutMutation.mutateAsync();
@@ -42,11 +47,12 @@ export function useAuth(options?: UseAuthOptions) {
       }
       throw error;
     } finally {
+      clearPrivateSession(queryClient);
       localStorage.removeItem("manus-runtime-user-info");
       (utils.auth.me as any).setData?.(undefined, null);
       (utils.auth.me as any).invalidate?.();
     }
-  }, [logoutMutation, utils]);
+  }, [logoutMutation, utils, queryClient]);
 
   const state = useMemo(() => {
     localStorage.setItem(
@@ -54,13 +60,15 @@ export function useAuth(options?: UseAuthOptions) {
       JSON.stringify(meQuery.data)
     );
     return {
-      user: meQuery.data ?? null,
+      user: privacy.locked || privacy.viewerId !== meQuery.data?.id ? null : meQuery.data ?? null,
       loading: meQuery.isLoading || logoutMutation.isPending,
       error: meQuery.error ?? logoutMutation.error ?? null,
-      isAuthenticated: Boolean(meQuery.data),
+      isAuthenticated: !privacy.locked && privacy.viewerId === meQuery.data?.id && Boolean(meQuery.data),
     };
   }, [
     meQuery.data,
+    privacy.locked,
+    privacy.viewerId,
     meQuery.error,
     meQuery.isLoading,
     logoutMutation.error,

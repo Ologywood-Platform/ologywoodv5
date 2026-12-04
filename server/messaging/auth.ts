@@ -1,3 +1,4 @@
+import { grantLossGeneration, type GrantHistoryEntry } from "../services/billingAuthorizationGeneration";
 import type { User, UserSubscription } from "../../drizzle/schema";
 import { getEffectiveSubscriptionTier } from "../../shared/subscriptionEntitlements";
 import { resolveComplimentarySubscription } from "../services/complimentaryAccessResolution";
@@ -141,16 +142,16 @@ export async function entitlement(s: Sql, userId: number) {
     new Date(s.now)
   );
   const tier = getEffectiveSubscriptionTier(projection, new Date(s.now));
-  // A changed entitlement period/source requires explicit staff/grant review, even if
-  // no messaging request happened during the lapse. Owner access never depends on this key.
-  const key = hash({
-    tier,
-    source: projection?.accessSource ?? "billing",
-    grantRevision: grant?.revision ?? 0,
-    periodStart: subscription?.currentPeriodStart,
-    periodEnd: subscription?.currentPeriodEnd,
-    trialEnd: subscription?.trialEndsAt,
-  });
+  // Billing renewal dates and access-source switches are not authorization
+  // generations. A persisted effective Enterprise loss is; re-upgrade requires
+  // explicit member/grant review instead of silently restoring delegation.
+  const billingRevision = await one<{ authorizationRevision: number }>(s,
+    "SELECT authorizationRevision FROM billing_projections WHERE userId=?", [userId]);
+  const grantEvents = await s.rows<GrantHistoryEntry>(
+    "SELECT id,action,tier,expiresAt,createdAt FROM complimentary_access_events WHERE userId=? ORDER BY id ASC", [userId]);
+  const grantGeneration = grantLossGeneration(grantEvents);
+  const key = hash({ tier, authorizationRevision: billingRevision?.authorizationRevision ?? 1,
+    ...(grantGeneration ? { grantLossGeneration: grantGeneration } : {}) });
   return { tier, key };
 }
 export async function workspaceAccess(

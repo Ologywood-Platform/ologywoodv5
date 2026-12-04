@@ -790,13 +790,14 @@ describe("EDU audited recovery and product isolation", () => {
   it("resolves actual allowed plan products and refuses a product shared with Enterprise", async () => {
     const price = (key: string, product: string, amount: number) => ({
       id: `price_${key}`,
+      active: true,
       lookup_key: key,
       product,
       livemode: false,
       type: "recurring",
       currency: "usd",
       unit_amount: amount,
-      recurring: { interval: "month", interval_count: 1 },
+      recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
     });
     const prices = [
       price("artist_starter_monthly", "prod_starter", 900),
@@ -805,7 +806,7 @@ describe("EDU audited recovery and product isolation", () => {
     ];
     const list = vi.fn(async () => ({ data: prices, has_more: false }));
     const gateway = createEduStripeGateway(
-      { prices: { list } } as unknown as Stripe,
+      { prices: { list }, products: { retrieve: vi.fn(async (id: string) => ({ id, active: true, livemode: false })) } } as unknown as Stripe,
       "test"
     );
     expect(await gateway.resolvePlan("starter", "month")).toEqual({

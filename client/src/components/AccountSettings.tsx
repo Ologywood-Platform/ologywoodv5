@@ -78,8 +78,7 @@ export function AccountSettings() {
 
   const handleLogout = async () => {
     try {
-      await logoutMutation.mutateAsync();
-      logout();
+      await logout();
       navigate('/');
       toast.success('Logged out successfully');
     } catch (error) {

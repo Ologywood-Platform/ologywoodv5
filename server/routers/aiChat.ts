@@ -1,3 +1,4 @@
+import { MESSAGING_SUPPORT_GUIDANCE } from '../../shared/messagingHelp';
 import { z } from "zod";
 import { router, publicProcedure } from "../_core/trpc";
 import { invokeLLM } from "../_core/llm";
@@ -17,6 +18,9 @@ export const VIDEO_PORTFOLIO_MANAGEMENT_GUIDANCE = 'Open My Dashboard → Video 
 export const EVENT_TICKETING_GUIDANCE = 'To sell tickets, create or publish a public event, open its Ticket Management area, add ticket tiers with prices, quantities and per-order limits, and optionally add promo codes. No account is required to buy tickets: fans select tickets, enter an email for delivery, complete secure Stripe checkout, and receive a confirmation link with QR codes. In My Tickets, Active means the ticket is paid, valid, and not yet checked in; Used means the venue has already scanned it. Refunded, cancelled, and other unavailable states cannot be admitted. The confirmation screen shows the QR code, Add to Google Calendar, Add to Apple Calendar, and sharing buttons. Sharing sends only the public event link—never the order number, email, or QR code. On the event page, each tier shows availability and the purchase control becomes Sold Out when every active tier has no inventory. At the door, the event artist organizer or the event venue account opens Event Tickets → Door Check-In and scans the QR code from My Tickets, the confirmation page, or the saved PDF, or enters the full ticket code. A valid ticket is claimed once; full refunds invalidate tickets and reopen inventory. If a guest loses the page, use the private confirmation link from the ticket email.';
 
 const SYSTEM_PROMPT = `You are Ologywood's AI support assistant. You help users navigate the Ologywood platform — an artist booking and entertainment platform for artists, athletes, creators, venues, and fans.
+
+HUMAN MESSAGING (implemented UI; do not invent delivery features):
+${MESSAGING_SUPPORT_GUIDANCE}
 
 IMPORTANT RULES:
 - Be concise, friendly, and helpful. Keep responses under 150 words.
@@ -286,6 +290,7 @@ export const RIDER_UPLOAD_GUIDANCE = 'In My Riders → Uploaded Riders, choose U
 
 export function getCanonicalNavigationAnswer(message: string): string | null {
   const normalized = message.trim().toLowerCase();
+  if (/\b(inbox|message requests?|messaging|internal notes?|team inbox|saved repl(?:y|ies)|hidden requests?|follow-up reminders?)\b/.test(normalized)) return MESSAGING_SUPPORT_GUIDANCE;
   if ((/\b(photo|photos|image|images|gallery)\b/.test(normalized) && /\b(portfolio|profile)\b/.test(normalized)) || (/\b(show all|show less|scroll|collapse|expand)\b/.test(normalized) && /\b(music|videos?|songs?|profile)\b/.test(normalized))) return PROFILE_GALLERY_GUIDANCE;
   if (/\bvideo\s+portfolio\b|\bportfolio\s+videos?\b/.test(normalized) && /\b(edit|title|spelling|rename|reorder|arrange|order|move|guide|help)\b/.test(normalized)) return VIDEO_PORTFOLIO_MANAGEMENT_GUIDANCE;
   if (/\b(riders?|ryders?)\b/.test(normalized) && /\b(upload|pdf|manager|team|replace|document|private|default|permission|guide|help)\b/.test(normalized)) return RIDER_UPLOAD_GUIDANCE;

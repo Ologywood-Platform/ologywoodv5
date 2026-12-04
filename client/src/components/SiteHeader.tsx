@@ -19,12 +19,12 @@ import { CURRENT_TERMS_VERSION } from '@shared/terms';
 import { requestAudioCleanup } from '@/lib/audioSession';
 
 function LogoutButton({ onAction }: { onAction?: () => void }) {
-  const logoutMutation = (trpc.auth.logout as any).useMutation?.() || { mutateAsync: async () => {} };
+  const { logout, loading } = useAuth();
 
   const handleLogout = async () => {
     onAction?.();
     requestAudioCleanup();
-    await logoutMutation.mutateAsync();
+    await logout();
     localStorage.removeItem('manus-runtime-user-info');
     window.location.href = '/';
   };
@@ -35,10 +35,10 @@ function LogoutButton({ onAction }: { onAction?: () => void }) {
       size="sm"
       className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 text-sm w-full justify-start"
       onClick={handleLogout}
-      disabled={logoutMutation.isPending}
+      disabled={loading}
     >
       <LogOut className="h-4 w-4 mr-2" />
-      {logoutMutation.isPending ? 'Signing out...' : 'Sign Out'}
+      {loading ? 'Signing out...' : 'Sign Out'}
     </Button>
   );
 }

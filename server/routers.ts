@@ -5,6 +5,7 @@ import { adminProcedure, publicProcedure, protectedProcedure, router } from "./_
 import { z } from "zod";
 import { scheduleTimingSchema, scheduleDateSchema, scheduleTimezoneSchema, addCalendarDays } from "../shared/schedule";
 import { scheduleRouter } from "./routers/schedule";
+import { billingPlanChangeRouter } from "./routers/billingPlanChange";
 import { messagingRouter } from "./routers/messaging";
 import { legacyMessagingRouter } from "./routers/legacyMessaging";
 import { checkBookingScheduleRequest, confirmScheduledBooking, cancelScheduledBooking, setScheduledAvailability, deleteScheduledAvailability } from "./services/bookingScheduleService";
@@ -2733,6 +2734,7 @@ export const appRouter = router({
 
   // Subscription Management
   subscription: router({
+    planChange: billingPlanChangeRouter,
     // Get current user's subscription
     getMy: protectedProcedure.query(async ({ ctx }) => {
       try {
@@ -2774,14 +2776,26 @@ export const appRouter = router({
           try {
             assertSubscriptionCheckoutAllowed(await subscriptionTx.getCurrent(), effectiveAccess);
           } catch {
-            throw new TRPCError({ code: 'CONFLICT', message: 'You already have a subscription or complimentary access. Manage your current plan instead of starting another checkout.' });
+            throw new TRPCError({ code: 'CONFLICT', message: 'Use Subscription settings to review an exact plan-change quote. An ongoing subscription or complimentary access cannot start another checkout.' });
           }
 
+        // Fail closed on the approved catalog BEFORE customer/coupon/referral
+        // side effects. Missing prices must never create catalog entries.
+        if (!stripeClient) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Billing is unavailable; no checkout was created.' });
+        const { resolveApprovedPrice } = await import('./services/billingCatalog');
+        try { await resolveApprovedPrice(stripeClient, input.plan, input.interval); }
+        catch { throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'The approved plan price is unavailable. Contact billing support; no checkout was created.' }); }
+        if (input.plan === 'enterprise') {
+          const { billingRows } = await import('./services/billingStore');
+          const edu = await billingRows<{ id: number }>("SELECT id FROM edu_verifications WHERE userId=? AND (stripeCouponId IS NOT NULL OR stripeSubscriptionId IS NOT NULL OR (status='approved' AND COALESCE(graceUntil,verifiedUntil)>CURRENT_TIMESTAMP)) LIMIT 1", [ctx.user.id]);
+          if (edu.length) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Enterprise does not have an EDU discount. Review the discount transition with billing support; no full-price checkout was created.' });
+        }
         // Get or create Stripe customer
         const customerId = await getOrCreateStripeCustomer({
           email: ctx.user.email || '',
           name: ctx.user.name || undefined,
           userId: ctx.user.id.toString(),
+          existingCustomerId: (await subscriptionTx.getCurrent())?.stripeCustomerId,
         });
 
         let couponId: string | undefined;
@@ -3135,6 +3149,7 @@ export const appRouter = router({
           if (customers.has_more) throw new TRPCError({ code: 'CONFLICT', message: 'Your billing records require support review.' });
           const candidates: import('stripe').default.Subscription[] = [];
           for (const customer of customers.data) {
+            if (customer.metadata.userId !== String(ctx.user.id)) continue;
             const subscriptions = await stripeClient.subscriptions.list({ customer: customer.id, status: 'all', limit: 100 });
             if (subscriptions.has_more) throw new TRPCError({ code: 'CONFLICT', message: 'Your billing records require support review.' });
             candidates.push(...subscriptions.data.filter(s => s.metadata?.userId === String(ctx.user.id) && s.metadata?.type !== 'fan_club_subscription'));

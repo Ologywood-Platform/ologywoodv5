@@ -2999,3 +2999,6 @@ export const eduBillingNoticeResolutions = mysqlTable('edu_billing_notice_resolu
 
 // Additive messaging foundation (migration is reviewed/applied separately).
 export * from "./schema-messaging";
+
+// Additive billing records: manual migration must be reviewed and applied separately.
+export * from "./schema-billing";

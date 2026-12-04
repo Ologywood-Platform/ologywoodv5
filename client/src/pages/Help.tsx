@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { messagingHelpArticles } from '@shared/messagingHelp';
 import { ChevronDown, Search, Mail, MessageCircle, Phone } from 'lucide-react';
 import SiteHeader from '@/components/SiteHeader';
 import ProfessionalToolbeltChecklist from '@/components/ProfessionalToolbeltChecklist';
@@ -15,6 +16,7 @@ interface FAQItem {
 }
 
 const faqItems: FAQItem[] = [
+  ...messagingHelpArticles,
   // Getting Started
   {
     id: 'getting-started-1',

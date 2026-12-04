@@ -2,12 +2,13 @@ import { getDefaultStripeApiKey } from './services/stripeWebhookMode';
 import Stripe from 'stripe';
 import { SUBSCRIPTION_PRODUCTS, PLAN_SLUG_MAP, type SubscriptionProductKey, type BillingInterval } from '../shared/products';
 import { createHash } from 'node:crypto';
+import { resolveApprovedPrice, singleBundle, type PaidPlan } from './services/billingCatalog';
 
 // Initialize Stripe only if API key is provided
 let stripe: Stripe | null = null;
 
 if (process.env.STRIPE_SECRET_KEY) {
-  stripe = new Stripe(getDefaultStripeApiKey());
+  stripe = new Stripe(getDefaultStripeApiKey(), { apiVersion: '2025-12-15.clover' });
 } else {
   console.warn('[Stripe] WARNING: STRIPE_SECRET_KEY is not set. Stripe functionality will be disabled.');
 }
@@ -21,76 +22,33 @@ export async function getOrCreateStripeCustomer(params: {
   email: string;
   name?: string;
   userId: string;
+  existingCustomerId?: string | null;
 }): Promise<string> {
   if (!stripe) {
     throw new Error('Stripe is not configured. Set STRIPE_SECRET_KEY environment variable.');
   }
+  if (params.existingCustomerId) {
+    const existing = await stripe.customers.retrieve(params.existingCustomerId);
+    if (existing.deleted || existing.metadata.userId !== params.userId) throw new Error('Stored billing customer requires ownership review');
+    return existing.id;
+  }
   const existingCustomers = await stripe.customers.list({
     email: params.email,
-    limit: 1,
+    limit: 100,
   });
 
-  if (existingCustomers.data.length > 0) {
-    return existingCustomers.data[0]!.id;
+  if (existingCustomers.has_more === false && existingCustomers.data.length === 1 && existingCustomers.data[0].metadata.userId === params.userId) {
+    return existingCustomers.data.find(c => c.metadata.userId === params.userId)!.id;
   }
 
+  if (existingCustomers.has_more || existingCustomers.data.length) throw new Error('Customer identity requires billing review');
   const customer = await stripe.customers.create({
     email: params.email,
     name: params.name,
     metadata: { userId: params.userId },
-  });
+  }, { idempotencyKey: `ologywood-customer:${params.userId}` });
 
   return customer.id;
-}
-
-/**
- * Resolve a Stripe Price ID for a given product and billing interval.
- * Creates the product + price in Stripe if it doesn't exist yet.
- */
-async function resolvePrice(
-  product: (typeof SUBSCRIPTION_PRODUCTS)[SubscriptionProductKey],
-  interval: BillingInterval = 'month'
-): Promise<string> {
-  if (!stripe) throw new Error('Stripe is not configured.');
-
-  const lookupKey = interval === 'year' ? product.yearlyLookupKey : product.lookupKey;
-  const amount = interval === 'year' ? product.priceYearly : product.priceMonthly;
-
-  // Try to find existing price by lookup key
-  const prices = await stripe.prices.list({
-    lookup_keys: [lookupKey],
-    limit: 1,
-  });
-
-  if (prices.data.length > 0) {
-    return prices.data[0]!.id;
-  }
-
-  // Try to find existing product by name, or create one
-  let stripeProductId: string;
-  const existingProducts = await stripe.products.list({ limit: 100 });
-  const existingProduct = existingProducts.data.find(p => p.name === product.name);
-  
-  if (existingProduct) {
-    stripeProductId = existingProduct.id;
-  } else {
-    const newProduct = await stripe.products.create({
-      name: product.name,
-      description: product.description,
-    });
-    stripeProductId = newProduct.id;
-  }
-
-  // Create the price
-  const stripePrice = await stripe.prices.create({
-    product: stripeProductId,
-    unit_amount: amount,
-    currency: product.currency,
-    recurring: { interval },
-    lookup_key: lookupKey,
-  });
-
-  return stripePrice.id;
 }
 
 /** Reuse only this account's standard-plan checkout, never an EDU session. */
@@ -100,7 +58,8 @@ export async function findReusableSubscriptionCheckout(params: {
 }): Promise<string | null> {
   if (!stripe) throw new Error('Stripe is not configured.');
   const sessions = await stripe.checkout.sessions.list({ customer: params.customerId, limit: 100 });
-  const plan = PLAN_SLUG_MAP[params.plan] || 'ARTIST_PROFESSIONAL';
+  const plan = PLAN_SLUG_MAP[params.plan];
+  if (!plan) throw new Error('Unsupported plan');
   const open = sessions.data.filter(session => session.mode === 'subscription' && session.status === 'open'
     && session.metadata?.userId === params.userId && !session.metadata?.eduVerificationId);
   for (const session of open) {
@@ -140,11 +99,16 @@ export async function createSubscriptionCheckoutSession(params: {
 
   // Resolve the product from the plan slug
   const planSlug = params.plan || 'professional';
-  const productKey = PLAN_SLUG_MAP[planSlug] || 'ARTIST_PROFESSIONAL';
+  const productKey = PLAN_SLUG_MAP[planSlug];
+  if (!productKey) throw new Error('Unsupported plan');
   const product = SUBSCRIPTION_PRODUCTS[productKey];
   const interval = params.interval || 'month';
 
-  const priceId = await resolvePrice(product, interval);
+  const priceId = (await resolveApprovedPrice(stripe, planSlug as PaidPlan, interval)).id;
+  const customer = await stripe.customers.retrieve(params.customerId);
+  if (customer.deleted || customer.metadata.userId !== params.userId) throw new Error('Billing customer ownership requires review');
+  const allSubscriptions = await stripe.subscriptions.list({ customer: params.customerId, status: 'all', limit: 100 });
+  if (allSubscriptions.has_more || allSubscriptions.data.some(s => s.metadata.type !== 'fan_club_subscription' && !['canceled','incomplete_expired'].includes(s.status))) throw new Error('Existing subscription must use plan-change review');
 
   const sessionParams: Stripe.Checkout.SessionCreateParams = {
     customer: params.customerId,
@@ -179,8 +143,9 @@ export async function createSubscriptionCheckoutSession(params: {
     sessionParams.discounts = [{ coupon: params.couponId }];
   }
 
-  // Only add trial if the product specifies trial days (monthly only)
-  if (product.trialDays > 0 && interval === 'month' && !params.couponId) {
+  // Eligibility is checked against complete provider history. A restart never resets a trial.
+  const eligibleForTrial = allSubscriptions.data.every(s => s.metadata.type === 'fan_club_subscription');
+  if (eligibleForTrial && product.trialDays > 0 && interval === 'month' && !params.couponId) {
     sessionParams.subscription_data!.trial_period_days = product.trialDays;
   }
 
@@ -207,11 +172,18 @@ export async function getSubscriptionStatus(subscriptionId: string) {
   }
   try {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-    const subData = subscription as any;
-    const priceItem = subData.items?.data?.[0]?.price;
+    const item = singleBundle(subscription);
+    const subData = subscription;
+    const priceItem = item.price;
     return {
       status: subscription.status,
-      currentPeriodEnd: subData.current_period_end ? new Date(subData.current_period_end * 1000) : new Date(),
+      currentPeriodStart: new Date(item.current_period_start * 1000),
+      currentPeriodEnd: new Date(item.current_period_end * 1000),
+      cancelAt: subData.cancel_at ? new Date(subData.cancel_at * 1000) : null,
+      canceledAt: subData.canceled_at ? new Date(subData.canceled_at * 1000) : null,
+      endedAt: subData.ended_at ? new Date(subData.ended_at * 1000) : null,
+      pendingUpdate: !!subData.pending_update,
+      scheduledChange: !!subData.schedule,
       cancelAtPeriodEnd: subData.cancel_at_period_end || false,
       trialEnd: subData.trial_end ? new Date(subData.trial_end * 1000) : null,
       priceAmount: priceItem?.unit_amount as number | undefined,

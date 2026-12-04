@@ -19,6 +19,7 @@ export const PRICING_TIERS = {
     features: {
       basicProfile: true,
       messaging: true,
+      teamMessaging: false,
       bookingCalendar: true,
       paymentProcessing: true,
       emailSupport: true,
@@ -51,6 +52,7 @@ export const PRICING_TIERS = {
     features: {
       basicProfile: true,
       messaging: true,
+      teamMessaging: false,
       bookingCalendar: true,
       paymentProcessing: true,
       emailSupport: true,
@@ -83,6 +85,7 @@ export const PRICING_TIERS = {
     features: {
       basicProfile: true,
       messaging: true,
+      teamMessaging: false,
       bookingCalendar: true,
       paymentProcessing: true,
       emailSupport: true,
@@ -116,6 +119,7 @@ export const PRICING_TIERS = {
     features: {
       basicProfile: true,
       messaging: true,
+      teamMessaging: true,
       bookingCalendar: true,
       paymentProcessing: true,
       emailSupport: true,

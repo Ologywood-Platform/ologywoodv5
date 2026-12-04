@@ -1,13 +1,17 @@
 import type Stripe from 'stripe';
 import type { InsertUserSubscription, UserSubscription } from '../../drizzle/schema';
-import { SUBSCRIPTION_PRODUCTS } from '../../shared/products';
+import { catalogIdentity, singleBundle, validatePrice, type BillingScope } from './billingCatalog';
+import { paymentEvidence, type BillingProjection } from './billingPaymentEvidence';
 import { getEffectiveSubscriptionTier, type SubscriptionEntitlementInput, type SubscriptionTier } from '../../shared/subscriptionEntitlements';
 
 export type BillingSubscriptionStatus = UserSubscription['status'];
-export type SubscriptionStripeClient = Pick<Stripe, 'subscriptions'>;
+export type SubscriptionStripeClient = Pick<Stripe, 'subscriptions'> & Partial<Pick<Stripe, 'invoices' | 'products'>>;
 export type SubscriptionWrite = Pick<InsertUserSubscription, 'userId'> & Partial<Omit<InsertUserSubscription, 'id' | 'userId' | 'createdAt'>>;
 export type SubscriptionTransaction = {
   getCurrent(): Promise<UserSubscription | null>;
+  getProjection?(): Promise<BillingProjection | null>;
+  hasIndependentEnterpriseAccess?(nextBilling: SubscriptionWrite): Promise<boolean>;
+  saveProjection?(projection: BillingProjection): Promise<void>;
   /** Compare the stored Stripe identity even while holding the user-row lock. */
   save(data: SubscriptionWrite, expectedStripeSubscriptionId: string | null, exists: boolean): Promise<void>;
 };
@@ -45,22 +49,7 @@ export function getStripeSubscriptionPeriod(subscription: Stripe.Subscription): 
 }
 
 export function resolveStripeSubscriptionTier(subscription: Stripe.Subscription): Exclude<SubscriptionTier, 'free'> {
-  const price = subscription.items.data[0]?.price;
-  const products = [
-    ['starter', SUBSCRIPTION_PRODUCTS.ARTIST_STARTER],
-    ['professional', SUBSCRIPTION_PRODUCTS.ARTIST_PROFESSIONAL],
-    ['enterprise', SUBSCRIPTION_PRODUCTS.ARTIST_ENTERPRISE],
-  ] as const;
-  // Current price lookup beats possibly stale metadata following a plan change.
-  const byLookup = products.find(([, product]) => price?.lookup_key === product.lookupKey || price?.lookup_key === product.yearlyLookupKey);
-  if (byLookup) return byLookup[0];
-  const byMetadata = products.find(([, product]) => subscription.metadata?.plan === product.key);
-  if (byMetadata) return byMetadata[0];
-  if (subscription.metadata?.plan === 'ARTIST_BASIC') return 'professional';
-  const byAmount = products.find(([, product]) => price?.currency === 'usd' && price.recurring
-    && (price.unit_amount === product.priceMonthly || price.unit_amount === product.priceYearly));
-  if (byAmount) return byAmount[0];
-  throw new Error('Cannot resolve a supported platform subscription plan');
+  return catalogIdentity(singleBundle(subscription).price).plan;
 }
 
 /** Do not replace active/trialing/past-due/paused or uncertain period-end billing. */
@@ -92,6 +81,7 @@ export type SynchronizeSubscriptionInput = {
   allowReplacement?: boolean;
   repository?: SubscriptionRepository;
   now?: Date;
+  expectedScope?: BillingScope;
 };
 
 /** Retrieve authoritative mode-specific Stripe state inside the serialized write; never persist an event snapshot. */
@@ -113,14 +103,36 @@ export async function synchronizeSubscription(input: SynchronizeSubscriptionInpu
     const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id;
     if (input.expectedCustomerId && customerId !== input.expectedCustomerId) throw new Error('Stripe customer identity mismatch');
     if (current?.stripeSubscriptionId === subscription.id && current.stripeCustomerId && current.stripeCustomerId !== customerId) throw new Error('Stored Stripe customer identity mismatch');
-    const status = mapStripeSubscriptionStatus(subscription.status, subscription.pause_collection != null);
+    const item = singleBundle(subscription);
+    const previous = await tx.getProjection?.() ?? null;
+    let scope = input.expectedScope;
+    if (!scope && input.stripeClient.invoices) {
+      const client = input.stripeClient as Stripe;
+      const account = await client.accounts.retrieve();
+      const { getDefaultStripeApiKey } = await import('./stripeWebhookMode');
+      const key = input.repository ? null : getDefaultStripeApiKey();
+      scope = { accountId: account.id, mode: key ? (key.startsWith('sk_live_') ? 'live' : 'test') : subscription.livemode ? 'live' : 'test' };
+    }
+    if (scope && subscription.livemode !== (scope.mode === 'live')) throw new Error('Subscription billing mode mismatch');
+    if (previous && scope && (previous.mode !== scope.mode || previous.accountId !== scope.accountId)) throw new Error('Stored billing account mismatch');
+    if (input.stripeClient.products) await validatePrice(input.stripeClient as Stripe, item.price, scope);
+    const observedTier = resolveStripeSubscriptionTier(subscription);
+    const proof = input.stripeClient.invoices ? await paymentEvidence(input.stripeClient as Stripe, subscription, scope, previous, now.getTime()) : { evidence: null, invoice: null };
+    let status = mapStripeSubscriptionStatus(subscription.status, subscription.pause_collection != null);
+    let tier: SubscriptionTier = observedTier;
+    if (status === 'active' && !proof.evidence) {
+      const old = previous?.payload.evidence;
+      const previousPaid = old && old.itemId === item.id && old.start <= item.current_period_start && old.end >= item.current_period_end;
+      if (previousPaid && current?.stripeSubscriptionId === subscription.id && current.status === 'active') tier = current.tier;
+      else status = 'paused'; // Active provider status alone is not payment proof.
+    }
     const period = getStripeSubscriptionPeriod(subscription);
     const terminated = subscription.status === 'canceled' || subscription.status === 'incomplete_expired';
     // Actual terminal status is proof of termination, unlike cancel_at_period_end.
     const endedAt = terminated ? stripeDate(subscription.ended_at) ?? stripeDate(subscription.canceled_at) ?? now : null;
     const state: SubscriptionWrite = {
       userId,
-      tier: resolveStripeSubscriptionTier(subscription),
+      tier,
       stripeSubscriptionId: subscription.id,
       stripeCustomerId: customerId,
       stripePriceId: subscription.items.data[0]?.price.id ?? null,
@@ -135,6 +147,18 @@ export async function synchronizeSubscription(input: SynchronizeSubscriptionInpu
       updatedAt: now,
     };
     await tx.save(state, current?.stripeSubscriptionId ?? null, current != null);
+    if (scope && tx.saveProjection) {
+      const oldEnterprise = getEffectiveSubscriptionTier(current, now) === 'enterprise';
+      const independentEnterprise = await tx.hasIndependentEnterpriseAccess?.(state) ?? false;
+      const lostEnterprise = oldEnterprise && !independentEnterprise && getEffectiveSubscriptionTier(state, now) !== 'enterprise';
+      await tx.saveProjection({ userId, subscriptionId: subscription.id, ...scope, providerStatus: subscription.status,
+        priceId: item.price.id, observedAt: now.getTime(), authorizationRevision: (previous?.authorizationRevision ?? 1) + (lostEnterprise ? 1 : 0),
+        payload: { itemId: item.id, periodStart: item.current_period_start, periodEnd: item.current_period_end, providerTier: observedTier,
+          cancelAtPeriodEnd: subscription.cancel_at_period_end, cancelAt: subscription.cancel_at, canceledAt: subscription.canceled_at, endedAt: subscription.ended_at,
+          trialEnd: subscription.trial_end, pendingUpdate: !!subscription.pending_update, scheduleId: typeof subscription.schedule === 'string' ? subscription.schedule : subscription.schedule?.id ?? null,
+          latestInvoiceId: proof.invoice?.id ?? null, latestInvoiceStatus: proof.invoice?.status ?? null, evidence: proof.evidence ?? previous?.payload.evidence ?? null },
+      });
+    }
     return { synced: true, subscription, state };
   });
 }
@@ -152,7 +176,7 @@ export function getSubscriptionCheckoutDecision(
   return canReplaceBillingSubscription(billing, now) ? { allowed: true } : { allowed: false, reason: 'existing_subscription' };
 }
 
-/** Parent must also use Stripe checkout idempotency and reuse open sessions; no schema exists for a durable pending checkout lock. */
+/** Checkout callers serialize the billing owner and reuse provider idempotency/open sessions. */
 export function assertSubscriptionCheckoutAllowed(billing: UserSubscription | null, effective: SubscriptionEntitlementInput | null, now = new Date()): void {
   const decision = getSubscriptionCheckoutDecision(billing, effective, now);
   if (!decision.allowed) throw new Error(decision.reason === 'complimentary_access'

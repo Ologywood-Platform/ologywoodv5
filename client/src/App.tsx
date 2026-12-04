@@ -43,6 +43,11 @@ const VenueBrowse = lazy(() => import("./pages/VenueBrowse"));
 const VenueProfileDetail = lazy(() => import("./pages/VenueProfileDetail"));
 const Messages = lazy(() => import("./pages/Messages"));
 const MessagesDetail = lazy(() => import("./pages/MessagesDetail"));
+const LegacyMessageRedirect = lazy(() => import("./pages/MessagesDetail").then(m => ({default:m.LegacyMessageRedirect})));
+const MessageRequestNew = lazy(() => import("./pages/MessageRequestNew"));
+const MessagingTeam = lazy(() => import("./pages/MessagingTeam"));
+const MessagingInvite = lazy(() => import("./pages/MessagingInvite"));
+const MessagingSettings = lazy(() => import("./pages/MessagingSettings"));
 const Riders = lazy(() => import("./pages/Riders"));
 const RiderTemplates = lazy(() => import("./pages/RiderTemplates").then(m => ({ default: m.RiderTemplates })));
 const EventCreate = lazy(() => import("./pages/EventCreate"));
@@ -315,7 +320,12 @@ function Router() {
           
           {/* Communication */}
           <Route path="/messages">{() => <PageErrorBoundary><Messages /></PageErrorBoundary>}</Route>
-          <Route path="/messages/:id">{(params: any) => <PageErrorBoundary><MessagesDetail {...params} /></PageErrorBoundary>}</Route>
+          <Route path="/messages/team/invite" component={MessagingInvite} />
+          <Route path="/messages/team" component={MessagingTeam} />
+          <Route path="/messages/settings" component={MessagingSettings} />
+          <Route path="/messages/new" component={MessageRequestNew} />
+          <Route path="/messages/thread/:threadId" component={MessagesDetail} />
+          <Route path="/messages/:id" component={LegacyMessageRedirect} />
           <Route path="/notifications" component={Notifications} />
           
           {/* Following */}

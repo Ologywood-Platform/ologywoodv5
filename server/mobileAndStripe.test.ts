@@ -145,10 +145,10 @@ describe('Stripe Checkout (server/stripe.ts)', () => {
     expect(content).toContain('PLAN_SLUG_MAP');
   });
 
-  it('should have a resolvePrice helper that creates products if needed', () => {
-    expect(content).toContain('resolvePrice');
-    expect(content).toContain('products.create');
-    expect(content).toContain('prices.create');
+  it('must resolve approved existing catalog prices without creating products or prices', () => {
+    expect(content).toContain('resolveApprovedPrice');
+    expect(content).not.toContain('products.create');
+    expect(content).not.toContain('prices.create');
   });
 
   it('should only add trial days when product specifies them', () => {

@@ -31,16 +31,22 @@ function stripeSubscription(overrides: Partial<Stripe.Subscription> = {}): Strip
   return {
     id: 'sub_current', object: 'subscription', customer: 'cus_mock', status: 'active',
     metadata: { userId: '7', plan: 'ARTIST_PROFESSIONAL' }, trial_end: null,
-    canceled_at: null, ended_at: null, pause_collection: null,
+    canceled_at: null, ended_at: null, pause_collection: null, livemode: false, latest_invoice: 'in_mock_paid',
     items: { object: 'list', has_more: false, url: '/mock', data: [{
-      id: 'si_mock', current_period_start: PAST.getTime() / 1000, current_period_end: FUTURE.getTime() / 1000,
-      price: { id: 'price_mock', lookup_key: 'artist_professional_monthly', unit_amount: 2900, currency: 'usd', recurring: { interval: 'month' } },
+      id: 'si_mock', quantity: 1, current_period_start: PAST.getTime() / 1000, current_period_end: FUTURE.getTime() / 1000,
+      price: { id: 'price_mock', active: true, type: 'recurring', lookup_key: 'artist_professional_monthly', unit_amount: 2900, currency: 'usd', recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' } },
     }] }, ...overrides,
   } as Stripe.Subscription;
 }
 function stripeMock(read: () => Stripe.Subscription | Promise<Stripe.Subscription>) {
   const retrieve = vi.fn(async () => read());
-  return { client: { subscriptions: { retrieve } } as unknown as SubscriptionStripeClient, retrieve };
+  return { client: { subscriptions: { retrieve },
+    accounts: { retrieve: vi.fn(async () => ({ id: 'acct_mock' })) },
+    invoices: { retrieve: vi.fn(async () => ({ id: 'in_mock_paid', status: 'paid', amount_remaining: 0, currency: 'usd', livemode: false, customer: 'cus_mock',
+      parent: { subscription_details: { subscription: (await read()).id } }, created: PAST.getTime()/1000, status_transitions: { paid_at: PAST.getTime()/1000 },
+      lines: { has_more: false, data: [{ amount: 2900, currency: 'usd', quantity: 1, livemode: false, parent: { subscription_item_details: { subscription_item: 'si_mock' } }, pricing: { price_details: { price: 'price_mock' } }, period: { start: PAST.getTime()/1000, end: FUTURE.getTime()/1000 } }] },
+    })) },
+  } as unknown as SubscriptionStripeClient, retrieve };
 }
 function memoryRepository(initial: UserSubscription | null = billing()) {
   let row = initial;
@@ -113,6 +119,8 @@ describe('typed authoritative subscription synchronization', () => {
   it('resolves current price over stale metadata, never guessing Professional for unknown prices', () => {
     const snapshot = stripeSubscription();
     snapshot.items.data[0].price.lookup_key = 'artist_starter_yearly';
+    snapshot.items.data[0].price.unit_amount = 9000;
+    snapshot.items.data[0].price.recurring!.interval = 'year';
     expect(resolveStripeSubscriptionTier(snapshot)).toBe('starter');
     snapshot.items.data[0].price.lookup_key = 'unknown';
     snapshot.items.data[0].price.unit_amount = 123;
@@ -223,7 +231,7 @@ describe('real repository contract with fully mocked mysql connection', () => {
     const statements: string[] = [];
     const execute = vi.fn(async (sql: string) => {
       statements.push(sql);
-      if (sql.startsWith('SELECT id FROM users')) return [options.userMissing ? [] : [{ id: 7 }], {}];
+      if (sql.startsWith('SELECT * FROM users')) return [options.userMissing ? [] : [{ id: 7 }], {}];
       if (sql.startsWith('SELECT * FROM user_subscriptions')) return [options.subscriptionMissing ? [] : [billing()], {}];
       if (options.outage) throw new Error('mock persistence outage');
       return [{ affectedRows: options.affectedRows ?? 1 }, {}];

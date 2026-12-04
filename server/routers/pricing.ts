@@ -12,7 +12,7 @@ import {
 import { getStripePriceLookupKey, STRIPE_PRICING } from "../config/stripePricing";
 
 const PRICING_FEATURES = [
-  "basicProfile", "messaging", "bookingCalendar", "paymentProcessing", "emailSupport",
+  "basicProfile", "messaging", "teamMessaging", "bookingCalendar", "paymentProcessing", "emailSupport",
   "mobileResponsive", "advancedProfile", "prioritySupport", "analytics", "riderBuilder",
   "contractTemplates", "paymentHistory", "bulkMessaging", "featuredProfile", "customBranding",
   "whiteLabel", "whiteLabelAdvanced", "sponsorShowcase", "sponsorAnalytics", "mediaKit",

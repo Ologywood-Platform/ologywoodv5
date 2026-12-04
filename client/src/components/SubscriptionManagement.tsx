@@ -1,3 +1,4 @@
+import { BillingPlanChange } from './BillingPlanChange';
 import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -41,7 +42,7 @@ const TIER_INFO: Record<SubscriptionTier, {
     color: 'text-amber-700',
     bgColor: 'bg-amber-50',
     icon: Crown,
-    description: 'Sponsor showcase, analytics, media kit, branded events',
+    description: 'Private team messaging, scoped assignments and notes; owner + 2 teammates',
   },
 };
 
@@ -303,6 +304,7 @@ export function SubscriptionManagement() {
     );
   }
 
+  const hasExistingBilling = !!subscription?.stripeSubscriptionId && !(['cancelled'].includes(subscription?.billingStatus ?? subscription?.status) && subscription?.currentPeriodEnd && new Date(subscription.currentPeriodEnd).getTime() <= Date.now());
   const tier: SubscriptionTier = subscription?.tier || 'free';
   const tierInfo = TIER_INFO[tier];
   const TierIcon = tierInfo.icon;
@@ -347,6 +349,10 @@ export function SubscriptionManagement() {
   };
 
   const handleUpgrade = (plan: 'starter' | 'professional' | 'enterprise') => {
+    if (hasExistingBilling) {
+      toastCtx.addInfo('Review a plan change', 'Use the exact quote form below. No second subscription checkout will be created.');
+      return;
+    }
     setActionLoading(`upgrade-${plan}`);
     const origin = window.location.origin;
     checkoutMutation.mutate({
@@ -401,6 +407,7 @@ export function SubscriptionManagement() {
       </CardHeader>
 
       <CardContent className="space-y-5">
+        {(stripeStatus?.pendingUpdate || stripeStatus?.scheduledChange) && <p className="rounded border border-amber-200 p-3 text-sm">{stripeStatus?.pendingUpdate ? 'Payment or authentication is still required for a pending change. The new plan is not active.' : 'A plan change is scheduled. Current qualifying access remains unchanged until its effective boundary.'}</p>}
         {/* Paused Banner */}
         {isPaused && (
           <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 space-y-2">
@@ -562,7 +569,8 @@ export function SubscriptionManagement() {
         {/* Actions */}
         <div className="space-y-3">
           {/* Plan selector — always show all tiers */}
-          {!cancelAtPeriodEnd && !isPaused && (
+          {hasExistingBilling && <BillingPlanChange onChanged={() => { void refetchSub(); void refetchStatus(); }} />}
+          {!hasExistingBilling && !cancelAtPeriodEnd && !isPaused && (
             <div className="space-y-3">
               <h4 className="text-sm font-medium text-slate-700">{tier === 'free' ? 'Choose a Plan' : 'Change Plan'}</h4>
               {/* Billing interval toggle */}
@@ -658,7 +666,7 @@ export function SubscriptionManagement() {
                     </div>
                     <div className="text-left">
                       <div className="text-sm font-medium text-gray-900">Enterprise</div>
-                      <div className="text-xs text-gray-500">Sponsor showcase, analytics, media kit, branded events</div>
+                      <div className="text-xs text-gray-500">Team messaging, scoped assignments and private notes; 3 total seats</div>
                     </div>
                   </div>
                   <div className="text-right">

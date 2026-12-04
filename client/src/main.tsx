@@ -9,6 +9,7 @@ import { exchangeSessionTokenFromHash } from "./lib/sessionTokenExchange";
 import { normalizeTrpcResponse } from "./lib/uploadResponse";
 
 import "./index.css";
+import { clearPrivateSession, observeViewer } from "./lib/messaging/privacy";
 
 // Android OAuth fallback: check for session token in URL hash before app renders.
 // If found, exchange it for a cookie and reload. This handles the case where
@@ -101,9 +102,14 @@ queryClient.getQueryCache().subscribe(event => {
   if (event.type === "updated" && event.action.type === "success") {
     // Reset auth failure counter on successful auth.me
     resetAuthFailureCounter(event.query.queryKey);
+    if (JSON.stringify(event.query.queryKey).includes('"auth","me"')) {
+      const value = event.query.state.data as { id?: number } | null;
+      observeViewer(queryClient, value?.id ?? null);
+    }
   }
   if (event.type === "updated" && event.action.type === "error") {
     const error = event.query.state.error;
+    if (error instanceof TRPCClientError && error.data?.code === "UNAUTHORIZED") clearPrivateSession(queryClient, false);
     redirectToLoginIfUnauthorized(error, event.query.queryKey);
     if (error instanceof TRPCClientError) {
       // Suppress known non-critical errors
@@ -119,6 +125,7 @@ queryClient.getQueryCache().subscribe(event => {
 });
 
 queryClient.getMutationCache().subscribe(event => {
+  if (event.type === "updated" && event.action.type === "pending" && JSON.stringify(event.mutation.options.mutationKey).includes('"auth","logout"')) clearPrivateSession(queryClient);
   if (event.type === "updated" && event.action.type === "error") {
     const error = event.mutation.state.error;
     // Mutations are user-initiated — redirect immediately on 401

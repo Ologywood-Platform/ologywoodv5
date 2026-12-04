@@ -165,7 +165,7 @@ const tiers: Tier[] = [
   },
   {
     name: "Enterprise",
-    description: "For talent with sponsors & brand deals",
+    description: "For teams coordinating bookings & conversations",
     monthlyPrice: "$79",
     yearlyPrice: "$790",
     yearlyMonthly: "$65.83",
@@ -177,6 +177,9 @@ const tiers: Tier[] = [
     planSlug: "enterprise",
     features: [
       { name: "Everything in Professional, plus:", included: true },
+      { name: "3 total workspace seats — owner + 2 teammates", included: true },
+      { name: "Scoped team messaging & assignments", included: true },
+      { name: "Private workspace notes & explicit staff grants", included: true },
       { name: "Sponsor Showcase — 5 sponsor slots on profile", included: true },
       { name: "Sponsor Analytics — impressions, clicks, CTR", included: true },
       { name: "Auto-generated Media Kit", included: true },
@@ -399,6 +402,13 @@ export default function Pricing() {
       navigate("/");
       return;
     }
+    if (subscription?.stripeSubscriptionId && !(
+      subscription?.status === 'cancelled' && subscription?.currentPeriodEnd && new Date(subscription.currentPeriodEnd).getTime() <= Date.now()
+    )) {
+      toastCtx.addInfo('Review your existing subscription', 'Use Subscription settings to preview the exact amount and effective date. No new checkout has been opened.');
+      navigate('/settings');
+      return;
+    }
     // Show comparison modal before checkout
     setPendingPlan(tier.planSlug);
     setShowCompareModal(true);
@@ -417,6 +427,7 @@ export default function Pricing() {
       setLoadingPlan(null);
       return;
     }
+    if (subscription?.stripeSubscriptionId && !(subscription?.status === 'cancelled' && subscription?.currentPeriodEnd && new Date(subscription.currentPeriodEnd).getTime() <= Date.now())) { navigate('/settings'); return; }
     if (!pendingPlan) return;
     const tierObj = tiers.find(t => t.planSlug === pendingPlan);
     if (tierObj) setLoadingPlan(tierObj.name);

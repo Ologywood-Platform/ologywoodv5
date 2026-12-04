@@ -68,11 +68,7 @@ function teams() {
           authRevision: 1,
           entitlementKey: hash({
             tier: "enterprise",
-            source: "billing",
-            grantRevision: 0,
-            periodStart: undefined,
-            periodEnd: undefined,
-            trialEnd: undefined,
+            authorizationRevision: 1,
           }),
         },
       ];

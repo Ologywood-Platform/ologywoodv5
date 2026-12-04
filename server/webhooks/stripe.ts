@@ -20,6 +20,7 @@ import { escapeFanEmailHtml, safeFanEmailHref, sanitizeFanEmailSubject } from '.
 import { captureCheckoutFanEmailBestEffort, getRealCheckoutSessionId, hasVerifiedCheckoutPayment } from '../services/purchaseFulfillmentSafety';
 import { commitReleasePurchase, validatePaidReleaseCheckout } from '../services/releasePurchaseFulfillmentService';
 import { trustedCheckoutOrigin } from '../services/trustedOrigin';
+import { processPlatformBillingEvent } from '../services/billingWebhookInbox';
 import { synchronizeSubscription } from '../services/subscriptionLifecycleService';
 
 export async function handleStripeWebhook(req: Request, res: Response) {
@@ -34,15 +35,24 @@ export async function handleStripeWebhook(req: Request, res: Response) {
 
   try {
     verifiedWebhook = verifyStripeWebhookEvent(req.body, sig);
-  } catch (err) {
-    console.error('[Stripe Webhook] Signature verification failed:', err);
-    return res.status(400).send(`Webhook Error: ${err instanceof Error ? err.message : 'Unknown error'}`);
+  } catch {
+    console.warn('[Stripe Webhook] Signature verification failed');
+    return res.status(400).send('Invalid webhook signature');
   }
 
   const { event, mode } = verifiedWebhook;
   console.log(`[Stripe Webhook] Processing ${mode} event ${event.id}: ${event.type}`);
 
   try {
+    const lifecycleType = event.type.startsWith('customer.subscription.') || event.type.startsWith('subscription_schedule.')
+      || ['invoice.paid','invoice.payment_failed','invoice.payment_action_required','invoice.finalization_failed','checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type);
+    const object = event.data.object as unknown as { mode?: string; metadata?: Record<string,string> };
+    const commerceCheckout = event.type.startsWith('checkout.') && (object.mode !== 'subscription' || object.metadata?.type === 'fan_club_subscription');
+    const fanClub = event.type.startsWith('customer.subscription.') && object.metadata?.type === 'fan_club_subscription';
+    if (lifecycleType && !commerceCheckout && !fanClub) {
+      const client = getStripeClientForWebhookMode(mode, { timeout: 15_000, maxNetworkRetries: 1 });
+      if (await processPlatformBillingEvent(event, client, { mode, accountId: '' })) return res.json({ received: true });
+    }
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session;
@@ -142,7 +152,7 @@ export async function handleStripeWebhook(req: Request, res: Response) {
 
     res.json({ received: true });
   } catch (error) {
-    console.error(`[Stripe Webhook] Error processing ${mode} event ${event.id} (${event.type}):`, error);
+    console.error('[Stripe Webhook] Event processing failed', { mode, eventId: event.id, type: event.type });
     res.status(500).json({ error: 'Webhook processing failed' });
   }
 }

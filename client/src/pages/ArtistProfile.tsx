@@ -851,6 +851,7 @@ export default function ArtistProfile() {
               isOwner={user?.id === artist.userId}
             />
 
+            {user?.id !== artist.userId && <Button variant="outline" className="mb-3" onClick={() => navigate(`/messages/new?profileType=artist&profileId=${resolvedArtistId}`)}>Message / introduction</Button>}
             <ProfileJourneyActions
               artistUserId={artist.userId || resolvedArtistId}
               artistName={artist.artistName}

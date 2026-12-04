@@ -29,11 +29,7 @@ const u = {
 };
 const ekey = hash({
   tier: "enterprise",
-  source: "billing",
-  grantRevision: 0,
-  periodStart: undefined,
-  periodEnd: undefined,
-  trialEnd: undefined,
+  authorizationRevision: 1,
 });
 const request = {
   id: 5,

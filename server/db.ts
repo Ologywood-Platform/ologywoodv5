@@ -920,12 +920,44 @@ export function createSubscriptionRepository(pool: Pick<import('mysql2/promise')
       try {
         await connection.beginTransaction();
         // Lock the user, not merely the subscription: first-time insert races have no subscription row to lock.
-        const [userRows] = await connection.execute<import('mysql2/promise').RowDataPacket[]>('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
+        const [userRows] = await connection.execute<import('mysql2/promise').RowDataPacket[]>('SELECT * FROM users WHERE id = ? FOR UPDATE', [userId]);
         if (!userRows.length) throw new Error('Subscription user was not found');
         const result = await work({
           async getCurrent() {
             const [rows] = await connection.execute<import('mysql2/promise').RowDataPacket[]>('SELECT * FROM user_subscriptions WHERE userId = ? LIMIT 1 FOR UPDATE', [userId]);
             return (rows[0] as UserSubscription | undefined) ?? null;
+          },
+          async hasIndependentEnterpriseAccess(nextBilling) {
+            const owner = resolveOwnerSubscription(userRows[0] as User, nextBilling as UserSubscription);
+            if (owner?.accessSource === 'platform_owner') return true;
+            const [grants] = await connection.execute<import('mysql2/promise').RowDataPacket[]>('SELECT * FROM complimentary_access_grants WHERE userId=? FOR UPDATE', [userId]);
+            const { resolveComplimentarySubscription } = await import('./services/complimentaryAccessResolution');
+            const { getEffectiveSubscriptionTier } = await import('../shared/subscriptionEntitlements');
+            const effective = resolveComplimentarySubscription(userId, owner, (grants[0] ?? null) as import('../shared/complimentaryAccess').GrantState | null);
+            return effective?.accessSource === 'complimentary_grant' && getEffectiveSubscriptionTier(effective) === 'enterprise';
+          },
+          async getProjection() {
+            const [rows] = await connection.execute<import('mysql2/promise').RowDataPacket[]>('SELECT * FROM billing_projections WHERE userId=? FOR UPDATE', [userId]);
+            if (!rows[0]) return null;
+            const row = rows[0];
+            return { ...row, payload: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload } as import('./services/billingPaymentEvidence').BillingProjection;
+          },
+          async saveProjection(p) {
+            await connection.execute('INSERT INTO billing_projections (userId,subscriptionId,mode,accountId,providerStatus,priceId,payload,authorizationRevision,observedAt) VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE subscriptionId=VALUES(subscriptionId),mode=VALUES(mode),accountId=VALUES(accountId),providerStatus=VALUES(providerStatus),priceId=VALUES(priceId),payload=VALUES(payload),authorizationRevision=VALUES(authorizationRevision),observedAt=VALUES(observedAt)', [p.userId,p.subscriptionId,p.mode,p.accountId,p.providerStatus,p.priceId,JSON.stringify(p.payload),p.authorizationRevision,p.observedAt]);
+            // The one projector commits evidence + durable operation outcomes in
+            // the same owner transaction. UI/status reconciliation is not needed
+            // for a webhook-applied change to become durable.
+            const [operations] = await connection.execute<import('mysql2/promise').RowDataPacket[]>("SELECT id,state,payload FROM billing_operations WHERE userId=? AND mode=? AND accountId=? AND state NOT IN ('applied','expired') FOR UPDATE", [p.userId,p.mode,p.accountId]);
+            for (const operation of operations) {
+              const q = (typeof operation.payload === 'string' ? JSON.parse(operation.payload) : operation.payload) as import('./services/billingPlanChange').QuotedChange;
+              if (q.subscriptionId !== p.subscriptionId) continue;
+              let next = operation.state;
+              if (p.payload.pendingUpdate) next = 'awaiting_payment';
+              else if (p.priceId === q.targetPriceId && p.providerStatus === 'active' && p.payload.evidence?.priceId === q.targetPriceId
+                && p.payload.evidence.end >= p.payload.periodEnd) next = 'applied';
+              else if (['awaiting_payment','requires_action'].includes(operation.state)) next = 'expired';
+              if (next !== operation.state) await connection.execute('UPDATE billing_operations SET state=?,updatedAt=? WHERE id=?', [next,p.observedAt,operation.id]);
+            }
           },
           async save(data, expectedStripeSubscriptionId, exists) {
             if (data.userId !== userId) throw new Error('Subscription transaction identity mismatch');

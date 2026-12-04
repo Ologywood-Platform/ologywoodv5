@@ -33,62 +33,36 @@ describe('Contact Venue Feature', () => {
     });
   });
 
-  describe('Frontend: VenueProfile Contact Venue UI', () => {
-    it('should import MessageSquare icon for the button', () => {
-      expect(venueProfileContent).toContain('MessageSquare');
-    });
-
-    it('should have Contact Venue button text', () => {
+  describe('Frontend: universal venue request entry', () => {
+    const composer = readFileSync(join(__dirname, '../client/src/pages/MessageRequestNew.tsx'), 'utf-8');
+    it('keeps the public Contact Venue entry and hides it for the owner', () => {
       expect(venueProfileContent).toContain('Contact Venue');
-    });
-
-    it('should have a contact modal state', () => {
-      expect(venueProfileContent).toContain('contactModalOpen');
-      expect(venueProfileContent).toContain('setContactModalOpen');
-    });
-
-    it('should have a contact form state with all fields', () => {
-      expect(venueProfileContent).toContain('inquiryType');
-      expect(venueProfileContent).toContain('subject');
-      expect(venueProfileContent).toContain('preferredDate');
-    });
-
-    it('should use the venue.contactVenue mutation', () => {
-      expect(venueProfileContent).toContain('trpc.venue.contactVenue.useMutation');
-    });
-
-    it('should show login prompt for unauthenticated users', () => {
-      expect(venueProfileContent).toContain('Log in to Contact Venue');
-    });
-
-    it('should hide the button for the venue owner', () => {
       expect(venueProfileContent).toContain('!isVenueOwner');
     });
-
-    it('should have inquiry type selector with 4 options', () => {
-      expect(venueProfileContent).toContain('Booking Request');
-      expect(venueProfileContent).toContain('Check Availability');
-      expect(venueProfileContent).toContain('Pricing Info');
-      expect(venueProfileContent).toContain('General Question');
+    it('routes profile identity to the generic request composer instead of bookingId zero', () => {
+      expect(venueProfileContent).toContain('/messages/new?profileType=venue&profileId=${resolvedVenueId}');
+      expect(venueProfileContent).not.toContain('data.bookingId');
+      expect(venueProfileContent).not.toContain('trpc.venue.contactVenue.useMutation');
     });
-
-    it('should validate subject and message before submission', () => {
-      expect(venueProfileContent).toContain("toast.error('Please enter a subject')");
-      expect(venueProfileContent).toContain("toast.error('Please enter a message')");
+    it('has shared recipient resolution and verified-email consent controls', () => {
+      expect(composer).toContain('messaging.resolveRecipient.query');
+      expect(composer).toContain('messaging.requests.create.mutate');
+      expect(composer).toContain('verifiedEmail');
+      expect(composer).toContain('plainIntroductionValid');
     });
-
-    it('should show loading state during submission', () => {
-      expect(venueProfileContent).toContain('contactVenueMutation.isPending');
-      expect(venueProfileContent).toContain('Sending...');
+    it('has date-flexible booking and general introductions without a fake booking', () => {
+      expect(composer).toContain('General introduction');
+      expect(composer).toContain('Booking inquiry');
+      expect(composer).toContain('Date flexible');
+      expect(composer).toContain('type="date"');
+      expect(composer).toContain('Request created');
+      expect(composer).not.toContain('booking.create');
     });
-
-    it('should navigate to messages after successful inquiry', () => {
-      expect(venueProfileContent).toContain('navigate(`/messages/${data.bookingId}`)');
-    });
-
-    it('should show date picker for booking and availability inquiries', () => {
-      expect(venueProfileContent).toContain("contactForm.inquiryType === 'booking'");
-      expect(venueProfileContent).toContain("contactForm.inquiryType === 'availability'");
+    it('uses explicit pending/unknown intent handling and does not claim notification delivery', () => {
+      expect(composer).toContain('useIntent(');
+      expect(composer).toContain('IntentFeedback');
+      expect(composer).toContain('create.busy');
+      expect(venueProfileContent).not.toContain('The venue will be notified');
     });
   });
 });

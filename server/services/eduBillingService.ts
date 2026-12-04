@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { validatePrice } from "./billingCatalog";
 import { createHash } from "node:crypto";
 import { SUBSCRIPTION_PRODUCTS } from "../../shared/products";
 
@@ -933,6 +934,12 @@ export function createEduStripeGateway(
         supported.some(p => enterpriseProducts.has(id(p.product)))
       )
         block("configured_plan_price_unavailable_or_ambiguous");
+      // The restricted EDU catalog is still the same approved existing
+      // Starter/Professional prices, not dynamically created fallback SKUs.
+      for (const approved of supported) {
+        if (approved.livemode !== (mode === 'live')) block('configured_plan_price_mode_mismatch');
+        await validatePrice(client, approved);
+      }
       const productIds = [
         ...new Set(
           supported.map(p => id(p.product)).filter((p): p is string => !!p)

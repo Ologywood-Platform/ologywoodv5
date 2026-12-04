@@ -1,0 +1,78 @@
+.messaging-shell {
+  color-scheme: dark;
+}
+.messaging-shell .msg-card {
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 1rem;
+  background: #141524;
+  padding: 1rem;
+}
+.messaging-shell input,
+.messaging-shell textarea,
+.messaging-shell select {
+  background: #171829;
+  color: #f1f5f9;
+  border: 1px solid #444157;
+  border-radius: 0.5rem;
+  padding: 0.6rem;
+  max-width: 100%;
+}
+.messaging-shell label {
+  display: block;
+  font-size: 0.875rem;
+  color: #d3d0e5;
+  margin: 0.65rem 0;
+}
+.messaging-shell button {
+  min-height: 44px;
+}
+.messaging-shell button:active {
+  transform: scale(0.98);
+}
+.msg-timeline {
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 16rem;
+  max-height: 58dvh;
+  overscroll-behavior: contain;
+}
+.msg-bubble {
+  max-width: 90%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 0.8rem 1rem;
+  border-radius: 1rem;
+  background: #222238;
+}
+.msg-bubble-own {
+  margin-left: auto;
+  background: #5e37a8;
+}
+.msg-team {
+  background: linear-gradient(160deg, #25203b, #151525);
+  border: 1px solid #756097;
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.msg-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.msg-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 900px) {
+  .msg-grid {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .messaging-shell * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

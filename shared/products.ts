@@ -68,7 +68,7 @@ export const SUBSCRIPTION_PRODUCTS = {
     lookupKey: 'artist_enterprise_monthly',
     yearlyLookupKey: 'artist_enterprise_yearly',
     name: 'Enterprise Plan',
-    description: 'Sponsor showcase, analytics, auto-generated media kit, and everything in Professional.',
+    description: 'Everything in Professional, plus a three-seat workspace with scoped team messaging and private notes.',
     priceMonthly: 7900, // $79.00 in cents
     priceYearly: 79000, // $790.00 in cents (10 months — 2 months free)
     currency: 'usd' as const,
@@ -76,6 +76,9 @@ export const SUBSCRIPTION_PRODUCTS = {
     trialDays: 14,
     features: [
       'Everything in Professional',
+      '3 total workspace seats — owner + 2 teammates',
+      'Scoped team messaging and assignments',
+      'Private workspace notes with explicit staff grants',
       'Sponsor Showcase (up to 5 sponsors)',
       'Sponsor Analytics (impressions, clicks, reach)',
       'Auto-generated Media Kit',
