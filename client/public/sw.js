@@ -1,7 +1,7 @@
-const CACHE_VERSION = 'ologywood-v7';
-const STATIC_CACHE = 'ologywood-static-v7';
-const DYNAMIC_CACHE = 'ologywood-dynamic-v7';
-const API_CACHE = 'ologywood-api-v7';
+const CACHE_VERSION = 'ologywood-v8';
+const STATIC_CACHE = 'ologywood-static-v8';
+const DYNAMIC_CACHE = 'ologywood-dynamic-v8';
+const API_CACHE = 'ologywood-api-v8';
 
 // Core app shell files to pre-cache
 const STATIC_ASSETS = [
@@ -62,6 +62,13 @@ self.addEventListener('fetch', (event) => {
 
   // Skip cross-origin requests
   if (url.origin !== self.location.origin) return;
+
+  // Never persist authenticated tRPC traffic, including mixed batches, notes,
+  // operation receipts and invitation URLs. v8 activation purges v7 API caches.
+  if (url.pathname.startsWith('/api/trpc') || url.pathname.startsWith('/trpc/')) {
+    event.respondWith(fetch(new Request(request, { cache: 'no-store' })));
+    return;
+  }
 
   // Skip websocket and auth endpoints
   if (url.pathname.startsWith('/ws') || url.pathname.startsWith('/auth/')) {

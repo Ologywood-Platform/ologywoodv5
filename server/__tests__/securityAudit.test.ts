@@ -28,28 +28,26 @@ describe('Security Audit Fixes', () => {
   });
 
   describe('Message Ownership Checks', () => {
-    it('should verify user is party to booking in getForBooking', () => {
-      const getForBookingSection = routersContent.split('getForBooking: protectedProcedure')[1]?.split('send: protectedProcedure')[0] || '';
-      expect(getForBookingSection).toContain('Ownership check');
-      expect(getForBookingSection).toContain('isArtistParty');
-      expect(getForBookingSection).toContain('isVenueParty');
+    const adapter = readFileSync(join(serverDir, 'routers', 'legacyMessaging.ts'), 'utf-8');
+    const service = readFileSync(join(serverDir, 'messaging', 'threads.ts'), 'utf-8');
+    it('wires the canonical service instead of an inline bypass', () => {
+      expect(routersContent).toContain('message: legacyMessagingRouter');
+      expect(adapter.replace(/\s/g, '')).toContain('resolveBooking(s,ctx.user.id,input.bookingId)');
     });
-
-    it('should verify user is party to booking in send message', () => {
-      const sendSection = routersContent.split('// Send message')[1]?.split('// Send rider template')[0] || '';
-      expect(sendSection).toContain('Ownership check');
-      expect(sendSection).toContain('FORBIDDEN');
+    it('verifies actual profile owners and never trusts client email participation', () => {
+      expect(service).toContain('a.userId artistUserId,v.userId venueUserId');
+      expect(service.replace(/\s/g, '')).toContain("b.bookingSource===\"client_booking\"");
+      expect(service.replace(/\s/g, '')).toContain("userId!==b.artistUserId&&userId!==b.venueUserId");
     });
-
-    it('should verify user is party to booking in sendRider', () => {
-      const sendRiderSection = routersContent.split('// Send rider template as a message')[1]?.split('// Mark message as read')[0] || '';
-      expect(sendRiderSection).toContain('Ownership check');
-      expect(sendRiderSection).toContain('FORBIDDEN');
+    it('enforces recipient identity and rider authorization without admin bypass', () => {
+      expect(adapter.replace(/\s/g, '')).toContain('input.receiverId!==other.ownerUserId');
+      expect(adapter).not.toContain("role === 'admin'");
+      expect(service).toContain('r.id=? AND r.artistId=?');
+      expect(service).toContain('await requireAllowedContact(');
     });
-
-    it('should limit message length to prevent abuse', () => {
-      const sendSection = routersContent.split('// Send message')[1]?.split('// Send rider template')[0] || '';
-      expect(sendSection).toContain('.max(5_000)');
+    it('bounds message text and prevents generic message rider replacement', () => {
+      expect(adapter).toContain('.max(5000)');
+      expect(service).not.toContain('UPDATE bookings SET riderTemplateId');
     });
   });
 

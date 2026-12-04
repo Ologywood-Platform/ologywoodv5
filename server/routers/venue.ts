@@ -2,7 +2,10 @@ import { scheduleDateSchema, scheduleTimezoneSchema } from '../../shared/schedul
 import { setVenueScheduledDates, setVenueScheduledRecurringBlock } from '../services/bookingScheduleService';
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { transaction } from "../messaging/store";
+import { ensureMailbox } from "../messaging/auth";
+import { createRequest } from "../messaging/requests";
 import { publicProcedure, protectedProcedure, router } from "../_core/trpc";
 import * as db from "../db";
 import { getDb, getPool } from "../db";
@@ -611,126 +614,13 @@ export const venueRouter = router({
       }
     }),
 
-  /**
-   * Contact venue - artist sends inquiry to venue (creates booking + first message)
-   */
+  /** Contact is a consent request, never a placeholder booking or email blast. */
   contactVenue: protectedProcedure
-    .input(z.object({
-      venueId: venueProfileId,
-      inquiryType: z.enum(['booking', 'general', 'availability', 'pricing']),
-      subject: z.string().trim().min(1).max(200),
-      message: z.string().trim().min(10).max(2_000),
-      preferredDate: calendarDate.optional(),
-    }).strict())
-    .mutation(async ({ ctx, input }) => {
-      try {
-        // Get venue profile
-        const venueProfile = await db.getVenueProfileById(input.venueId);
-        if (!venueProfile) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'Venue not found' });
-        }
-
-        // Check if the preferred date is blocked (explicit or recurring)
-        if (input.preferredDate) {
-          const dateBlockStatus = await db.isDateBlockedForVenue(venueProfile.id, input.preferredDate);
-          if (dateBlockStatus.blocked) {
-            throw new TRPCError({ code: 'BAD_REQUEST', message: `This venue is unavailable on the selected date (${dateBlockStatus.reason}). Please choose a different date.` });
-          }
-        }
-
-        // Get sender's artist profile (if they have one)
-        const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
-        const senderUser = await db.getUserById(ctx.user.id);
-        const senderName = artistProfile?.artistName || senderUser?.name || senderUser?.email || 'Someone';
-
-        // Build the full message content with inquiry metadata
-        const inquiryLabels: Record<string, string> = {
-          booking: 'Booking Inquiry',
-          general: 'General Inquiry',
-          availability: 'Availability Check',
-          pricing: 'Pricing Inquiry',
-        };
-        const inquiryLabel = inquiryLabels[input.inquiryType] || 'Inquiry';
-        const dateStr = input.preferredDate ? `\nPreferred Date: ${input.preferredDate}` : '';
-        const fullMessage = `📩 ${inquiryLabel}: ${input.subject}${dateStr}\n\n${input.message}`;
-
-        // Auto-attach artist's default rider template if available
-        let defaultRiderId: number | undefined;
-        if (artistProfile) {
-          try {
-            const { getDefaultRiderForArtist } = await import('../services/riderTemplateService');
-            const defaultRider = await getDefaultRiderForArtist(artistProfile.userId);
-            if (defaultRider) defaultRiderId = defaultRider.id;
-          } catch (_) { /* fallback: no auto-attach */ }
-        }
-
-        // Create a pending booking to hold this conversation
-        const booking = await db.createBooking({
-          artistId: artistProfile?.id || 0,
-          venueId: venueProfile.id,
-          eventDate: input.preferredDate ? new Date(input.preferredDate) : new Date(),
-          eventTime: null,
-          totalFee: null,
-          eventDetails: `${inquiryLabel}: ${input.subject}`,
-          status: 'pending',
-          riderTemplateId: defaultRiderId,
-          riderStatus: defaultRiderId ? 'pending' : undefined,
-        });
-
-        // Send the first message
-        await db.createMessage({
-          bookingId: booking.id,
-          senderId: ctx.user.id,
-          recipientId: venueProfile.userId,
-          content: fullMessage,
-        });
-
-        // In-app notification
-        notif.notifyNewMessage({
-          recipientUserId: venueProfile.userId,
-          senderName,
-          preview: `${inquiryLabel}: ${input.subject}`,
-          bookingId: booking.id,
-        }).catch(() => {});
-
-        // Email notification to venue
-        const venueUser = await db.getUserById(venueProfile.userId);
-        if (venueUser?.email) {
-          sendEmail({
-            to: venueUser.email,
-            subject: `New ${inquiryLabel} from ${senderName} — Ologywood`,
-            html: `
-              <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                <div style="background: linear-gradient(135deg, #7c3aed, #6d28d9); padding: 24px; border-radius: 12px 12px 0 0;">
-                  <h1 style="color: white; margin: 0; font-size: 20px;">New ${inquiryLabel}</h1>
-                </div>
-                <div style="background: #ffffff; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
-                  <p style="color: #374151; margin: 0 0 16px;">Hi ${escapeHtml(venueProfile.organizationName || 'there')},</p>
-                  <p style="color: #374151; margin: 0 0 16px;"><strong>${escapeHtml(senderName)}</strong> has sent you a ${inquiryLabel.toLowerCase()} on Ologywood.</p>
-                  <div style="background: #f9fafb; border-left: 4px solid #7c3aed; padding: 16px; margin: 16px 0; border-radius: 0 8px 8px 0;">
-                    <p style="color: #6b7280; margin: 0 0 4px; font-size: 12px; text-transform: uppercase;">Subject</p>
-                    <p style="color: #111827; margin: 0 0 12px; font-weight: 600;">${escapeHtml(input.subject)}</p>
-                    ${input.preferredDate ? `<p style="color: #6b7280; margin: 0 0 4px; font-size: 12px; text-transform: uppercase;">Preferred Date</p><p style="color: #111827; margin: 0 0 12px;">${escapeHtml(input.preferredDate)}</p>` : ''}
-                    <p style="color: #6b7280; margin: 0 0 4px; font-size: 12px; text-transform: uppercase;">Message</p>
-                    <p style="color: #111827; margin: 0; white-space: pre-wrap;">${escapeHtml(input.message)}</p>
-                  </div>
-                  <a href="${escapeHtml(process.env.BASE_URL || 'https://www.ologywood.com')}/messages/${booking.id}" style="display: inline-block; background: #7c3aed; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 16px;">View & Reply</a>
-                  <p style="color: #9ca3af; font-size: 12px; margin-top: 24px;">You received this because someone contacted your venue on Ologywood.</p>
-                </div>
-              </div>
-            `,
-          }).catch((err) => console.error('[Venue] Failed to send inquiry email:', venueErrorKind(err)));
-        }
-
-        return { success: true, bookingId: booking.id, message: 'Inquiry sent successfully' };
-      } catch (error) {
-        console.error('[Venue] Contact venue error:', venueErrorKind(error));
-        if (error instanceof TRPCError) throw error;
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to send inquiry',
-        });
-      }
+    .input(z.object({venueId:venueProfileId,inquiryType:z.enum(['booking','general','availability','pricing']),subject:z.string().trim().min(1).max(200),message:z.string().trim().min(10).max(2000),preferredDate:calendarDate.optional(),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9:_-]+$/).optional()}).strict())
+    .mutation(async({ctx,input})=>{
+      const mailbox=await transaction(s=>ensureMailbox(s,ctx.user.id));
+      const result=await createRequest(ctx.user.id,{senderMailboxId:mailbox.id,recipient:{profileType:'venue',profileId:input.venueId},purpose:input.inquiryType==='general'?'general':'booking',intro:`${input.subject}\n\n${input.message}`,inquiry:input.preferredDate?{eventDate:input.preferredDate}:undefined,idempotencyKey:input.idempotencyKey??`legacy-${randomUUID()}`},ctx.req.ip||ctx.req.socket?.remoteAddress);
+      return {...result,success:true,bookingId:0,message:'Request created; awaiting acceptance'};
     }),
 
   /**

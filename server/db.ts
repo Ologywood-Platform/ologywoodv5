@@ -977,16 +977,9 @@ export async function updateBookingPaymentStatus(
 
 // ============= MESSAGE FUNCTIONS =============
 
-export async function createMessage(data: InsertMessage): Promise<Message> {
-  const db = await getDb();
-  if (!db) {
-    throw new Error('Database not available');
-  }
-
-  const result = await db.insert(messages).values(data);
-  const messageId = (result as any)[0].insertId;
-  const message = await db.select().from(messages).where(eq(messages.id, messageId)).limit(1);
-  return message[0] as Message;
+/** @deprecated All writes must use messaging service authorization and atomic dual-write. */
+export async function createMessage(_data: InsertMessage): Promise<Message> {
+  throw new Error('Use the authorized messaging service');
 }
 
 export async function getMessagesByBookingId(bookingId: number): Promise<Message[]> {

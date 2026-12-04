@@ -89,6 +89,26 @@ vi.mock('./services/notificationService', () => ({
   notifyBookingCompleted: vi.fn(),
 }));
 
+// The messaging adapter now uses the transactional SQL repository, not the old
+// db.createMessage helper. This fixture mocks that boundary only; dedicated
+// server/messaging tests exercise service authorization and transaction behavior.
+vi.mock('./messaging/store', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./messaging/store')>();
+  return { ...original, transaction: async (work: any) => work({
+    now: Date.UTC(2026, 11, 4),
+    async rows(query: string, values: any[] = []) {
+      if (query.includes('FROM bookings b JOIN artist_profiles')) return [{ id: 501, artistUserId: 7, venueUserId: 5, bookingSource: 'venue', eventDetails: 'Synthetic booking' }];
+      if (query.includes('FROM users')) return [{ id: values[0], email: 'verified@test.invalid', emailVerified: 1, createdAt: new Date(0) }];
+      if (query.includes('FROM messaging_mailboxes')) return [{ id: values[0] === 7 ? 70 : 50, ownerUserId: values[0] === 7 ? 7 : 5, version: 1 }];
+      if (query.includes('FROM messaging_sides') && query.includes('mb.ownerUserId')) return [{ ownerUserId: 5 }];
+      if (query.includes('FROM messaging_sides')) return [{ id: 71, threadId: 5010, mailboxId: 70 }, { id: 51, threadId: 5010, mailboxId: 50 }];
+      if (query.includes('FROM messaging_threads')) return [{ id: 5010, kind: 'booking', bookingId: 501, publicSeq: 0, publicRevision: 0 }];
+      return [];
+    },
+    async run() { return { insertId: 1, affectedRows: 1 }; },
+  }) };
+});
+
 import { appRouter } from './routers';
 
 const venueContext = { user: { id: 5, role: 'venue', email: 'venue@test.invalid', name: 'Venue User' }, req: { headers: {} }, res: {} } as any;
@@ -183,28 +203,9 @@ describe('booking workflow runtime integration', () => {
     expect(state.notifyBookingCancelled).toHaveBeenCalledTimes(2);
   });
 
-  it('sends, retrieves, and marks a booking message read through the real router', async () => {
+  it('rejects a nonparticipant recipient before any canonical or legacy message write', async () => {
     const artistCaller = appRouter.createCaller(artistContext);
-    const venueCaller = appRouter.createCaller(venueContext);
-
-    await expect(artistCaller.message.send({ bookingId: 501, receiverId: 5, messageText: 'Please confirm the load-in time.' })).resolves.toEqual({ success: true });
-    expect(state.messages).toHaveLength(1);
-    expect(state.messages[0]).toMatchObject({ bookingId: 501, senderId: 7, recipientId: 5, content: 'Please confirm the load-in time.' });
-    expect(state.notifyNewMessage).toHaveBeenCalledWith(expect.objectContaining({ recipientUserId: 5, bookingId: 501, preview: 'Please confirm the load-in time.' }));
-
-    const thread = await venueCaller.message.getForBooking({ bookingId: 501 });
-    expect(thread).toHaveLength(1);
-    expect(thread[0]).toMatchObject({ senderId: 7, recipientId: 5 });
-
-    await expect(venueCaller.message.markAsRead({ id: state.messages[0].id })).resolves.toEqual({ success: true });
-    expect(state.messages[0].isRead).toBe(true);
-    await expect(venueCaller.message.markBookingAsRead({ bookingId: 501 })).resolves.toEqual({ success: true });
-    expect(state.markMessagesAsRead).toHaveBeenCalledWith(501, 5);
-  });
-
-  it('rejects a message recipient who is not the other booking participant', async () => {
-    const artistCaller = appRouter.createCaller(artistContext);
-    await expect(artistCaller.message.send({ bookingId: 501, receiverId: 999, messageText: 'This must not be delivered.' })).rejects.toThrow('other booking participant');
+    await expect(artistCaller.message.send({ bookingId: 501, receiverId: 999, messageText: 'This must not be delivered.' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(state.createMessage).not.toHaveBeenCalled();
     expect(state.notifyNewMessage).not.toHaveBeenCalled();
   });

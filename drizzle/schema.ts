@@ -2996,3 +2996,6 @@ export const eduBillingNoticeResolutions = mysqlTable('edu_billing_notice_resolu
 }, (table) => ({
   noticeIdx: index('idx_edu_billing_resolution_notice').on(table.noticeKey),
 }));
+
+// Additive messaging foundation (migration is reviewed/applied separately).
+export * from "./schema-messaging";

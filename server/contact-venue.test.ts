@@ -9,61 +9,27 @@ describe('Contact Venue Feature', () => {
   const venueProfilePath = join(__dirname, '../client/src/pages/VenueProfile.tsx');
   const venueProfileContent = readFileSync(venueProfilePath, 'utf-8');
 
-  describe('Backend: venue.contactVenue endpoint', () => {
-    it('should define the contactVenue procedure', () => {
-      expect(venueRouterContent).toContain('contactVenue: protectedProcedure');
+  describe('Backend: venue.contactVenue request adapter', () => {
+    const section = venueRouterContent.split('contactVenue: protectedProcedure')[1]?.split('getBlockedDates:')[0] || '';
+    it('keeps the legacy public procedure name and input fields', () => {
+      expect(section).toContain('venueId:venueProfileId');
+      expect(section).toContain("inquiryType:z.enum(['booking','general','availability','pricing'])");
+      expect(section).toContain('preferredDate:calendarDate.optional()');
     });
-
-    it('should accept required input fields', () => {
-      expect(venueRouterContent).toContain('venueId: venueProfileId');
-      expect(venueRouterContent).toContain("inquiryType: z.enum(['booking', 'general', 'availability', 'pricing'])");
-      expect(venueRouterContent).toContain('subject: z.string().trim().min(1).max(200)');
-      expect(venueRouterContent).toContain('message: z.string().trim().min(10).max(2_000)');
-      expect(venueRouterContent).toContain('preferredDate: calendarDate.optional()');
+    it('routes canonical profile identity through consent requests', () => {
+      expect(section).toContain('createRequest(ctx.user.id');
+      expect(section).toContain("profileType:'venue',profileId:input.venueId");
+      expect(section).toContain('ensureMailbox(s,ctx.user.id)');
     });
-
-    it('should look up the venue profile by ID', () => {
-      expect(venueRouterContent).toContain('db.getVenueProfileById(input.venueId)');
+    it('never creates placeholder bookings or directly writes messages', () => {
+      expect(section).not.toContain('db.createBooking(');
+      expect(section).not.toContain('db.createMessage(');
+      expect(section).toContain('bookingId:0');
     });
-
-    it('should look up the sender artist profile', () => {
-      expect(venueRouterContent).toContain('db.getArtistProfileByUserId(ctx.user.id)');
-    });
-
-    it('should create a booking for the inquiry', () => {
-      expect(venueRouterContent).toContain('db.createBooking({');
-      expect(venueRouterContent).toContain("status: 'pending'");
-    });
-
-    it('should send the first message in the booking', () => {
-      expect(venueRouterContent).toContain('db.createMessage({');
-      expect(venueRouterContent).toContain('senderId: ctx.user.id');
-      expect(venueRouterContent).toContain('recipientId: venueProfile.userId');
-    });
-
-    it('should send in-app notification to venue', () => {
-      expect(venueRouterContent).toContain('notif.notifyNewMessage({');
-      expect(venueRouterContent).toContain('recipientUserId: venueProfile.userId');
-    });
-
-    it('should send email notification to venue', () => {
-      expect(venueRouterContent).toContain('sendEmail({');
-      expect(venueRouterContent).toContain('to: venueUser.email');
-    });
-
-    it('should return success with bookingId', () => {
-      expect(venueRouterContent).toContain("success: true, bookingId: booking.id, message: 'Inquiry sent successfully'");
-    });
-
-    it('should handle inquiry type labels correctly', () => {
-      expect(venueRouterContent).toContain("booking: 'Booking Inquiry'");
-      expect(venueRouterContent).toContain("general: 'General Inquiry'");
-      expect(venueRouterContent).toContain("availability: 'Availability Check'");
-      expect(venueRouterContent).toContain("pricing: 'Pricing Inquiry'");
-    });
-
-    it('should throw NOT_FOUND if venue does not exist', () => {
-      expect(venueRouterContent).toContain("throw new TRPCError({ code: 'NOT_FOUND', message: 'Venue not found' })");
+    it('does not bypass hidden-request privacy with direct email or push', () => {
+      expect(section).not.toContain('notifyNewMessage(');
+      expect(section).not.toContain('sendEmail(');
+      expect(section).toContain('awaiting acceptance');
     });
   });
 

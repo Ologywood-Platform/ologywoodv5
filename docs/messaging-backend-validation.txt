@@ -1,0 +1,26 @@
+Messaging backend validation — 2026-12-04 UTC
+
+Focused tests
+[2026-12-04T03:43:35.954Z] [ERROR] TRPC Error: booking.getRider | {"endpoint":"booking.getRider","userId":999,"errorCode":"FORBIDDEN","errorType":"TRPCError"}
+
+ ✓ server/bookingWorkflow.integration.test.ts (6 tests) 41ms
+
+ Test Files  9 passed (9)
+      Tests  86 passed (86)
+   Start at  03:43:30
+   Duration  5.73s (transform 3.27s, setup 0ms, collect 12.24s, tests 3.05s, environment 3ms, prepare 1.05s)
+
+
+TypeScript check
+[WARN] The "pnpm" field in package.json is no longer read by pnpm. The following keys were ignored: "pnpm.patchedDependencies", "pnpm.overrides". See https://pnpm.io/settings for the new home of each setting.
+
+> ologywood@1.0.0 check /home/ubuntu/ologywood
+> tsc --noEmit
+
+
+Migration review
+28 new messaging_* tables; CREATE TABLE/INDEX only; no legacy ALTER/DROP or data writes.
+Migration generated offline and NOT applied. Historical migration journal unchanged.
+
+Concurrency caveat
+SQL/driver mock tests only; real TiDB/MySQL concurrent-transaction/load validation remains a release gate.
