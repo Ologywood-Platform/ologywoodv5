@@ -66,6 +66,15 @@ describe('five-minute fixed-date quotes', () => {
 
 describe('authenticated owner and safe financial restrictions', () => {
   it('cannot confirm another owner quote', async () => { const f = fixture(); const q = await quoted(f); await expect(confirmPlanChange(8,q,f.deps)).rejects.toMatchObject({ code:'FORBIDDEN' }); });
+  it('keeps an existing flexible subscription behind separate billing review without migration or new Checkout', async () => {
+    const f = fixture();
+    f.sub.billing_mode = { type: 'flexible', flexible: { proration_discounts: 'included' }, updated_at: NOW / 1000 };
+    await expect(quoted(f)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(f.api.invoices.createPreview).not.toHaveBeenCalled();
+    expect(f.api.subscriptions.update).not.toHaveBeenCalled();
+    expect(f.api.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(f.sub.billing_mode.type).toBe('flexible');
+  });
   it.each(['live','wrong-account'])('cannot confirm across %s scope', async variant => {
     const f = fixture(); const q = await quoted(f); f.deps.scope = variant === 'live' ? { ...scope,mode:'live' } : { ...scope,accountId:'acct_wrong' };
     await expect(confirmPlanChange(7,q,f.deps)).rejects.toThrow(/environment/);

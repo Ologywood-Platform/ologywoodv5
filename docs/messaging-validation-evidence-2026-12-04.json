@@ -1,681 +1,1106 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "date": "2026-12-04",
-  "baseCheckpoint": "c2c90825",
+  "baseCheckpoint": "d3deeb8a",
   "publication": "not published; release held",
   "productionEnterpriseBillingEnabledByThisRun": false,
   "actualDeployedConfiguration": "unverified",
   "currentRun": {
-    "schema_version": 1,
-    "document_type": "current_run_readiness_evidence_addendum",
-    "run": "release-continuity-20261204",
+    "schemaVersion": 1,
     "date": "2026-12-04",
+    "run": "release-classic-20261204",
+    "runFingerprint": "edeb58d918a7636c",
     "status": "completed_isolated_validation_release_held",
-    "base_checkpoint": "c2c90825",
-    "application_path": "/home/ubuntu/ologywood",
-    "release_directory": "/home/ubuntu/ologywood-messaging-design/release-continuity-20261204",
-    "markdown_companion": "/home/ubuntu/ologywood-messaging-design/release-continuity-20261204/current-readiness-addendum.md",
+    "baseCheckpoint": "d3deeb8a",
+    "contract": {
+      "explicitBillingMode": "classic",
+      "version": "platform-classic-v1",
+      "newRegularAndEduCheckoutOnly": true,
+      "existingFlexibleMigrated": false,
+      "classicOnlyGuardsPreserved": true
+    },
+    "provider": {
+      "mode": "TEST",
+      "genuineHostedCheckout": true,
+      "hostedSubmitCount": 1,
+      "amountPaidCents": 450,
+      "currency": "usd",
+      "single50PercentEduDiscount": true,
+      "canonicalStarterMonthlyCents": 900,
+      "quantity": 1,
+      "subscriptionCount": 1,
+      "invoiceCount": 1,
+      "chargeCount": 1,
+      "billingMode": "classic",
+      "actualEduActivationRecorded": true,
+      "postActivationReconcile": "unchanged"
+    },
+    "lifecycle": {
+      "actualServiceAndProvider": true,
+      "repository": "fictional in-memory reviewed QA record",
+      "renewalApprovalRevision": 2,
+      "renewalDeadlineDaysFromAnchor": 200,
+      "expiryServiceClockDaysFromAnchor": 201,
+      "renewalResult": "renewed",
+      "expiryResult": "discount_removed",
+      "providerCalendarAdvanced": false,
+      "naturalRenewalInvoiceOrExpiryCertified": false,
+      "syntheticNoticeRecorder": true,
+      "realEmailDelivery": false,
+      "noProration": true,
+      "invoicesChargesAndAllOtherSubscriptionFieldsUnchanged": true,
+      "excludedRegeneratedAccessUrlPaths": [
+        "invoices[].hosted_invoice_url",
+        "invoices[].invoice_pdf",
+        "charges[].receipt_url"
+      ],
+      "signedWebhookOrAppDatabaseEndToEndForThisRun": false
+    },
+    "preservedFailures": {
+      "initialBrowserStoppedBeforeSubmit": true,
+      "freshQuietSamplesBeforeContinuation": 2,
+      "originalObserveFailedOnRegeneratedInvoiceLinks": true,
+      "firstComparisonReviewFailedOnRegeneratedReceiptUrl": true,
+      "distinctFinalComparisonReviewPassed": true,
+      "repeatSetupOrPayment": false,
+      "applicationChangedToPassHarness": false
+    },
+    "cleanup": {
+      "independentReadOnlyObservation": true,
+      "customerDeleted": 1,
+      "subscriptionCanceled": 1,
+      "paymentMethodDetached": 1,
+      "couponsDeleted": 2,
+      "checkoutComplete": true,
+      "allOwnedResourcesCleaned": true,
+      "paidInvoiceAndChargeAuditRetained": true,
+      "refundPerformed": false,
+      "originalTestEndpointExactStatusUrlVersionEventSetRestored": true,
+      "zeroPendingEventObservations": [
+        {
+          "at": "2026-12-04T08:15:17.256Z",
+          "eventCount": 29,
+          "allPendingWebhookCountsZero": true
+        },
+        {
+          "at": "2026-12-04T08:15:20.346Z",
+          "eventCount": 29,
+          "allPendingWebhookCountsZero": true
+        }
+      ],
+      "liveWrites": false,
+      "privateArtifactsRemoved": true,
+      "privateArtifactCountRemoved": 12,
+      "oneUseHelpersCannotRunWithoutRemovedPrivateReviews": true,
+      "headlessQABrowserRemains": false,
+      "headlessQABrowserAttribution": "Parent final cleanup confirmation; no browser/helper executed by this documentation pass.",
+      "artifactRemovalEvidence": "classic-final-evidence.json cleanup.privateArtifactsRemoved=true; privateArtifactCountRemoved=12"
+    },
+    "sourceSha256": "64edf72006d13508675d7a24e2b37cd6bb50e0328e777608f897ec1852d281dd",
+    "originalHarnessSha256": "dd29ff5c58eee7fc0400b2f28fd4fb0b120ebc34b77615a2ee675c47cdd75ccf",
+    "finalContinuationHarnessSha256": "5331229ce8b279e0bfa3637e3473193bbb782cfe8954cc50289489d15306178a",
     "publication": {
       "published": false,
-      "approved": false,
-      "disposition": "held",
-      "production_certification": false
+      "productionBillingEnabledByThisRun": false,
+      "actualDeployedConfigurationVerified": false
     },
-    "documentation_scope": {
-      "method": "Parent-integrated saved genuine execution, final cleanup and frozen-source validation; no deployed revision certification",
-      "sanitization": {
-        "account_labels_only": [
+    "documentType": "narrow_classic_checkout_help_validation_readiness_evidence",
+    "releaseDirectory": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204",
+    "scope": {
+      "narrowRun": true,
+      "newFiveAccountRun": false,
+      "managedRDSValidationRerun": false,
+      "actualSQLLockingValidationRerun": false,
+      "signedWebhookOrAppDatabaseEndToEndForThisRun": false,
+      "historicalContinuityEvidence": "historicalRuns[0] is the unchanged prior currentRun, saved at checkpoint d3deeb8a after base c2c90825; its current-run labels are historical only.",
+      "historicalContinuityTestsPassed": 4714,
+      "historicalContinuityTestsSkipped": 74,
+      "newOriginalReturnOr3DSProofClaimed": false,
+      "documentationPass": "Only seven specified docs updated; no application/tests/provider/browser/config changes, helpers, commit or checkpoint.",
+      "privateArtifactsAccessedForDocumentation": false
+    },
+    "checkoutContract": {
+      "regularAndEduOnly": true,
+      "nestedRequestField": "subscription_data.billing_mode.type",
+      "nestedRequestValue": "classic",
+      "serializedRequestField": "subscription_data[billing_mode][type]=classic",
+      "apiVersion": "2025-12-15.clover",
+      "checkoutAndSubscriptionMetadata": {
+        "subscriptionCheckoutContract": "platform-classic-v1"
+      },
+      "eduMetadataIncludesExactDeterministicCouponId": true,
+      "regularCreateKey": "ologywood-subscription:platform-classic-v1:<existing fingerprint>",
+      "eduCreateKey": "edu-checkout:platform-classic-v1:<existing identity components>",
+      "oldKeysReplayedWithChangedBodies": false,
+      "couponCreateKeysAndBodiesUnchanged": true,
+      "metadataIsProviderBillingModeProof": false,
+      "unmarkedOpenUnknownCompletedWithoutProof": "review required; no blind expiration/replacement",
+      "elapsedDeadlineIsTerminalProof": false,
+      "explicitExpiredBehaviorUnchanged": true,
+      "matchingMarkedOpenReusePreserved": true,
+      "markedEduPlanOptionExplicitExpirationBehaviorPreserved": true,
+      "existingFlexibleSubscriptionsMigrated": false,
+      "classicOnlyPaidEvidenceCatalogQuantityConsentOwnershipGuardsUnchanged": true,
+      "connectFanClubAndOneOffCommerceUntouched": true,
+      "newCheckoutMismatchDisposition": "addressed for the supported explicitly classic contract only; existing flexible subscriptions remain separate review cases"
+    },
+    "returningRegularCustomers": {
+      "completedSessionFreshCreationRequires": [
+        "Fresh independently retrieved provider customer with exact ID, authenticated ownership metadata and API mode",
+        "Complete status='all' subscription history with has_more === false; no duplicate identities or malformed/truncated history",
+        "Every subscription matches selected customer and API mode",
+        "Completed session matches that same customer/mode and its exact subscription reference appears in the fresh history",
+        "Exact referenced platform subscription is canceled or incomplete_expired",
+        "No competing ongoing platform subscription; a Fan Club match is not platform terminal evidence"
+      ],
+      "terminalStatuses": [
+        "canceled",
+        "incomplete_expired"
+      ],
+      "independentCustomerAndHistoryReadsInReuseAndCreation": true,
+      "reuseEvidenceCachedAcrossCreation": false,
+      "readOnlyUntilEvidencePasses": true,
+      "existingCallerOwnedLeaseRetained": true,
+      "sessionMetadataExpandedStatusLocalStateOrElapsedDeadlineIsTerminalProof": false,
+      "previousPlatformSubscriptionsSuppressRepeatedTrialIncludingFlexible": true,
+      "eduWithoutExplicitEvidenceRemainsConservative": true,
+      "focusedVerification": {
+        "filesPassed": 8,
+        "testsPassed": 262,
+        "checkoutContractTestsPassed": 63,
+        "externalNetworkDenied": true,
+        "typeScriptPassed": true,
+        "source": "returning-customer-fix.md"
+      },
+      "earlierContractStage": {
+        "filesPassed": 14,
+        "testsPassed": 293,
+        "source": "checkout-contract-report.md",
+        "separateNotSummedWithFinalSuite": true
+      }
+    },
+    "eduRollbackRecovery": {
+      "exactMarkedProviderAcceptedLocalSaveRollbackSessionRecoveredByExistingProviderIdentity": true,
+      "requires": [
+        "complete metadata",
+        "customer",
+        "plan",
+        "price",
+        "coupon provenance",
+        "deadline",
+        "approved return URLs"
+      ],
+      "additionalCheckoutOrCouponCreatedForRecovery": false,
+      "keyRotatedForRecovery": false,
+      "mismatchedOrUnmarkedSessionBlocked": true,
+      "ambiguousUndiscoverableAcceptedMutationRetainsOwnerLease": true,
+      "operatorRunbook": "enterprise-billing-handoff.md — Final-source shared owner protocol and recovery runbook; prove old writer quiescence, fresh provider/durable state, preserve exact original key/body, obtain scoped authorization; no reset solely on expiry"
+    },
+    "validation": {
+      "status": "passed",
+      "repository": "/home/ubuntu/ologywood",
+      "head": "d3deeb8adfb42dac71c824798ffa56c83ea674d5",
+      "started_at": "2026-12-04T08:12:07.531109+00:00",
+      "finished_at": "2026-12-04T08:14:16.433104+00:00",
+      "tests": {
+        "exact_summary": [
+          "Test Files  385 passed | 9 skipped (394)",
+          "Tests  4791 passed | 74 skipped (4865)",
+          "Duration  81.02s (transform 12.88s, setup 4.25s, collect 124.79s, tests 50.20s, environment 108ms, prepare 45.58s)"
+        ],
+        "files": {
+          "passed": 385,
+          "skipped": 9,
+          "total": 394,
+          "failed": 0
+        },
+        "tests": {
+          "passed": 4791,
+          "skipped": 74,
+          "total": 4865,
+          "failed": 0
+        }
+      },
+      "checks": [
+        {
+          "name": "full-suite",
+          "command": "env -i PATH=\"$PATH\" HOME=\"$HOME\" NODE_ENV=test DOTENV_CONFIG_PATH=/dev/null CONTROLLED_TEST_NO_EXTERNAL=1 pnpm test --maxWorkers=4 --minWorkers=1",
+          "log": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-verified-full-suite.log",
+          "started_at": "2026-12-04T08:12:07.559727+00:00",
+          "exit_code": 0,
+          "duration_seconds": 83.098,
+          "finished_at": "2026-12-04T08:13:30.660365+00:00",
+          "log_bytes": 125310
+        },
+        {
+          "name": "typescript",
+          "command": "env -i PATH=\"$PATH\" HOME=\"$HOME\" NODE_ENV=production DOTENV_CONFIG_PATH=/dev/null pnpm exec tsc --noEmit",
+          "log": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-verified-typescript.log",
+          "started_at": "2026-12-04T08:13:30.660916+00:00",
+          "exit_code": 0,
+          "duration_seconds": 14.989,
+          "finished_at": "2026-12-04T08:13:45.649601+00:00",
+          "log_bytes": 209
+        },
+        {
+          "name": "production-build",
+          "command": "env -i PATH=\"$PATH\" HOME=\"$HOME\" NODE_ENV=production DOTENV_CONFIG_PATH=/dev/null pnpm build",
+          "log": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-verified-production-build.log",
+          "started_at": "2026-12-04T08:13:45.650051+00:00",
+          "exit_code": 0,
+          "duration_seconds": 25.949,
+          "finished_at": "2026-12-04T08:14:11.598741+00:00",
+          "log_bytes": 18281
+        },
+        {
+          "name": "bundle-budgets",
+          "command": "pnpm check:bundle",
+          "log": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-verified-bundle-budgets.log",
+          "started_at": "2026-12-04T08:14:11.599204+00:00",
+          "exit_code": 0,
+          "duration_seconds": 1.595,
+          "finished_at": "2026-12-04T08:14:13.194436+00:00",
+          "log_bytes": 602
+        },
+        {
+          "name": "offline-drizzle",
+          "command": "env -i PATH=\"$PATH\" HOME=\"$HOME\" NODE_ENV=production DOTENV_CONFIG_PATH=/dev/null COREPACK_ENABLE_NETWORK=0 DATABASE_URL=mysql://offline_check:dummy@127.0.0.1:1/offline_check pnpm exec drizzle-kit check --config=drizzle.config.ts",
+          "log": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-verified-offline-drizzle.log",
+          "started_at": "2026-12-04T08:14:13.194902+00:00",
+          "exit_code": 0,
+          "duration_seconds": 3.205,
+          "finished_at": "2026-12-04T08:14:16.400169+00:00",
+          "log_bytes": 299
+        },
+        {
+          "name": "git-diff-check",
+          "command": "git diff --check",
+          "log": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-verified-git-diff-check.log",
+          "started_at": "2026-12-04T08:14:16.400648+00:00",
+          "exit_code": 0,
+          "duration_seconds": 0.032,
+          "finished_at": "2026-12-04T08:14:16.432652+00:00",
+          "log_bytes": 0
+        }
+      ],
+      "build": {
+        "vite_modules_transformed": 2300,
+        "vite_duration_seconds": 22.86,
+        "edu_static_shells_generated": true,
+        "selected_artifact_sizes": [
+          {
+            "file": "dist/index.js",
+            "bytes": 2667736,
+            "gzip_bytes": 526897
+          },
+          {
+            "file": "dist/public/index.html",
+            "bytes": 4944,
+            "gzip_bytes": 1463
+          },
+          {
+            "file": "dist/public/assets/index-DNCfUzV_.css",
+            "bytes": 278700,
+            "gzip_bytes": 37374
+          },
+          {
+            "file": "dist/public/assets/index-BGFVZ2W8.js",
+            "bytes": 580213,
+            "gzip_bytes": 166747
+          },
+          {
+            "file": "dist/public/assets/vendor-pdf-klHy2Hw_.js",
+            "bytes": 983461,
+            "gzip_bytes": 281105
+          },
+          {
+            "file": "dist/public/assets/Help-nTLuxAJU.js",
+            "bytes": 104923,
+            "gzip_bytes": 32995
+          }
+        ],
+        "artifact_size_method": "Raw filesystem byte counts; gzip.compress with mtime=0 for exact gzip byte counts."
+      },
+      "bundle_budgets": [
+        {
+          "name": "application shell",
+          "file": "index-BGFVZ2W8.js",
+          "bytes": 580213,
+          "budget_bytes": 600000,
+          "headroom_bytes": 19787,
+          "passed": true
+        },
+        {
+          "name": "homepage route",
+          "file": "Home-XTTYUx-Q.js",
+          "bytes": 49337,
+          "budget_bytes": 60000,
+          "headroom_bytes": 10663,
+          "passed": true
+        },
+        {
+          "name": "artist dashboard route",
+          "file": "ArtistDashboardV3-lK69DJkZ.js",
+          "bytes": 228997,
+          "budget_bytes": 240000,
+          "headroom_bytes": 11003,
+          "passed": true
+        },
+        {
+          "name": "venue dashboard route",
+          "file": "VenueDashboard-COA04LYr.js",
+          "bytes": 142116,
+          "budget_bytes": 160000,
+          "headroom_bytes": 17884,
+          "passed": true
+        }
+      ],
+      "offline_drizzle_result": "Everything's fine",
+      "failures": [],
+      "nonblocking_warnings": [
+        "pnpm ignores legacy package.json pnpm.patchedDependencies and pnpm.overrides settings.",
+        "Vite warns that some minified chunks exceed 500 kB; all four configured bundle budgets passed.",
+        "Controlled tests emit missing external-service configuration and expected negative-path error messages; the suite passed with external-dependent cases skipped."
+      ],
+      "preservation": {
+        "working_tree_unchanged": true,
+        "historical_log": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-full-suite.log",
+        "historical_log_preserved": true,
+        "historical_log_sha256": "891945dc47acfdccfb6cf4d1cb2e0c41256e8af09ac6bb34779da95f267e0921",
+        "commit_or_checkpoint_created": false,
+        "provider_database_browser_helpers_run": false,
+        "environment_secrets_or_active_stripe_resources_touched": false
+      },
+      "execution_metadata": "/home/ubuntu/ologywood-messaging-design/release-classic-20261204/final-verified-execution.json"
+    },
+    "browserContinuation": {
+      "status": "passed",
+      "oneSubmit": true,
+      "publicTestCardOnly": true,
+      "freshPreclickQuietSamples": 2,
+      "originalFailedActionPreserved": true,
+      "hostedAmountCents": 450,
+      "providerCompletePaid": true,
+      "singleSubscriptionInvoiceCharge": true,
+      "iframeSubmitLocated": true,
+      "actualServiceObserveRequired": true
+    },
+    "help": {
+      "scope": "Shared Help Center and assistant copy, not new authenticated grant/billing or revocation end-to-end proof",
+      "copy": [
+        "Refresh grants for review",
+        "explicit capability choices and history consent",
+        "Save member grant",
+        "real loss permanently suspends/revokes without silent restoration",
+        "irrelevant lower-priority complimentary revocation under continuous paid/owner Enterprise is not real loss"
+      ],
+      "frontendTestsPassed": 16,
+      "frontendTestAttribution": "Parent-provided current-run fact; responsive preview is separately recorded in help-browser-report.json",
+      "browserPreview": {
+        "scope": "new Help Center copy only; actual preview, no API interception or authenticated billing operations",
+        "status": "passed",
+        "results": [
+          {
+            "device": "desktop",
+            "width": 1280,
+            "height": 900,
+            "updatedGuideVisible": true,
+            "obsoleteWarningAbsent": true,
+            "pageErrors": 0,
+            "horizontalOverflow": false
+          },
+          {
+            "device": "mobile",
+            "width": 390,
+            "height": 844,
+            "updatedGuideVisible": true,
+            "obsoleteWarningAbsent": true,
+            "pageErrors": 0,
+            "horizontalOverflow": false
+          },
+          {
+            "device": "tablet",
+            "width": 820,
+            "height": 1180,
+            "updatedGuideVisible": true,
+            "obsoleteWarningAbsent": true,
+            "pageErrors": 0,
+            "horizontalOverflow": false
+          }
+        ]
+      }
+    },
+    "finalProviderReadinessAudit": {
+      "at": "2026-12-04T08:16:10.714Z",
+      "operations": "GET webhook_endpoints only; no deliveries, writes or rotations",
+      "reports": [
+        {
+          "mode": "test",
+          "readOnly": true,
+          "targets": [
+            {
+              "status": "enabled",
+              "livemode": false,
+              "version": "2025-12-15.clover",
+              "approvedOrigin": true,
+              "requiredEventsPresent": true,
+              "missingRequiredEvents": [],
+              "eventCount": 23
+            }
+          ],
+          "deployedSecretAssociation": "not_verifiable_from_provider_endpoint_retrieval"
+        },
+        {
+          "mode": "live",
+          "readOnly": true,
+          "targets": [
+            {
+              "status": "enabled",
+              "livemode": true,
+              "version": "2025-12-15.clover",
+              "approvedOrigin": true,
+              "requiredEventsPresent": true,
+              "missingRequiredEvents": [],
+              "eventCount": 23
+            }
+          ],
+          "deployedSecretAssociation": "not_verifiable_from_provider_endpoint_retrieval"
+        }
+      ]
+    },
+    "deployment": {
+      "status": "UNVERIFIED; publication held",
+      "unverified": [
+        "Actual deployed revision and hosting mode",
+        "Ingress trust/header sanitation/protocol/client-IP attribution and direct-origin restrictions",
+        "Exact effective TRUST_PROXY and safe production topology/value",
+        "Deployed mode-specific API/signing secret associations and delivery",
+        "Matching/seal secret stability and continuity",
+        "Shared limits and reachability",
+        "Coordinated all-writer/all-instance/configuration rollout and rollback",
+        "Actual deployed production-billing flag state"
+      ],
+      "safeProxyGuessAuthorized": false,
+      "secretRotationPerformedOrAuthorized": false,
+      "productionBillingEnabledByThisRun": false,
+      "providerConfigurationIsDeployedRevisionOrDeliveryProof": false
+    },
+    "policyOperatorAndRetentionLimitations": [
+      "Delivery monitoring and operator ownership remain release gates.",
+      "Provider retry/manual resend and reviewed retained-owner-lease recovery remain necessary; no unattended drain/outbox worker is claimed.",
+      "Invitation email, digest/reminder delivery, retention purge/legal hold and moderation case tooling are not completed by this run.",
+      "Independent moderation/retention policy approval and coordinated writer/configuration cutover remain required."
+    ],
+    "releaseGates": [
+      "Keep existing flexible subscriptions separate review cases; no silent migration or relaxed guard.",
+      "Verify actual deployed revision/hosting/ingress/direct-origin/client-IP/TRUST_PROXY; no safe proxy value established.",
+      "Verify deployed API/signing/matching/seal associations/shared limits and coordinated writer rollout/rollback without implicit rotations or billing enablement.",
+      "Confirm monitoring/operator ownership and independent moderation/retention policies; publish remains unauthorized."
+    ],
+    "sanitizedSourceSHA256": {
+      "classic-final-evidence.json": "9127e4e741d2118a2918bfcb7b402fb5ec66e5f7e9881e661c9d8b7fdcefce7f",
+      "final-verified-validation.json": "c868c11d75a141e806ebfdd5b0265224e0d84f7b5f22bd33843f92d6c8f13a58",
+      "returning-customer-fix.md": "49018b9a11d37d91be39c2757e3e90cca776b907bafc6da61e9195244abbb3e8",
+      "checkout-contract-report.md": "d69aaef2e1ae719a0db5ec8de6fad41c3596d18b9f7e1aae18ec1a246af5a31f",
+      "help-browser-report.json": "639ca90c5cb3eb70883a462f0004b23ce3550e0d2b567ca7f0977f37024c7e92",
+      "browser-continuation-report.json": "7a868268421620aea79a4e6af0f34c3b95d8a46744adaee42d02531a996fb11e",
+      "provider-readiness-readonly.json": "3c089448f81309cd922874130b5ea43da7be20bbe24c3cd01e12982ebb6b30d6"
+    }
+  },
+  "historicalRuns": [
+    {
+      "schema_version": 1,
+      "document_type": "current_run_readiness_evidence_addendum",
+      "run": "release-continuity-20261204",
+      "date": "2026-12-04",
+      "status": "completed_isolated_validation_release_held",
+      "base_checkpoint": "c2c90825",
+      "application_path": "/home/ubuntu/ologywood",
+      "release_directory": "/home/ubuntu/ologywood-messaging-design/release-continuity-20261204",
+      "markdown_companion": "/home/ubuntu/ologywood-messaging-design/release-continuity-20261204/current-readiness-addendum.md",
+      "publication": {
+        "published": false,
+        "approved": false,
+        "disposition": "held",
+        "production_certification": false
+      },
+      "documentation_scope": {
+        "method": "Parent-integrated saved genuine execution, final cleanup and frozen-source validation; no deployed revision certification",
+        "sanitization": {
+          "account_labels_only": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "omitted": [
+            "raw identity and account details",
+            "passwords and credentials",
+            "cookies and sessions",
+            "provider object identifiers",
+            "payment identifiers",
+            "return session tokens",
+            "lease token and expiry values",
+            "private configuration",
+            "private journals"
+          ]
+        }
+      },
+      "continuity": {
+        "repair_status": "repaired_in_saved_source_handoff",
+        "durable_epoch": true,
+        "monotonic_effective_loss_generation": true,
+        "bounded_source_and_relevance_evidence": true,
+        "canonical_writers": {
+          "before_and_after_reconciliation": true,
+          "same_transaction_and_connection": true,
+          "canonical_users_id_exclusive_lock": true,
+          "billing_and_complimentary_sources": true,
+          "no_messaging_gate_after_user_lock": true
+        },
+        "messaging_reads": {
+          "current_source_locking_reads": true,
+          "shared_security_gate": true,
+          "write_promotion": "rollback entire speculative attempt, release shared locks and recompute under exclusive gate",
+          "in_place_shared_to_exclusive_upgrade": false
+        },
+        "no_silent_restoration": true,
+        "explicit_membership_and_thread_review_required": true,
+        "missing_history": {
+          "classification": "UNKNOWN",
+          "fresh_epoch_and_workspace_key_namespace": true,
+          "explicit_staff_grant_review_required": true,
+          "historical_reconstruction_claimed": false,
+          "old_keys_or_history_rewritten": false
+        },
+        "limitations": [
+          "Mixed old/new canonical writers are not certified continuity-safe.",
+          "An uninstrumented writer can lose and restore the same state between observations without reconstructible durable evidence.",
+          "Rollback to old writers and unrecorded source edits are not certified.",
+          "Unobserved owner configuration changes away and back between all observations cannot be reconstructed.",
+          "All canonical writers and serving instances require coordinated version/configuration cutover.",
+          "Missing/malformed schema or evidence fails closed; no permissive fallback or runtime DDL is inferred."
+        ],
+        "source": "../continuity-repair-handoff.md"
+      },
+      "signup_provenance": {
+        "actual_signup_attempt_count": 5,
+        "account_labels": [
           "A",
           "B",
           "C",
           "D",
           "E"
         ],
-        "omitted": [
-          "raw identity and account details",
-          "passwords and credentials",
-          "cookies and sessions",
-          "provider object identifiers",
-          "payment identifiers",
-          "return session tokens",
-          "lease token and expiry values",
-          "private configuration",
-          "private journals"
-        ]
-      }
-    },
-    "continuity": {
-      "repair_status": "repaired_in_saved_source_handoff",
-      "durable_epoch": true,
-      "monotonic_effective_loss_generation": true,
-      "bounded_source_and_relevance_evidence": true,
-      "canonical_writers": {
-        "before_and_after_reconciliation": true,
-        "same_transaction_and_connection": true,
-        "canonical_users_id_exclusive_lock": true,
-        "billing_and_complimentary_sources": true,
-        "no_messaging_gate_after_user_lock": true
-      },
-      "messaging_reads": {
-        "current_source_locking_reads": true,
-        "shared_security_gate": true,
-        "write_promotion": "rollback entire speculative attempt, release shared locks and recompute under exclusive gate",
-        "in_place_shared_to_exclusive_upgrade": false
-      },
-      "no_silent_restoration": true,
-      "explicit_membership_and_thread_review_required": true,
-      "missing_history": {
-        "classification": "UNKNOWN",
-        "fresh_epoch_and_workspace_key_namespace": true,
-        "explicit_staff_grant_review_required": true,
-        "historical_reconstruction_claimed": false,
-        "old_keys_or_history_rewritten": false
-      },
-      "limitations": [
-        "Mixed old/new canonical writers are not certified continuity-safe.",
-        "An uninstrumented writer can lose and restore the same state between observations without reconstructible durable evidence.",
-        "Rollback to old writers and unrecorded source edits are not certified.",
-        "Unobserved owner configuration changes away and back between all observations cannot be reconstructed.",
-        "All canonical writers and serving instances require coordinated version/configuration cutover.",
-        "Missing/malformed schema or evidence fails closed; no permissive fallback or runtime DDL is inferred."
-      ],
-      "source": "../continuity-repair-handoff.md"
-    },
-    "signup_provenance": {
-      "actual_signup_attempt_count": 5,
-      "account_labels": [
-        "A",
-        "B",
-        "C",
-        "D",
-        "E"
-      ],
-      "five_clean_signup_responses_claimed": false,
-      "A_B": {
-        "original_signup_persisted": true,
-        "original_response_http_status": 500,
-        "cause": "Disposable QA database user lacked CREATE for unchanged existing-table readiness helpers; B also required fresh connections after privilege change.",
-        "recovery": "Genuine password login followed by rendered token verification of the existing identities.",
-        "fresh_signup_or_replacement_identity": false,
-        "signup_resubmitted": false,
-        "session_forgery": false,
-        "SQL_identity_write": false,
-        "recovery_report_stage": "Intermediate login-only recovery remained unverified; do not mislabel that intermediate report as completed token verification."
-      },
-      "C_D_E": {
-        "clean_signup_flows": true,
-        "attribution": "Explicit parent-provided current-run context."
-      },
-      "pre_listener_transport_failure": {
-        "receiver_present": false,
-        "database_users_at_reconciliation": 0,
-        "counted_as_additional_actual_signup": false
-      },
-      "QA_preflight_permission_change": {
-        "prior_execution_only": true,
-        "scope": "Disposable schema only",
-        "added_privilege": "CREATE",
-        "excluded": [
-          "ALTER",
-          "DROP",
-          "GRANT OPTION",
-          "other schemas"
+        "five_clean_signup_responses_claimed": false,
+        "A_B": {
+          "original_signup_persisted": true,
+          "original_response_http_status": 500,
+          "cause": "Disposable QA database user lacked CREATE for unchanged existing-table readiness helpers; B also required fresh connections after privilege change.",
+          "recovery": "Genuine password login followed by rendered token verification of the existing identities.",
+          "fresh_signup_or_replacement_identity": false,
+          "signup_resubmitted": false,
+          "session_forgery": false,
+          "SQL_identity_write": false,
+          "recovery_report_stage": "Intermediate login-only recovery remained unverified; do not mislabel that intermediate report as completed token verification."
+        },
+        "C_D_E": {
+          "clean_signup_flows": true,
+          "attribution": "Explicit parent-provided current-run context."
+        },
+        "pre_listener_transport_failure": {
+          "receiver_present": false,
+          "database_users_at_reconciliation": 0,
+          "counted_as_additional_actual_signup": false
+        },
+        "QA_preflight_permission_change": {
+          "prior_execution_only": true,
+          "scope": "Disposable schema only",
+          "added_privilege": "CREATE",
+          "excluded": [
+            "ALTER",
+            "DROP",
+            "GRANT OPTION",
+            "other schemas"
+          ],
+          "production_privileges_changed": false
+        },
+        "A_configured_owner": {
+          "exact_genuine_QA_identity": true,
+          "application_role": "user",
+          "verified": true,
+          "real_session_across_two_instances": true,
+          "authority": "QA-only owner configuration",
+          "SQL_role_elevation": false,
+          "production_owner_login_claimed": false
+        },
+        "sources": [
+          "pilot/partial-signup-recovery-report.json",
+          "pilot/partial-signup-B-recovery-report.json",
+          "pilot/startup-recovery-report.json",
+          "pilot/operator-binding-report.json",
+          "pilot/privileged-source-report.json",
+          "qa-schema-preflight-permission-report.json"
         ],
-        "production_privileges_changed": false
+        "parent_context": "Exact actual-attempt count, completed rendered-token verification and clean C/D/E outcomes are explicit parent-supplied current-run facts."
       },
-      "A_configured_owner": {
-        "exact_genuine_QA_identity": true,
-        "application_role": "user",
-        "verified": true,
-        "real_session_across_two_instances": true,
-        "authority": "QA-only owner configuration",
-        "SQL_role_elevation": false,
-        "production_owner_login_claimed": false
-      },
-      "sources": [
-        "pilot/partial-signup-recovery-report.json",
-        "pilot/partial-signup-B-recovery-report.json",
-        "pilot/startup-recovery-report.json",
-        "pilot/operator-binding-report.json",
-        "pilot/privileged-source-report.json",
-        "qa-schema-preflight-permission-report.json"
-      ],
-      "parent_context": "Exact actual-attempt count, completed rendered-token verification and clean C/D/E outcomes are explicit parent-supplied current-run facts."
-    },
-    "protected_privileged_checks": {
-      "status": "passed",
-      "passed": 12,
-      "checks": [
-        {
-          "name": "configured-QA-operator-authenticated-without-SQL-admin",
-          "status": "passed"
-        },
-        {
-          "name": "configured-owner-Enterprise-on-both-instances",
-          "status": "passed"
-        },
-        {
-          "name": "ordinary-user-cannot-grant-complimentary",
-          "status": "passed",
-          "code": "FORBIDDEN",
-          "http_status": 403
-        },
-        {
-          "name": "configured-owner-self-grant-is-protected",
-          "status": "passed",
-          "code": "BAD_REQUEST",
-          "http_status": 400
-        },
-        {
-          "name": "genuine-owner-API-grants-B-Enterprise",
-          "status": "passed",
-          "revision": 1,
-          "email_outcome": "provider_accepted"
-        },
-        {
-          "name": "genuine-owner-API-grants-E-Professional",
-          "status": "passed",
-          "revision": 1,
-          "email_outcome": "provider_accepted"
-        },
-        {
-          "name": "grant-CAS-stale-write-rejected",
-          "status": "passed",
-          "code": "CONFLICT",
-          "http_status": 409
-        },
-        {
-          "name": "granted-sources-effective-on-both-instances",
-          "status": "passed"
-        },
-        {
-          "name": "ordinary-user-cannot-list-EDU-reviews",
-          "status": "passed",
-          "code": "FORBIDDEN",
-          "http_status": 403
-        },
-        {
-          "name": "EDU-approval-requires-manual-proof-confirmation",
-          "status": "passed",
-          "code": "BAD_REQUEST",
-          "http_status": 400
-        },
-        {
-          "name": "EDU-stale-review-CAS-rejected",
-          "status": "passed",
-          "code": "CONFLICT",
-          "http_status": 409
-        },
-        {
-          "name": "approved-EDU-is-pricing-not-Enterprise-entitlement",
-          "status": "passed",
-          "eligible": true,
-          "enterprise": false,
-          "two_instances": true
-        }
-      ],
-      "EDU_proof": {
-        "actual_protected_authenticated_admin_API": true,
-        "synthetic_manual_QA_evidence": true,
-        "real_enrollment_certification": false,
-        "pricing_only_not_messaging_entitlement": true
-      },
-      "source": "pilot/privileged-source-report.json"
-    },
-    "messaging_permissions": {
-      "status": "passed",
-      "transport": "actual authenticated HTTP",
-      "passed": 26,
-      "checks": [
-        "A-genuine-enterprise-capability",
-        "B-genuine-enterprise-capability",
-        "E-professional-not-enterprise",
-        "link-introduction-rejected",
-        "sender-owner-cannot-decide-opposite-consent",
-        "outsider-cannot-decide-opposite-consent",
-        "no-conversation-before-consent",
-        "hidden-request-owner-only-and-restorable",
-        "three-concurrent-invites-respect-three-seat-bound",
-        "C-invitation-exact-email-only",
-        "D-invitation-exact-email-only",
-        "history-sharing-requires-explicit-confirmation",
-        "C-seat-alone-does-not-grant-thread",
-        "D-seat-alone-does-not-grant-thread",
-        "future-floor-hides-history",
-        "new-public-message-visible-after-future-floor",
-        "opposite-history-explicitly-visible",
-        "owner-grant-CAS-reload",
-        "B-cannot-manage-A-grants",
-        "C-cannot-manage-A-grants",
-        "D-cannot-manage-A-grants",
-        "E-cannot-manage-A-grants",
-        "two-opposite-private-scopes-isolated",
-        "staff-without-assignment-permission-denied",
-        "staff-cannot-revoke-members",
-        "revoked-staff-all-private-and-send-routes-denied"
-      ],
-      "concurrent_invites": {
-        "C": {
-          "ok": true
-        },
-        "D": {
-          "ok": true
-        },
-        "E": {
-          "ok": false,
-          "code": "CONFLICT"
-        },
-        "capacity": {
-          "active": 1,
-          "pending": 2,
-          "limit": 3
-        }
-      },
-      "revoked_staff": {
-        "cross_instance": true,
-        "assignment_cleared": true
-      },
-      "source": "pilot/permissions-report.json"
-    },
-    "browser_permissions": {
-      "status": "passed",
-      "realBrowser": true,
-      "intercepts": false,
-      "revoked": true,
-      "checks": [
-        {
-          "name": "desktop-revocation-clears-DOM",
-          "status": "passed",
-          "visibilityMs": 2215.964653994888,
-          "horizontalOverflow": false,
-          "pageErrorCount": 0
-        },
-        {
-          "name": "mobile-revocation-clears-DOM",
-          "status": "passed",
-          "visibilityMs": 2314.2736409790814,
-          "horizontalOverflow": false,
-          "pageErrorCount": 0
-        },
-        {
-          "name": "tablet-revocation-clears-DOM",
-          "status": "passed",
-          "visibilityMs": 2086.3620589952916,
-          "horizontalOverflow": false,
-          "pageErrorCount": 0
-        },
-        {
-          "name": "opposite-context-private-isolation",
-          "status": "passed"
-        }
-      ],
-      "current_run_not_historical": true,
-      "source": "pilot/browser-permissions-report.json"
-    },
-    "capacity": {
-      "status": "completed",
-      "startedAt": "2026-12-04T07:06:27.442Z",
-      "stages": [
-        {
-          "activeViewers": 2,
-          "durationTargetMs": 17500,
-          "rpcCeiling": 250,
-          "expected": {
-            "polls": 28,
-            "snapshots": 4,
-            "reads": 8,
-            "writes": 2,
-            "total": 42
-          },
-          "instances": [
-            3101,
-            3102
-          ],
-          "status": "completed",
-          "elapsedMs": 17513.886211,
-          "rpcs": 42,
-          "reserved": 42,
-          "errorCount": 0,
-          "errorRate": 0,
-          "p50Ms": 94.9010989999997,
-          "p95Ms": 295.95863499999996,
-          "p99Ms": 319.67716899999994,
-          "maxMs": 319.67716899999994,
-          "throughputRps": 2.398097115283353,
-          "expectedThroughputRps": 2.4,
-          "achievedVsExpected": 1,
-          "byKind": {
-            "public-poll": 14,
-            "private-poll": 14,
-            "public-read": 4,
-            "snapshot": 4,
-            "private-read": 4,
-            "occasional-write": 2
-          },
-          "byInstance": {
-            "3101": 21,
-            "3102": 21
-          },
-          "errors": []
-        },
-        {
-          "activeViewers": 5,
-          "durationTargetMs": 17500,
-          "rpcCeiling": 250,
-          "expected": {
-            "polls": 70,
-            "snapshots": 10,
-            "reads": 20,
-            "writes": 2,
-            "total": 102
-          },
-          "instances": [
-            3101,
-            3102
-          ],
-          "status": "completed",
-          "elapsedMs": 17526.635630999997,
-          "rpcs": 102,
-          "reserved": 102,
-          "errorCount": 0,
-          "errorRate": 0,
-          "p50Ms": 108.5880959999995,
-          "p95Ms": 330.8662199999999,
-          "p99Ms": 421.8031120000014,
-          "maxMs": 437.4061409999995,
-          "throughputRps": 5.8197136146077515,
-          "expectedThroughputRps": 5.828571428571428,
-          "achievedVsExpected": 1,
-          "byKind": {
-            "public-poll": 35,
-            "private-poll": 35,
-            "private-read": 8,
-            "public-read": 12,
-            "snapshot": 10,
-            "occasional-write": 2
-          },
-          "byInstance": {
-            "3101": 61,
-            "3102": 41
-          },
-          "errors": []
-        },
-        {
-          "activeViewers": 10,
-          "durationTargetMs": 17500,
-          "rpcCeiling": 250,
-          "expected": {
-            "polls": 140,
-            "snapshots": 20,
-            "reads": 40,
-            "writes": 2,
-            "total": 202
-          },
-          "instances": [
-            3101,
-            3102
-          ],
-          "status": "completed",
-          "elapsedMs": 17530.206796000006,
-          "rpcs": 202,
-          "reserved": 202,
-          "errorCount": 0,
-          "errorRate": 0,
-          "p50Ms": 178.30468700000347,
-          "p95Ms": 422.2700939999995,
-          "p99Ms": 506.4298970000018,
-          "maxMs": 525.2817189999987,
-          "throughputRps": 11.522967318679424,
-          "expectedThroughputRps": 11.542857142857143,
-          "achievedVsExpected": 1,
-          "byKind": {
-            "public-poll": 70,
-            "private-read": 20,
-            "private-poll": 70,
-            "public-read": 20,
-            "snapshot": 20,
-            "occasional-write": 2
-          },
-          "byInstance": {
-            "3101": 101,
-            "3102": 101
-          },
-          "errors": []
-        }
-      ],
-      "transport": "real authenticated HTTP across 3101/3102",
-      "caveats": [
-        "Multiple active viewers reuse the five actual signup accounts; viewers are browser-equivalent poll loops, not unique new users.",
-        "Bounded pilot against an isolated shared RDS schema; not a production capacity guarantee."
-      ],
-      "stopThresholds": {
-        "errorRate": 0.02,
-        "p95Ms": 2000,
-        "maxMs": 5000
-      },
-      "cadence": {
-        "foregroundPollMs": 2500,
-        "snapshotMs": 15000,
-        "readMs": 5000
-      },
-      "revocationUnderLoad": {
-        "status": "not-run",
-        "reason": "This pilot leaves production authorization state stable; real desktop/mobile revocation is measured by permissions harness."
-      },
-      "completedAt": "2026-12-04T07:07:22.272Z",
-      "metric_policy": "Saved numeric stage values retained exactly, including achievedVsExpected; no derived substitute or production extrapolation.",
-      "source": "pilot/capacity-report.json"
-    },
-    "actual_source_sequence": {
-      "status": "passed-through-irrelevant-revoke",
-      "scope": "Genuine five-signup sessions and protected APIs; saved SELECT-only evidence; no SQL source, identity, grant or billing seeding.",
-      "steps": [
-        {
-          "name": "B-complimentary-Enterprise-D-explicit-grant-before-paid",
-          "status": "passed",
-          "generation": 2,
-          "both_instances": true
-        },
-        {
-          "name": "real-paid-Professional-overrides-comp-Enterprise-and-suspends-D",
-          "status": "passed",
-          "fresh_denials": 10,
-          "generation_before": 2,
-          "generation_after": 3,
-          "permanent_loss": true
-        },
-        {
-          "name": "E-EDU-pricing-eligibility-survives-explicit-comp-removal-without-Enterprise",
-          "status": "passed",
-          "eligible": true,
-          "enterprise": false,
-          "both_instances": true
-        },
-        {
-          "name": "genuine-paid-Enterprise-upgrade-does-not-restore-D",
-          "status": "passed",
-          "fresh_denials": 10,
-          "loss_generation_retained": true
-        },
-        {
-          "name": "D-restored-only-after-explicit-B-membership-and-thread-review",
-          "status": "passed",
-          "both_instances": true
-        },
-        {
-          "name": "actual-A-revokes-old-B-comp-while-paid-Enterprise-with-stable-key-and-D-access",
-          "status": "passed",
-          "generation": 3,
-          "stable_epoch": true,
-          "stable_workspace_key": true,
-          "both_instance_private_reads": true
-        }
-      ],
-      "source": "pilot/source-sequence-report.json"
-    },
-    "billing": {
-      "mode": "TEST",
-      "B": {
+      "protected_privileged_checks": {
         "status": "passed",
-        "genuine_nonzero_immediate_paid_winner": true,
-        "quote_and_amount_paid_cents": 4999,
-        "both_instance_Enterprise": true,
-        "real_app_reactivation_mutation_count": 1,
-        "confirm_dispatch_count": 1,
-        "same_consent_replay_dispatch_count": 1,
-        "request_overlap": {
-          "classification": "actual finite real HTTP request-interval overlap",
-          "pause_overlap_ms": 332,
-          "cancel_overlap_ms": 351,
-          "pause_outcome": "CONFLICT",
-          "cancel_outcome": "CONFLICT",
-          "skew_ms": -1000,
-          "start_mode": "recorded-start-skew",
-          "confirm_instance": "3101",
-          "legacy_instance": "3102",
-          "deterministic_acquisition_barrier": false,
-          "both_order_proof": false
-        },
-        "operation_counts": {
-          "original_baseline": 0,
-          "after_real_reactivation": 0,
-          "after_paid_upgrade": 1,
-          "after_replay": 1
-        },
-        "financial_counts": {
-          "baseline_invoices": 1,
-          "after_paid_invoices": 2,
-          "baseline_successful_charges": 1,
-          "after_paid_successful_charges": 2,
-          "baseline_successful_charge_total_cents": 2900,
-          "after_paid_successful_charge_total_cents": 7899
-        },
-        "same_operation_on_replay": true,
-        "replay_extra_invoice_charge_or_operation": false,
-        "additional_read_only_quiet_samples": 2,
-        "exact_post_paid_equality": true,
-        "same_item": true,
-        "quantity": 1,
-        "ongoing_subscriptions": 1,
-        "paused": false,
-        "cancel_at_period_end": false,
-        "pending_update": false,
-        "earlier_safe_legacy_winners_are_paid_proof": false,
-        "source": "billing/actual-races-completion-report.json"
-      },
-      "C": {
-        "status": "passed",
-        "classification": "actual protected late-EDU-evidence ordering",
-        "nonzero_preview_before_any_EDU_evidence": true,
-        "actual_protected_authenticated_late_review": true,
-        "synthetic_manual_EDU_proof_only": true,
-        "original_consent_outcome": "PRECONDITION_FAILED",
-        "no_extra_invoice": true,
-        "no_extra_charge": true,
-        "no_extra_operation": true,
-        "same_item": true,
-        "both_instances": true,
-        "deterministic_simultaneous_barrier_race": false,
-        "real_student_certification": false,
-        "source": "billing/late-edu-C-report.json"
-      },
-      "D": {
-        "status": "passed",
-        "kind": "annual-paid",
-        "amount_paid_cents": 79000,
-        "actual_trial": false,
-        "actual_nonzero_paid": true,
-        "authentic_completed_checkout_and_invoice_paid_evidence": true,
-        "one_subscription": true,
-        "quantity": 1,
-        "both_instances": true,
-        "three_DS": {
-          "authentication_flow": "challenge",
-          "electronic_commerce_indicator": "05",
-          "exemption_indicator": null,
-          "result": "authenticated",
-          "result_reason": null,
-          "version": "2.1.0",
-          "transaction_identifier_omitted": true
-        },
-        "original_return": {
-          "status": "passed",
-          "approved_origin": true,
-          "path": "/dashboard",
-          "checkout": "success",
-          "first_source": "main-document-request",
-          "corroborated": true,
-          "observed_before_later_SPA_navigation": true,
-          "reconstructed_or_manually_substituted": false,
-          "session_identifier_omitted": true
-        },
-        "source": "billing/hosted-D-report.json"
-      },
-      "E": {
-        "status": "paid_activation_original_return_passed_flexible_lifecycle_gate_open",
-        "kind": "edu-monthly",
-        "prior_rejections_preserved": true,
-        "defects": [
+        "passed": 12,
+        "checks": [
           {
-            "name": "coupon-name-length-contract",
-            "original_ASCII_characters": 46,
-            "provider_maximum_characters": 40,
-            "replacement_characters": 27,
-            "replacement_display_name": "OlogyWood EDU Student (50%)",
-            "invalid_original_request_contract_demonstrated": true,
-            "historical_first_provider_error_body_captured": false,
-            "exact_historical_rejected_parameter_independently_claimed": false
+            "name": "configured-QA-operator-authenticated-without-SQL-admin",
+            "status": "passed"
           },
           {
-            "name": "missing-applies_to-expansion",
-            "second_explicit_denial": "coupon_provenance_mismatch",
-            "ordinary_response_omitted_restrictions": true,
-            "actual_expanded_product_restriction_count": 2,
-            "repair": "Separate narrow expanded GET after create and equivalent coupon retrieval expansion before strict provenance validation.",
-            "create_parameters_changed_for_expansion": false,
-            "idempotency_key_changed_for_expansion": false,
-            "missing_restrictions_still_deny": true,
-            "permissive_or_standard_price_fallback": false
+            "name": "configured-owner-Enterprise-on-both-instances",
+            "status": "passed"
+          },
+          {
+            "name": "ordinary-user-cannot-grant-complimentary",
+            "status": "passed",
+            "code": "FORBIDDEN",
+            "http_status": 403
+          },
+          {
+            "name": "configured-owner-self-grant-is-protected",
+            "status": "passed",
+            "code": "BAD_REQUEST",
+            "http_status": 400
+          },
+          {
+            "name": "genuine-owner-API-grants-B-Enterprise",
+            "status": "passed",
+            "revision": 1,
+            "email_outcome": "provider_accepted"
+          },
+          {
+            "name": "genuine-owner-API-grants-E-Professional",
+            "status": "passed",
+            "revision": 1,
+            "email_outcome": "provider_accepted"
+          },
+          {
+            "name": "grant-CAS-stale-write-rejected",
+            "status": "passed",
+            "code": "CONFLICT",
+            "http_status": 409
+          },
+          {
+            "name": "granted-sources-effective-on-both-instances",
+            "status": "passed"
+          },
+          {
+            "name": "ordinary-user-cannot-list-EDU-reviews",
+            "status": "passed",
+            "code": "FORBIDDEN",
+            "http_status": 403
+          },
+          {
+            "name": "EDU-approval-requires-manual-proof-confirmation",
+            "status": "passed",
+            "code": "BAD_REQUEST",
+            "http_status": 400
+          },
+          {
+            "name": "EDU-stale-review-CAS-rejected",
+            "status": "passed",
+            "code": "CONFLICT",
+            "http_status": 409
+          },
+          {
+            "name": "approved-EDU-is-pricing-not-Enterprise-entitlement",
+            "status": "passed",
+            "eligible": true,
+            "enterprise": false,
+            "two_instances": true
           }
         ],
-        "first_lease_recovery": {
-          "scope": "Exact disposable E row only; prior parent-authorized execution",
-          "both_owned_QA_processes_quiescent": true,
-          "fresh_observation_samples": 2,
-          "empty_provider_financial_state": true,
-          "no_operation_or_projection": true,
-          "accepted_original_notice_retained": true,
-          "same_token_and_same_expiry_CAS": true,
-          "exact_scoped_CAS_rows": 1,
-          "expiry_used_as_authorization": false,
-          "expiry_reset": false,
-          "production_or_other_owner_rows_changed": false,
-          "provider_mutations": false,
-          "app_entitlement_writes": false
+        "EDU_proof": {
+          "actual_protected_authenticated_admin_API": true,
+          "synthetic_manual_QA_evidence": true,
+          "real_enrollment_certification": false,
+          "pricing_only_not_messaging_entitlement": true
         },
-        "second_named_denial_released_lease": true,
-        "reviewed_continuation": {
-          "status": "passed",
-          "accepted_original_notice": true,
-          "same_customer": true,
-          "correct_existing_expanded_coupon": true,
-          "product_restriction_count": 2,
-          "approved_revision": 2,
-          "no_checkout_subscription_invoice_charge_at_precondition": true,
-          "no_operation_projection_at_precondition": true,
-          "owner_lease_null": true,
-          "replacement_identity_consent_coupon_customer_or_provider_seed": false,
-          "lease_reset_for_continuation": false,
-          "one_successful_session": true,
-          "cross_instance_session_reuse": true,
-          "prior_failures_preserved": true
+        "source": "pilot/privileged-source-report.json"
+      },
+      "messaging_permissions": {
+        "status": "passed",
+        "transport": "actual authenticated HTTP",
+        "passed": 26,
+        "checks": [
+          "A-genuine-enterprise-capability",
+          "B-genuine-enterprise-capability",
+          "E-professional-not-enterprise",
+          "link-introduction-rejected",
+          "sender-owner-cannot-decide-opposite-consent",
+          "outsider-cannot-decide-opposite-consent",
+          "no-conversation-before-consent",
+          "hidden-request-owner-only-and-restorable",
+          "three-concurrent-invites-respect-three-seat-bound",
+          "C-invitation-exact-email-only",
+          "D-invitation-exact-email-only",
+          "history-sharing-requires-explicit-confirmation",
+          "C-seat-alone-does-not-grant-thread",
+          "D-seat-alone-does-not-grant-thread",
+          "future-floor-hides-history",
+          "new-public-message-visible-after-future-floor",
+          "opposite-history-explicitly-visible",
+          "owner-grant-CAS-reload",
+          "B-cannot-manage-A-grants",
+          "C-cannot-manage-A-grants",
+          "D-cannot-manage-A-grants",
+          "E-cannot-manage-A-grants",
+          "two-opposite-private-scopes-isolated",
+          "staff-without-assignment-permission-denied",
+          "staff-cannot-revoke-members",
+          "revoked-staff-all-private-and-send-routes-denied"
+        ],
+        "concurrent_invites": {
+          "C": {
+            "ok": true
+          },
+          "D": {
+            "ok": true
+          },
+          "E": {
+            "ok": false,
+            "code": "CONFLICT"
+          },
+          "capacity": {
+            "active": 1,
+            "pending": 2,
+            "limit": 3
+          }
         },
-        "browser_checkout": {
-          "original_successful_session_reused": true,
-          "displayed_amount_cents": 1450,
-          "public_TEST_submit_count": 1,
+        "revoked_staff": {
+          "cross_instance": true,
+          "assignment_cleared": true
+        },
+        "source": "pilot/permissions-report.json"
+      },
+      "browser_permissions": {
+        "status": "passed",
+        "realBrowser": true,
+        "intercepts": false,
+        "revoked": true,
+        "checks": [
+          {
+            "name": "desktop-revocation-clears-DOM",
+            "status": "passed",
+            "visibilityMs": 2215.964653994888,
+            "horizontalOverflow": false,
+            "pageErrorCount": 0
+          },
+          {
+            "name": "mobile-revocation-clears-DOM",
+            "status": "passed",
+            "visibilityMs": 2314.2736409790814,
+            "horizontalOverflow": false,
+            "pageErrorCount": 0
+          },
+          {
+            "name": "tablet-revocation-clears-DOM",
+            "status": "passed",
+            "visibilityMs": 2086.3620589952916,
+            "horizontalOverflow": false,
+            "pageErrorCount": 0
+          },
+          {
+            "name": "opposite-context-private-isolation",
+            "status": "passed"
+          }
+        ],
+        "current_run_not_historical": true,
+        "source": "pilot/browser-permissions-report.json"
+      },
+      "capacity": {
+        "status": "completed",
+        "startedAt": "2026-12-04T07:06:27.442Z",
+        "stages": [
+          {
+            "activeViewers": 2,
+            "durationTargetMs": 17500,
+            "rpcCeiling": 250,
+            "expected": {
+              "polls": 28,
+              "snapshots": 4,
+              "reads": 8,
+              "writes": 2,
+              "total": 42
+            },
+            "instances": [
+              3101,
+              3102
+            ],
+            "status": "completed",
+            "elapsedMs": 17513.886211,
+            "rpcs": 42,
+            "reserved": 42,
+            "errorCount": 0,
+            "errorRate": 0,
+            "p50Ms": 94.9010989999997,
+            "p95Ms": 295.95863499999996,
+            "p99Ms": 319.67716899999994,
+            "maxMs": 319.67716899999994,
+            "throughputRps": 2.398097115283353,
+            "expectedThroughputRps": 2.4,
+            "achievedVsExpected": 1,
+            "byKind": {
+              "public-poll": 14,
+              "private-poll": 14,
+              "public-read": 4,
+              "snapshot": 4,
+              "private-read": 4,
+              "occasional-write": 2
+            },
+            "byInstance": {
+              "3101": 21,
+              "3102": 21
+            },
+            "errors": []
+          },
+          {
+            "activeViewers": 5,
+            "durationTargetMs": 17500,
+            "rpcCeiling": 250,
+            "expected": {
+              "polls": 70,
+              "snapshots": 10,
+              "reads": 20,
+              "writes": 2,
+              "total": 102
+            },
+            "instances": [
+              3101,
+              3102
+            ],
+            "status": "completed",
+            "elapsedMs": 17526.635630999997,
+            "rpcs": 102,
+            "reserved": 102,
+            "errorCount": 0,
+            "errorRate": 0,
+            "p50Ms": 108.5880959999995,
+            "p95Ms": 330.8662199999999,
+            "p99Ms": 421.8031120000014,
+            "maxMs": 437.4061409999995,
+            "throughputRps": 5.8197136146077515,
+            "expectedThroughputRps": 5.828571428571428,
+            "achievedVsExpected": 1,
+            "byKind": {
+              "public-poll": 35,
+              "private-poll": 35,
+              "private-read": 8,
+              "public-read": 12,
+              "snapshot": 10,
+              "occasional-write": 2
+            },
+            "byInstance": {
+              "3101": 61,
+              "3102": 41
+            },
+            "errors": []
+          },
+          {
+            "activeViewers": 10,
+            "durationTargetMs": 17500,
+            "rpcCeiling": 250,
+            "expected": {
+              "polls": 140,
+              "snapshots": 20,
+              "reads": 40,
+              "writes": 2,
+              "total": 202
+            },
+            "instances": [
+              3101,
+              3102
+            ],
+            "status": "completed",
+            "elapsedMs": 17530.206796000006,
+            "rpcs": 202,
+            "reserved": 202,
+            "errorCount": 0,
+            "errorRate": 0,
+            "p50Ms": 178.30468700000347,
+            "p95Ms": 422.2700939999995,
+            "p99Ms": 506.4298970000018,
+            "maxMs": 525.2817189999987,
+            "throughputRps": 11.522967318679424,
+            "expectedThroughputRps": 11.542857142857143,
+            "achievedVsExpected": 1,
+            "byKind": {
+              "public-poll": 70,
+              "private-read": 20,
+              "private-poll": 70,
+              "public-read": 20,
+              "snapshot": 20,
+              "occasional-write": 2
+            },
+            "byInstance": {
+              "3101": 101,
+              "3102": 101
+            },
+            "errors": []
+          }
+        ],
+        "transport": "real authenticated HTTP across 3101/3102",
+        "caveats": [
+          "Multiple active viewers reuse the five actual signup accounts; viewers are browser-equivalent poll loops, not unique new users.",
+          "Bounded pilot against an isolated shared RDS schema; not a production capacity guarantee."
+        ],
+        "stopThresholds": {
+          "errorRate": 0.02,
+          "p95Ms": 2000,
+          "maxMs": 5000
+        },
+        "cadence": {
+          "foregroundPollMs": 2500,
+          "snapshotMs": 15000,
+          "readMs": 5000
+        },
+        "revocationUnderLoad": {
+          "status": "not-run",
+          "reason": "This pilot leaves production authorization state stable; real desktop/mobile revocation is measured by permissions harness."
+        },
+        "completedAt": "2026-12-04T07:07:22.272Z",
+        "metric_policy": "Saved numeric stage values retained exactly, including achievedVsExpected; no derived substitute or production extrapolation.",
+        "source": "pilot/capacity-report.json"
+      },
+      "actual_source_sequence": {
+        "status": "passed-through-irrelevant-revoke",
+        "scope": "Genuine five-signup sessions and protected APIs; saved SELECT-only evidence; no SQL source, identity, grant or billing seeding.",
+        "steps": [
+          {
+            "name": "B-complimentary-Enterprise-D-explicit-grant-before-paid",
+            "status": "passed",
+            "generation": 2,
+            "both_instances": true
+          },
+          {
+            "name": "real-paid-Professional-overrides-comp-Enterprise-and-suspends-D",
+            "status": "passed",
+            "fresh_denials": 10,
+            "generation_before": 2,
+            "generation_after": 3,
+            "permanent_loss": true
+          },
+          {
+            "name": "E-EDU-pricing-eligibility-survives-explicit-comp-removal-without-Enterprise",
+            "status": "passed",
+            "eligible": true,
+            "enterprise": false,
+            "both_instances": true
+          },
+          {
+            "name": "genuine-paid-Enterprise-upgrade-does-not-restore-D",
+            "status": "passed",
+            "fresh_denials": 10,
+            "loss_generation_retained": true
+          },
+          {
+            "name": "D-restored-only-after-explicit-B-membership-and-thread-review",
+            "status": "passed",
+            "both_instances": true
+          },
+          {
+            "name": "actual-A-revokes-old-B-comp-while-paid-Enterprise-with-stable-key-and-D-access",
+            "status": "passed",
+            "generation": 3,
+            "stable_epoch": true,
+            "stable_workspace_key": true,
+            "both_instance_private_reads": true
+          }
+        ],
+        "source": "pilot/source-sequence-report.json"
+      },
+      "billing": {
+        "mode": "TEST",
+        "B": {
           "status": "passed",
-          "listener_before_submit": true,
+          "genuine_nonzero_immediate_paid_winner": true,
+          "quote_and_amount_paid_cents": 4999,
+          "both_instance_Enterprise": true,
+          "real_app_reactivation_mutation_count": 1,
+          "confirm_dispatch_count": 1,
+          "same_consent_replay_dispatch_count": 1,
+          "request_overlap": {
+            "classification": "actual finite real HTTP request-interval overlap",
+            "pause_overlap_ms": 332,
+            "cancel_overlap_ms": 351,
+            "pause_outcome": "CONFLICT",
+            "cancel_outcome": "CONFLICT",
+            "skew_ms": -1000,
+            "start_mode": "recorded-start-skew",
+            "confirm_instance": "3101",
+            "legacy_instance": "3102",
+            "deterministic_acquisition_barrier": false,
+            "both_order_proof": false
+          },
+          "operation_counts": {
+            "original_baseline": 0,
+            "after_real_reactivation": 0,
+            "after_paid_upgrade": 1,
+            "after_replay": 1
+          },
+          "financial_counts": {
+            "baseline_invoices": 1,
+            "after_paid_invoices": 2,
+            "baseline_successful_charges": 1,
+            "after_paid_successful_charges": 2,
+            "baseline_successful_charge_total_cents": 2900,
+            "after_paid_successful_charge_total_cents": 7899
+          },
+          "same_operation_on_replay": true,
+          "replay_extra_invoice_charge_or_operation": false,
+          "additional_read_only_quiet_samples": 2,
+          "exact_post_paid_equality": true,
+          "same_item": true,
+          "quantity": 1,
+          "ongoing_subscriptions": 1,
+          "paused": false,
+          "cancel_at_period_end": false,
+          "pending_update": false,
+          "earlier_safe_legacy_winners_are_paid_proof": false,
+          "source": "billing/actual-races-completion-report.json"
+        },
+        "C": {
+          "status": "passed",
+          "classification": "actual protected late-EDU-evidence ordering",
+          "nonzero_preview_before_any_EDU_evidence": true,
+          "actual_protected_authenticated_late_review": true,
+          "synthetic_manual_EDU_proof_only": true,
+          "original_consent_outcome": "PRECONDITION_FAILED",
+          "no_extra_invoice": true,
+          "no_extra_charge": true,
+          "no_extra_operation": true,
+          "same_item": true,
+          "both_instances": true,
+          "deterministic_simultaneous_barrier_race": false,
+          "real_student_certification": false,
+          "source": "billing/late-edu-C-report.json"
+        },
+        "D": {
+          "status": "passed",
+          "kind": "annual-paid",
+          "amount_paid_cents": 79000,
+          "actual_trial": false,
+          "actual_nonzero_paid": true,
+          "authentic_completed_checkout_and_invoice_paid_evidence": true,
+          "one_subscription": true,
+          "quantity": 1,
+          "both_instances": true,
+          "three_DS": {
+            "authentication_flow": "challenge",
+            "electronic_commerce_indicator": "05",
+            "exemption_indicator": null,
+            "result": "authenticated",
+            "result_reason": null,
+            "version": "2.1.0",
+            "transaction_identifier_omitted": true
+          },
           "original_return": {
             "status": "passed",
             "approved_origin": true,
@@ -683,343 +1108,420 @@
             "checkout": "success",
             "first_source": "main-document-request",
             "corroborated": true,
+            "observed_before_later_SPA_navigation": true,
+            "reconstructed_or_manually_substituted": false,
             "session_identifier_omitted": true
           },
-          "later_final_approved_path": "/get-started",
-          "later_navigation_replaces_original_return_proof": false,
-          "page_error_count": 0,
-          "browser_version": "156.0.8078.73",
-          "financial_proof": false,
-          "resume_observe_resubmits_payment": false
+          "source": "billing/hosted-D-report.json"
         },
-        "financial_observation": {
-          "startedAt": "2026-12-04T07:35:21.208Z",
-          "status": "passed",
-          "scope": "Read-only actual E paid EDU contract, no mutation/retry",
-          "amountPaidCents": 1450,
-          "singleDiscountPercent": 50,
-          "expandedProductRestrictionCount": 2,
-          "singleQuantityOneItem": true,
-          "oneSessionSubscriptionInvoiceCharge": true,
-          "protectedEduActivationPersisted": true,
-          "originalVerifiedDeadlineRetained": true,
-          "bothInstances": true,
-          "genuineInvoicePaymentIntentCharge": true,
-          "finishedAt": "2026-12-04T07:35:23.340Z",
-          "genuineSignedCheckoutAndInvoiceInboxCompleted": true,
-          "oneSubscription": true,
-          "quantity": 1,
-          "originalReturnPassed": true,
-          "trial": false,
-          "source": "billing/hosted-E-report.json"
-        },
-        "sources": [
-          "billing/edu-diagnosis-handoff.md",
-          "billing/edu-provider-contract-findings.md",
-          "billing/edu-owner-lease-review-report.json",
-          "billing/edu-checkout-reviewed-recovery-report.json",
-          "billing/edu-expansion-inspect-report.json",
-          "billing/edu-expansion-continue-report.json",
-          "billing/browser-E-report.json",
-          "billing/edu-paid-contract-report.json",
-          "billing/hosted-E-report.json",
-          "billing/edu-flexible-billing-review-required.json"
-        ],
-        "futureLifecycleCompatibility": {
-          "date": "2026-12-04",
-          "status": "open-release-gate",
-          "scope": "Observed original E TEST Checkout billing mode; production guards remain unchanged",
-          "observed": {
-            "originalAppCreatedCheckout": true,
-            "billingModeType": "flexible",
-            "prorationDiscounts": "included",
-            "subscriptionStatusBeforeCleanup": "active",
-            "collectionMethod": "charge_automatically",
-            "monthlyOriginalPriceMatched": true,
-            "schedule": false,
-            "testClock": false,
-            "pendingUpdate": false,
-            "pauseCollection": false,
-            "actualPaidAmountCents": 1450,
-            "protectedEduActivationAndOriginalReturnPassed": true
+        "E": {
+          "status": "paid_activation_original_return_passed_flexible_lifecycle_gate_open",
+          "kind": "edu-monthly",
+          "prior_rejections_preserved": true,
+          "defects": [
+            {
+              "name": "coupon-name-length-contract",
+              "original_ASCII_characters": 46,
+              "provider_maximum_characters": 40,
+              "replacement_characters": 27,
+              "replacement_display_name": "OlogyWood EDU Student (50%)",
+              "invalid_original_request_contract_demonstrated": true,
+              "historical_first_provider_error_body_captured": false,
+              "exact_historical_rejected_parameter_independently_claimed": false
+            },
+            {
+              "name": "missing-applies_to-expansion",
+              "second_explicit_denial": "coupon_provenance_mismatch",
+              "ordinary_response_omitted_restrictions": true,
+              "actual_expanded_product_restriction_count": 2,
+              "repair": "Separate narrow expanded GET after create and equivalent coupon retrieval expansion before strict provenance validation.",
+              "create_parameters_changed_for_expansion": false,
+              "idempotency_key_changed_for_expansion": false,
+              "missing_restrictions_still_deny": true,
+              "permissive_or_standard_price_fallback": false
+            }
+          ],
+          "first_lease_recovery": {
+            "scope": "Exact disposable E row only; prior parent-authorized execution",
+            "both_owned_QA_processes_quiescent": true,
+            "fresh_observation_samples": 2,
+            "empty_provider_financial_state": true,
+            "no_operation_or_projection": true,
+            "accepted_original_notice_retained": true,
+            "same_token_and_same_expiry_CAS": true,
+            "exact_scoped_CAS_rows": 1,
+            "expiry_used_as_authorization": false,
+            "expiry_reset": false,
+            "production_or_other_owner_rows_changed": false,
+            "provider_mutations": false,
+            "app_entitlement_writes": false
           },
-          "sourceContract": {
-            "file": "server/services/eduBillingService.ts",
-            "gatewayClassifiesNonClassicAsUnsupportedBillingChanges": true,
-            "lifecycleReconcileBlocksUnsupportedBillingChanges": "pending_or_special_subscription_requires_review",
-            "actualLifecycleReconcileDispatchPerformedForThisFinding": false,
-            "futureRenewalExpiryCompatibilityCertified": false
+          "second_named_denial_released_lease": true,
+          "reviewed_continuation": {
+            "status": "passed",
+            "accepted_original_notice": true,
+            "same_customer": true,
+            "correct_existing_expanded_coupon": true,
+            "product_restriction_count": 2,
+            "approved_revision": 2,
+            "no_checkout_subscription_invoice_charge_at_precondition": true,
+            "no_operation_projection_at_precondition": true,
+            "owner_lease_null": true,
+            "replacement_identity_consent_coupon_customer_or_provider_seed": false,
+            "lease_reset_for_continuation": false,
+            "one_successful_session": true,
+            "cross_instance_session_reuse": true,
+            "prior_failures_preserved": true
           },
-          "cleanupHarnessCorrection": {
-            "initialClassicAssumptionStoppedBeforeAdoptionIntentOrProviderWrite": true,
-            "initialFailurePreserved": true,
-            "parentReviewedOriginalModePinnedInImmutableProof": true,
-            "cleanupOnlyAcceptedOriginalClassicOrFlexibleMode": true,
-            "modeUnchangedVerifiedThroughTerminalCleanup": true,
-            "productionGuardChanged": false,
-            "providerBillingModeChanged": false
+          "browser_checkout": {
+            "original_successful_session_reused": true,
+            "displayed_amount_cents": 1450,
+            "public_TEST_submit_count": 1,
+            "status": "passed",
+            "listener_before_submit": true,
+            "original_return": {
+              "status": "passed",
+              "approved_origin": true,
+              "path": "/dashboard",
+              "checkout": "success",
+              "first_source": "main-document-request",
+              "corroborated": true,
+              "session_identifier_omitted": true
+            },
+            "later_final_approved_path": "/get-started",
+            "later_navigation_replaces_original_return_proof": false,
+            "page_error_count": 0,
+            "browser_version": "156.0.8078.73",
+            "financial_proof": false,
+            "resume_observe_resubmits_payment": false
           },
-          "requiredBeforeRelease": "Choose and validate a compatible new-Checkout billing-mode contract (for example an explicitly supported classic mode) or fully validate flexible lifecycle support. Review existing flexible subscriptions separately; do not silently migrate them or relax guards. Obtain genuine provider coverage for the chosen contract.",
-          "providerReference": "https://docs.stripe.com/api/checkout/sessions/create?api-version=2025-12-15.clover",
-          "limits": "This finding is actual provider mode plus source-contract evidence, not a dispatched protected lifecycle denial, a LIVE incident, a production mode change or a reason to discard paid/activation/return evidence."
+          "financial_observation": {
+            "startedAt": "2026-12-04T07:35:21.208Z",
+            "status": "passed",
+            "scope": "Read-only actual E paid EDU contract, no mutation/retry",
+            "amountPaidCents": 1450,
+            "singleDiscountPercent": 50,
+            "expandedProductRestrictionCount": 2,
+            "singleQuantityOneItem": true,
+            "oneSessionSubscriptionInvoiceCharge": true,
+            "protectedEduActivationPersisted": true,
+            "originalVerifiedDeadlineRetained": true,
+            "bothInstances": true,
+            "genuineInvoicePaymentIntentCharge": true,
+            "finishedAt": "2026-12-04T07:35:23.340Z",
+            "genuineSignedCheckoutAndInvoiceInboxCompleted": true,
+            "oneSubscription": true,
+            "quantity": 1,
+            "originalReturnPassed": true,
+            "trial": false,
+            "source": "billing/hosted-E-report.json"
+          },
+          "sources": [
+            "billing/edu-diagnosis-handoff.md",
+            "billing/edu-provider-contract-findings.md",
+            "billing/edu-owner-lease-review-report.json",
+            "billing/edu-checkout-reviewed-recovery-report.json",
+            "billing/edu-expansion-inspect-report.json",
+            "billing/edu-expansion-continue-report.json",
+            "billing/browser-E-report.json",
+            "billing/edu-paid-contract-report.json",
+            "billing/hosted-E-report.json",
+            "billing/edu-flexible-billing-review-required.json"
+          ],
+          "futureLifecycleCompatibility": {
+            "date": "2026-12-04",
+            "status": "open-release-gate",
+            "scope": "Observed original E TEST Checkout billing mode; production guards remain unchanged",
+            "observed": {
+              "originalAppCreatedCheckout": true,
+              "billingModeType": "flexible",
+              "prorationDiscounts": "included",
+              "subscriptionStatusBeforeCleanup": "active",
+              "collectionMethod": "charge_automatically",
+              "monthlyOriginalPriceMatched": true,
+              "schedule": false,
+              "testClock": false,
+              "pendingUpdate": false,
+              "pauseCollection": false,
+              "actualPaidAmountCents": 1450,
+              "protectedEduActivationAndOriginalReturnPassed": true
+            },
+            "sourceContract": {
+              "file": "server/services/eduBillingService.ts",
+              "gatewayClassifiesNonClassicAsUnsupportedBillingChanges": true,
+              "lifecycleReconcileBlocksUnsupportedBillingChanges": "pending_or_special_subscription_requires_review",
+              "actualLifecycleReconcileDispatchPerformedForThisFinding": false,
+              "futureRenewalExpiryCompatibilityCertified": false
+            },
+            "cleanupHarnessCorrection": {
+              "initialClassicAssumptionStoppedBeforeAdoptionIntentOrProviderWrite": true,
+              "initialFailurePreserved": true,
+              "parentReviewedOriginalModePinnedInImmutableProof": true,
+              "cleanupOnlyAcceptedOriginalClassicOrFlexibleMode": true,
+              "modeUnchangedVerifiedThroughTerminalCleanup": true,
+              "productionGuardChanged": false,
+              "providerBillingModeChanged": false
+            },
+            "requiredBeforeRelease": "Choose and validate a compatible new-Checkout billing-mode contract (for example an explicitly supported classic mode) or fully validate flexible lifecycle support. Review existing flexible subscriptions separately; do not silently migrate them or relax guards. Obtain genuine provider coverage for the chosen contract.",
+            "providerReference": "https://docs.stripe.com/api/checkout/sessions/create?api-version=2025-12-15.clover",
+            "limits": "This finding is actual provider mode plus source-contract evidence, not a dispatched protected lifecycle denial, a LIVE incident, a production mode change or a reason to discard paid/activation/return evidence."
+          }
         }
-      }
-    },
-    "schema_evidence": {
-      "continuity_foundation": {
-        "scope": "Reviewed CREATE-only empty continuity table, no existing-row rewrite or journal replay",
-        "targets": [
-          {
-            "target": "runtime-rds",
-            "engine": "8.4.8",
-            "shape_verified": true,
-            "foundation_tables": 34,
-            "continuity_rows_at_installation": 0
-          },
-          {
-            "target": "owned-disposable-rds",
-            "engine": "8.4.8",
-            "shape_verified": true,
-            "foundation_tables": 34,
-            "continuity_rows_at_installation": 0
-          }
-        ],
-        "columns": [
-          {
-            "name": "userId",
-            "type": "int",
-            "nullable": false,
-            "primary_key": true
-          },
-          {
-            "name": "epoch",
-            "type": "varchar(64)",
-            "nullable": false
-          },
-          {
-            "name": "generation",
-            "type": "int",
-            "nullable": false
-          },
-          {
-            "name": "evidence",
-            "type": "json",
-            "nullable": false
-          }
-        ],
-        "source": "continuity-schema-install-report.json"
       },
-      "EDU_audit_repair": {
-        "status": "passed_corrected_explicit_schema_verification",
-        "migration": "drizzle/0122_edu_renewal_review_lifecycle.sql",
-        "existing_reviewed_additive_statement_count": 3,
-        "only_first_three_statements_applied_where_absent": true,
-        "fields": [
-          {
-            "name": "revision",
-            "type": "int",
-            "nullable": false,
-            "default": "0"
-          },
-          {
-            "name": "reviewDecision",
-            "type": "enum('approve','reject','revoke','renew')",
-            "nullable": true,
-            "default": null
-          },
-          {
-            "name": "manualProofConfirmed",
-            "type": "tinyint(1)",
-            "nullable": false,
-            "default": "0"
-          }
-        ],
-        "first_verifier_limitation": "Cached connection DATABASE() selection could attribute observations to the wrong intended schema; corrected verification used explicit schema selection.",
-        "first_verifier_file_preserved": true,
-        "first_verifier_independent_target_application_proof": false,
-        "corrected_report_targets": [
-          {
-            "target": "actual-runtime-RDS",
-            "status": "verified",
-            "fields_already_present_at_corrected_observation": true,
-            "applied_in_corrected_report": []
-          },
-          {
-            "target": "owned-disposable-RDS",
-            "status": "verified",
-            "applied_in_corrected_report": [
-              "revision",
-              "reviewDecision",
-              "manualProofConfirmed"
-            ]
-          }
-        ],
-        "ledger_repair_data_update_backfill_privilege_change_or_remaining_migration_replay": false,
-        "performed_during_documentation_pass": false,
-        "sources": [
-          "edu-audit-schema-repair-report.json",
-          "edu-audit-schema-repair-first-verifier-limitation.json"
-        ],
-        "parent_context": "Cached DATABASE() verifier limitation and explicit-schema correction supplied by parent; reports retain original intermediate observations."
-      }
-    },
-    "saved_validation": {
-      "post_EDU_expansion_full_suite": {
-        "status": "passed",
-        "exit_code": 0,
-        "test_files": {
-          "passed": 384,
-          "failed": 0,
-          "skipped": 9,
-          "total": 393
+      "schema_evidence": {
+        "continuity_foundation": {
+          "scope": "Reviewed CREATE-only empty continuity table, no existing-row rewrite or journal replay",
+          "targets": [
+            {
+              "target": "runtime-rds",
+              "engine": "8.4.8",
+              "shape_verified": true,
+              "foundation_tables": 34,
+              "continuity_rows_at_installation": 0
+            },
+            {
+              "target": "owned-disposable-rds",
+              "engine": "8.4.8",
+              "shape_verified": true,
+              "foundation_tables": 34,
+              "continuity_rows_at_installation": 0
+            }
+          ],
+          "columns": [
+            {
+              "name": "userId",
+              "type": "int",
+              "nullable": false,
+              "primary_key": true
+            },
+            {
+              "name": "epoch",
+              "type": "varchar(64)",
+              "nullable": false
+            },
+            {
+              "name": "generation",
+              "type": "int",
+              "nullable": false
+            },
+            {
+              "name": "evidence",
+              "type": "json",
+              "nullable": false
+            }
+          ],
+          "source": "continuity-schema-install-report.json"
         },
-        "tests": {
-          "passed": 4714,
-          "failed": 0,
-          "skipped": 74,
-          "total": 4788
-        },
-        "source": "post-edu-expansion-suite-summary.json",
-        "rerun_for_documentation": false,
-        "supersedes_label_only_4711_aggregate": true
+        "EDU_audit_repair": {
+          "status": "passed_corrected_explicit_schema_verification",
+          "migration": "drizzle/0122_edu_renewal_review_lifecycle.sql",
+          "existing_reviewed_additive_statement_count": 3,
+          "only_first_three_statements_applied_where_absent": true,
+          "fields": [
+            {
+              "name": "revision",
+              "type": "int",
+              "nullable": false,
+              "default": "0"
+            },
+            {
+              "name": "reviewDecision",
+              "type": "enum('approve','reject','revoke','renew')",
+              "nullable": true,
+              "default": null
+            },
+            {
+              "name": "manualProofConfirmed",
+              "type": "tinyint(1)",
+              "nullable": false,
+              "default": "0"
+            }
+          ],
+          "first_verifier_limitation": "Cached connection DATABASE() selection could attribute observations to the wrong intended schema; corrected verification used explicit schema selection.",
+          "first_verifier_file_preserved": true,
+          "first_verifier_independent_target_application_proof": false,
+          "corrected_report_targets": [
+            {
+              "target": "actual-runtime-RDS",
+              "status": "verified",
+              "fields_already_present_at_corrected_observation": true,
+              "applied_in_corrected_report": []
+            },
+            {
+              "target": "owned-disposable-RDS",
+              "status": "verified",
+              "applied_in_corrected_report": [
+                "revision",
+                "reviewDecision",
+                "manualProofConfirmed"
+              ]
+            }
+          ],
+          "ledger_repair_data_update_backfill_privilege_change_or_remaining_migration_replay": false,
+          "performed_during_documentation_pass": false,
+          "sources": [
+            "edu-audit-schema-repair-report.json",
+            "edu-audit-schema-repair-first-verifier-limitation.json"
+          ],
+          "parent_context": "Cached DATABASE() verifier limitation and explicit-schema correction supplied by parent; reports retain original intermediate observations."
+        }
       },
-      "post_EDU_expansion_checks": {
-        "typecheck": {
-          "status": "passed",
-          "exit_code": 0
-        },
-        "production_build": {
-          "status": "passed",
-          "exit_code": 0
-        },
-        "bundle_budget": {
+      "saved_validation": {
+        "post_EDU_expansion_full_suite": {
           "status": "passed",
           "exit_code": 0,
-          "budgets_unchanged": true
+          "test_files": {
+            "passed": 384,
+            "failed": 0,
+            "skipped": 9,
+            "total": 393
+          },
+          "tests": {
+            "passed": 4714,
+            "failed": 0,
+            "skipped": 74,
+            "total": 4788
+          },
+          "source": "post-edu-expansion-suite-summary.json",
+          "rerun_for_documentation": false,
+          "supersedes_label_only_4711_aggregate": true
         },
-        "offline_Drizzle_metadata_check": {
-          "status": "passed",
-          "exit_code": 0,
-          "applied_runtime_schema_proof": false
+        "post_EDU_expansion_checks": {
+          "typecheck": {
+            "status": "passed",
+            "exit_code": 0
+          },
+          "production_build": {
+            "status": "passed",
+            "exit_code": 0
+          },
+          "bundle_budget": {
+            "status": "passed",
+            "exit_code": 0,
+            "budgets_unchanged": true
+          },
+          "offline_Drizzle_metadata_check": {
+            "status": "passed",
+            "exit_code": 0,
+            "applied_runtime_schema_proof": false
+          },
+          "diff_check": {
+            "status": "passed",
+            "exit_code": 0
+          },
+          "source": "post-edu-expansion-summary.json",
+          "rerun_for_documentation": false
         },
-        "diff_check": {
-          "status": "passed",
-          "exit_code": 0
-        },
-        "source": "post-edu-expansion-summary.json",
-        "rerun_for_documentation": false
+        "prior_actual_local_SQL": {
+          "passed": 23,
+          "total": 23,
+          "engine": "MariaDB 10.11.14",
+          "scope": "Saved repair lock/logic evidence, not managed-engine capacity certification",
+          "source": "../continuity-repair-handoff.md",
+          "rerun_for_documentation": false
+        }
       },
-      "prior_actual_local_SQL": {
-        "passed": 23,
-        "total": 23,
-        "engine": "MariaDB 10.11.14",
-        "scope": "Saved repair lock/logic evidence, not managed-engine capacity certification",
-        "source": "../continuity-repair-handoff.md",
-        "rerun_for_documentation": false
-      }
-    },
-    "deployment": {
-      "status": "unverified_publication_held",
-      "unverified": [
-        "Actual deployed revision and hosting mode",
-        "Effective TRUST_PROXY and safe production topology/value",
-        "Ingress trust, forwarded-header sanitation and protocol/client attribution",
-        "Direct-origin restrictions and all reachable host/path variants",
-        "Mode-specific deployed Stripe signing/API configuration, associations and provider overlap",
-        "Matching key generation/order and exact retained prior-material continuity",
-        "Seal-key stability",
-        "Shared rate-limit configuration and reachability",
-        "Actual deployed production-billing flag state"
+      "deployment": {
+        "status": "unverified_publication_held",
+        "unverified": [
+          "Actual deployed revision and hosting mode",
+          "Effective TRUST_PROXY and safe production topology/value",
+          "Ingress trust, forwarded-header sanitation and protocol/client attribution",
+          "Direct-origin restrictions and all reachable host/path variants",
+          "Mode-specific deployed Stripe signing/API configuration, associations and provider overlap",
+          "Matching key generation/order and exact retained prior-material continuity",
+          "Seal-key stability",
+          "Shared rate-limit configuration and reachability",
+          "Actual deployed production-billing flag state"
+        ],
+        "public_health": {
+          "historical_saved_health_observed": true,
+          "deployed_revision_proof": false,
+          "ingress_or_config_proof": false,
+          "runtimeVerified_is_release_identifier": false,
+          "rerun_for_documentation": false
+        },
+        "source_IP_limiter_repair": {
+          "raw_forwarded_prefix_no_longer_used_for_HTTP_and_auth_limiter_identity": true,
+          "production_trust_topology_established": false,
+          "shared_proxy_aggregation_risk_without_correct_trust": true
+        },
+        "sandbox_shell_configuration_is_deployment_proof": false,
+        "configuration_changes_performed": false,
+        "secret_rotations_performed": false,
+        "production_billing_enabled_by_this_task": false,
+        "LIVE_payment_authority_or_execution": false,
+        "publication_performed": false,
+        "source": "../deployment-verification-handoff.md"
+      },
+      "historical_only_not_rerun": [
+        {
+          "item": "Prior 3DS Cancel-Fail-Complete sequence",
+          "current_rerun": false
+        },
+        {
+          "item": "Monthly trial",
+          "status": "unverified",
+          "current_rerun": false,
+          "upgraded_by_current_D_or_E": false
+        },
+        {
+          "item": "15 booking checks",
+          "current_rerun": false
+        }
       ],
-      "public_health": {
-        "historical_saved_health_observed": true,
-        "deployed_revision_proof": false,
-        "ingress_or_config_proof": false,
-        "runtimeVerified_is_release_identifier": false,
-        "rerun_for_documentation": false
+      "cleanup": {
+        "status": "passed",
+        "providerCustomersDeleted": 4,
+        "subscriptionsTerminal": 4,
+        "savedMethodsDetached": 4,
+        "exactEduCouponDeleted": true,
+        "genuineSignedTerminalInboxAndRDSCount": 4,
+        "readOnlyIndependentObservePassed": true,
+        "originalTestEndpointExactStatusAndEventSetsRestored": true,
+        "ownedEndpointDeleted": true,
+        "ownedQAAndBrowserListenersStopped": true,
+        "ownedRDSSchemaDeleted": true,
+        "ownedRDSUserDeleted": true,
+        "privateFilesAndProfilesRemoved": true,
+        "runtimeFoundationTablesRetained": 34,
+        "runtimeEduAuditFieldsRetained": 3,
+        "paidInvoicesAndChargesRetainedAsProviderAuditHistory": true,
+        "liveConfigurationOrFinancialWrites": false,
+        "sources": [
+          "billing/owned-cleanup-report.json",
+          "pilot/rds-cleanup-report.json",
+          "pilot/webhook-manifest.json"
+        ]
       },
-      "source_IP_limiter_repair": {
-        "raw_forwarded_prefix_no_longer_used_for_HTTP_and_auth_limiter_identity": true,
-        "production_trust_topology_established": false,
-        "shared_proxy_aggregation_risk_without_correct_trust": true
-      },
-      "sandbox_shell_configuration_is_deployment_proof": false,
-      "configuration_changes_performed": false,
-      "secret_rotations_performed": false,
-      "production_billing_enabled_by_this_task": false,
-      "LIVE_payment_authority_or_execution": false,
-      "publication_performed": false,
-      "source": "../deployment-verification-handoff.md"
-    },
-    "historical_only_not_rerun": [
-      {
-        "item": "Prior 3DS Cancel-Fail-Complete sequence",
-        "current_rerun": false
-      },
-      {
-        "item": "Monthly trial",
-        "status": "unverified",
-        "current_rerun": false,
-        "upgraded_by_current_D_or_E": false
-      },
-      {
-        "item": "15 booking checks",
-        "current_rerun": false
+      "releaseGates": [
+        "Resolve and genuinely validate original hosted Checkout flexible mode versus strict classic-only EDU lifecycle/plan-change support; no silent migration or permissive guard.",
+        "Obtain actual deployed revision/hosting mode, private ingress/header sanitation/client-IP and direct-origin proof; no safe TRUST_PROXY value established.",
+        "Verify deployed mode-specific signing/API associations, matching/seal continuity, shared limiter state and coordinated all-writer cutover/rollback; do not rotate keys or enable billing implicitly.",
+        "Confirm delivery monitoring/operator ownership and independent moderation/retention policy gates before broad launch."
+      ],
+      "sourceFilesSHA256": {
+        "server/services/eduBillingService.ts": "60531410b994006e4d9e6b94b0f806c1aeb472fb901eb541014bfdd5a5fdbdf3",
+        "server/eduBillingLifecycle.test.ts": "b2ddde77d2812179b38c277769bae5966372c7e8365d6bc3d35261a648a15d36",
+        "server/middleware/rateLimiter.ts": "145331cd78d4dc662a8cfa1d568d5528bf4d5add05f46267c027955e6f920454",
+        "server/routers/auth.ts": "5452434ff071ee6cc6a79981085afe2b95abf65fa3a0229b248e36b02e32b4b6",
+        "server/utils/clientIp.ts": "f383faf947c9efe5025270afa39a8578c9e60e263522051f17ad037ccc9d78c8",
+        "server/deploymentReadiness.release.test.ts": "715d74783f7ffb32b37c77c19a0c3f9f4b118d120cdcecfbee49a4577c6f8207",
+        "server/services/messagingEntitlementContinuity.ts": "e79822b03eb161a5a2359786659e3e4df147c36b5a6a1e8ede0dbde7a6725a49",
+        "drizzle/manual/20261204_messaging_entitlement_continuity.sql": "c164655d9883165a454310fb7b52a20bae17c40ee71d10508916c824726eab20",
+        "drizzle/schema-messaging.ts": "6a41073d48cdf80dcde38618c5884564ae37dc0d322ff73209476310d33b0915",
+        "server/db.ts": "85f6dee07440f63158e91c9a24a409db9ac1067807284a3ae907cd5e6be9547d",
+        "server/messaging/auth.ts": "6cdcc45f2fe5ed707f23a2c738fcf0de281e9fe63d21e13fd3ded3347b2c7246",
+        "server/services/complimentaryAccessService.ts": "4b438a62f3f82c6f0fcee4e36a3bb87f4927e240a8e70aa14b8c0b0e6596870d",
+        "server/routers/admin.ts": "cea65408e47425e3a6be27bf0c4f900e9dc541878133ca07bbd2134b6510bfbd",
+        "server/messagingEntitlementContinuity.test.ts": "fd817868ae903f8ac5247e9480a532a75825b7361c3f56244e0e3420e8370fc2",
+        "server/messagingSourcePrecedence.release.test.ts": "ca6386389e50722d8ff72266b95cbc64d3fd436a7608b52a8b5661d80903370b",
+        "server/messaging/sql.integration.test.ts": "25627f6b092cea259b269e539f211ee95fb7b9f7b1a850170da41b8df2d35683",
+        "server/messaging/security.test.ts": "f31f027cbaf65e7743d88b3cadcc0c2c6a83600bc99d8fabc442c7391ca632bd",
+        "server/messaging/workflows.test.ts": "44f1375ebc5fa17b11d33b150584c6736028f5a03ede1016e6879cd42797288e",
+        "server/subscriptionLifecycle.test.ts": "546e6dc7feceafa40990178b4b5c8ab5b812bf8138778d741d882a4620e712e8"
       }
-    ],
-    "cleanup": {
-      "status": "passed",
-      "providerCustomersDeleted": 4,
-      "subscriptionsTerminal": 4,
-      "savedMethodsDetached": 4,
-      "exactEduCouponDeleted": true,
-      "genuineSignedTerminalInboxAndRDSCount": 4,
-      "readOnlyIndependentObservePassed": true,
-      "originalTestEndpointExactStatusAndEventSetsRestored": true,
-      "ownedEndpointDeleted": true,
-      "ownedQAAndBrowserListenersStopped": true,
-      "ownedRDSSchemaDeleted": true,
-      "ownedRDSUserDeleted": true,
-      "privateFilesAndProfilesRemoved": true,
-      "runtimeFoundationTablesRetained": 34,
-      "runtimeEduAuditFieldsRetained": 3,
-      "paidInvoicesAndChargesRetainedAsProviderAuditHistory": true,
-      "liveConfigurationOrFinancialWrites": false,
-      "sources": [
-        "billing/owned-cleanup-report.json",
-        "pilot/rds-cleanup-report.json",
-        "pilot/webhook-manifest.json"
-      ]
     },
-    "releaseGates": [
-      "Resolve and genuinely validate original hosted Checkout flexible mode versus strict classic-only EDU lifecycle/plan-change support; no silent migration or permissive guard.",
-      "Obtain actual deployed revision/hosting mode, private ingress/header sanitation/client-IP and direct-origin proof; no safe TRUST_PROXY value established.",
-      "Verify deployed mode-specific signing/API associations, matching/seal continuity, shared limiter state and coordinated all-writer cutover/rollback; do not rotate keys or enable billing implicitly.",
-      "Confirm delivery monitoring/operator ownership and independent moderation/retention policy gates before broad launch."
-    ],
-    "sourceFilesSHA256": {
-      "server/services/eduBillingService.ts": "60531410b994006e4d9e6b94b0f806c1aeb472fb901eb541014bfdd5a5fdbdf3",
-      "server/eduBillingLifecycle.test.ts": "b2ddde77d2812179b38c277769bae5966372c7e8365d6bc3d35261a648a15d36",
-      "server/middleware/rateLimiter.ts": "145331cd78d4dc662a8cfa1d568d5528bf4d5add05f46267c027955e6f920454",
-      "server/routers/auth.ts": "5452434ff071ee6cc6a79981085afe2b95abf65fa3a0229b248e36b02e32b4b6",
-      "server/utils/clientIp.ts": "f383faf947c9efe5025270afa39a8578c9e60e263522051f17ad037ccc9d78c8",
-      "server/deploymentReadiness.release.test.ts": "715d74783f7ffb32b37c77c19a0c3f9f4b118d120cdcecfbee49a4577c6f8207",
-      "server/services/messagingEntitlementContinuity.ts": "e79822b03eb161a5a2359786659e3e4df147c36b5a6a1e8ede0dbde7a6725a49",
-      "drizzle/manual/20261204_messaging_entitlement_continuity.sql": "c164655d9883165a454310fb7b52a20bae17c40ee71d10508916c824726eab20",
-      "drizzle/schema-messaging.ts": "6a41073d48cdf80dcde38618c5884564ae37dc0d322ff73209476310d33b0915",
-      "server/db.ts": "85f6dee07440f63158e91c9a24a409db9ac1067807284a3ae907cd5e6be9547d",
-      "server/messaging/auth.ts": "6cdcc45f2fe5ed707f23a2c738fcf0de281e9fe63d21e13fd3ded3347b2c7246",
-      "server/services/complimentaryAccessService.ts": "4b438a62f3f82c6f0fcee4e36a3bb87f4927e240a8e70aa14b8c0b0e6596870d",
-      "server/routers/admin.ts": "cea65408e47425e3a6be27bf0c4f900e9dc541878133ca07bbd2134b6510bfbd",
-      "server/messagingEntitlementContinuity.test.ts": "fd817868ae903f8ac5247e9480a532a75825b7361c3f56244e0e3420e8370fc2",
-      "server/messagingSourcePrecedence.release.test.ts": "ca6386389e50722d8ff72266b95cbc64d3fd436a7608b52a8b5661d80903370b",
-      "server/messaging/sql.integration.test.ts": "25627f6b092cea259b269e539f211ee95fb7b9f7b1a850170da41b8df2d35683",
-      "server/messaging/security.test.ts": "f31f027cbaf65e7743d88b3cadcc0c2c6a83600bc99d8fabc442c7391ca632bd",
-      "server/messaging/workflows.test.ts": "44f1375ebc5fa17b11d33b150584c6736028f5a03ede1016e6879cd42797288e",
-      "server/subscriptionLifecycle.test.ts": "546e6dc7feceafa40990178b4b5c8ab5b812bf8138778d741d882a4620e712e8"
-    }
-  },
-  "historicalRuns": [
     {
       "date": "2026-12-04",
       "baseCheckpoint": "551fb83a",
@@ -1769,6 +2271,16 @@
         "liveMutationsInThisRetest": false,
         "qaListenersAbsent": true
       }
+    }
+  ],
+  "historicalRunCheckpoints": [
+    {
+      "path": "historicalRuns[0]",
+      "savedCheckpoint": "d3deeb8a",
+      "run": "release-continuity-20261204",
+      "originalBaseCheckpoint": "c2c90825",
+      "priorCurrentRunPreservedUnchanged": true,
+      "historicalCurrentLabelsNotCurrentConclusions": true
     }
   ]
 }

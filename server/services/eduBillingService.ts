@@ -3,6 +3,7 @@ import { singleBundle, validatePrice } from "./billingCatalog";
 import { withBillingOwnerMutation, type BillingStore } from "./billingStore";
 import { createHash } from "node:crypto";
 import { SUBSCRIPTION_PRODUCTS } from "../../shared/products";
+import { assertPlatformCheckoutHistorySafe, classicSubscriptionCheckoutData, PLATFORM_SUBSCRIPTION_CHECKOUT_CONTRACT, platformSubscriptionCheckoutMetadata } from "./subscriptionCheckoutContract";
 
 export type EduBillingMode = "live" | "test";
 export type EduPlan = "starter" | "professional";
@@ -135,6 +136,7 @@ export interface EduBillingStripe {
     key: string
   ): Promise<EduCoupon>;
   retrieveCoupon(id: string): Promise<EduCoupon>;
+  listCustomerCheckouts(customerId: string): Promise<EduCheckout[]>;
   retrieveCheckout(id: string): Promise<EduCheckout>;
   expireCheckout(id: string): Promise<void>;
   createCheckout(
@@ -379,12 +381,39 @@ export async function prepareEduDiscountCheckout(
       if (input.useCredits) block("edu_cannot_stack_referral_credits");
       if (tx.account.stripeSubscriptionId || v.stripeSubscriptionId)
         block("existing_subscription_requires_verified_renewal_flow");
+      const history = await deps.stripe.listCustomerCheckouts(input.customerId);
+      try { assertPlatformCheckoutHistorySafe(history); }
+      catch { block("legacy_or_uncertain_checkout_requires_review"); }
       const resolved = await deps.stripe.resolvePlan(
         input.plan as EduPlan,
         input.interval
       );
       if (!resolved.eligibleProductIds.includes(resolved.productId))
         block("unsupported_plan_product");
+      const unmatched = history.filter(s => s.status !== "expired" && s.metadata.type !== "fan_club_subscription" && s.id !== v.checkoutSessionId);
+      if (unmatched.length) {
+        // Recover an accepted NEW-contract create after local save rollback by
+        // reading its exact provider identity, never by rotating/replaying a key.
+        const s = unmatched[0];
+        const end = preparedEnd(v, now);
+        if (v.checkoutSessionId || unmatched.length !== 1 || !modeMatches(s.livemode, deps)
+          || !ownedMetadata(s.metadata, v, deps.stripe.mode, v.revision)
+          || s.customerId !== input.customerId || !s.url || s.expiresAt * 1000 <= now.getTime()
+          || s.metadata.plan !== SUBSCRIPTION_PRODUCTS[input.plan === "starter" ? "ARTIST_STARTER" : "ARTIST_PROFESSIONAL"].key
+          || s.metadata.interval !== input.interval || s.metadata.eduPriceId !== resolved.priceId
+          || s.metadata.eduCouponId !== `edu_${deps.stripe.mode}_${v.id}_r${v.revision}`
+          || s.metadata.eduDiscountEndsAt !== String(end.getTime())
+          || s.metadata.eduSuccessUrl !== input.successUrl || s.metadata.eduCancelUrl !== input.cancelUrl)
+          block("unmatched_checkout_requires_review");
+        const c = await deps.stripe.retrieveCoupon(`edu_${deps.stripe.mode}_${v.id}_r${v.revision}`);
+        if (!ownedCoupon(c, v, deps, v.revision) || c.redeemBy !== Math.floor(end.getTime() / 1000)
+          || c.products.some(id => !resolved.eligibleProductIds.includes(id))) block("coupon_provenance_mismatch");
+        await deliver(v, tx, deps, "checkout_terms", end);
+        await tx.save({ checkoutSessionId: s.id, stripeCouponId: c.id, billingMode: deps.stripe.mode,
+          billingVerificationRevision: v.revision, discountEndsAt: end, expiryNoticeSentAt: now, billingReconcileAfter: now });
+        return { status: "ready", checkoutUrl: s.url, checkoutSessionId: s.id, couponId: c.id,
+          eduVerificationId: String(v.id), reused: true, discountEndsAt: end };
+      }
       if (v.checkoutSessionId) {
         const session = await deps.stripe.retrieveCheckout(v.checkoutSessionId);
         if (
@@ -397,6 +426,8 @@ export async function prepareEduDiscountCheckout(
           )
         )
           block("checkout_provenance_mismatch");
+        try { assertPlatformCheckoutHistorySafe([session]); }
+        catch { block("legacy_or_uncertain_checkout_requires_review"); }
         const end = validDate(v.discountEndsAt);
         const matches =
           session.status === "open" &&
@@ -441,11 +472,13 @@ export async function prepareEduDiscountCheckout(
       const c = await coupon(v, deps, resolved.eligibleProductIds, end);
       const m = {
         ...metadata(v, deps.stripe.mode),
+        ...platformSubscriptionCheckoutMetadata,
         plan: SUBSCRIPTION_PRODUCTS[
           input.plan === "starter" ? "ARTIST_STARTER" : "ARTIST_PROFESSIONAL"
         ].key,
         interval: input.interval,
         eduPriceId: resolved.priceId,
+        eduCouponId: c.id,
         eduDiscountEndsAt: String(end.getTime()),
         eduSuccessUrl: input.successUrl,
         eduCancelUrl: input.cancelUrl,
@@ -459,11 +492,11 @@ export async function prepareEduDiscountCheckout(
           line_items: [{ price: resolved.priceId, quantity: 1 }],
           discounts: [{ coupon: c.id }],
           metadata: m,
-          subscription_data: { metadata: m },
+          subscription_data: classicSubscriptionCheckoutData({ metadata: m }),
           success_url: input.successUrl,
           cancel_url: input.cancelUrl,
         },
-        `edu-checkout:${deps.stripe.mode}:${v.id}:${v.revision}:${resolved.priceId}:${c.id}:${v.checkoutSessionId ?? "initial"}:${createHash(
+        `edu-checkout:${PLATFORM_SUBSCRIPTION_CHECKOUT_CONTRACT}:${deps.stripe.mode}:${v.id}:${v.revision}:${resolved.priceId}:${c.id}:${v.checkoutSessionId ?? "initial"}:${createHash(
           "sha256"
         )
           .update(input.successUrl + "\n" + input.cancelUrl)
@@ -967,6 +1000,11 @@ export function createEduStripeGateway(
       return normalizeCoupon(
         await client.coupons.retrieve(couponId, { expand: ["applies_to"] })
       );
+    },
+    async listCustomerCheckouts(customerId) {
+      const sessions = await client.checkout.sessions.list({ customer: customerId, limit: 100 });
+      if (sessions.has_more) block("checkout_history_requires_review");
+      return sessions.data.filter(s => s.mode === "subscription").map(normalizeCheckout);
     },
     async retrieveCheckout(sessionId) {
       return normalizeCheckout(

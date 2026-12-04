@@ -3,12 +3,16 @@ import Stripe from 'stripe';
 import { SUBSCRIPTION_PRODUCTS, PLAN_SLUG_MAP, type SubscriptionProductKey, type BillingInterval } from '../shared/products';
 import { createHash } from 'node:crypto';
 import { resolveApprovedPrice, singleBundle, type PaidPlan } from './services/billingCatalog';
+import { assertPlatformCheckoutHistorySafe, assertPlatformSubscriptionHistorySafe, classicSubscriptionCheckoutData, PLATFORM_SUBSCRIPTION_CHECKOUT_CONTRACT, platformSubscriptionCheckoutMetadata, type PlatformSubscriptionHistoryEvidence } from './services/subscriptionCheckoutContract';
 
 // Initialize Stripe only if API key is provided
 let stripe: Stripe | null = null;
+let stripeLivemode = false;
 
 if (process.env.STRIPE_SECRET_KEY) {
-  stripe = new Stripe(getDefaultStripeApiKey(), { apiVersion: '2025-12-15.clover' });
+  const apiKey = getDefaultStripeApiKey();
+  stripeLivemode = apiKey.startsWith('sk_live_');
+  stripe = new Stripe(apiKey, { apiVersion: '2025-12-15.clover' });
 } else {
   console.warn('[Stripe] WARNING: STRIPE_SECRET_KEY is not set. Stripe functionality will be disabled.');
 }
@@ -51,6 +55,20 @@ export async function getOrCreateStripeCustomer(params: {
   return customer.id;
 }
 
+/** Read-only preflight under the caller's retained billing-owner lease. Never
+ * use a local subscription projection or a prior invocation's cached evidence. */
+async function readPlatformSubscriptionHistory(customerId: string, userId: string): Promise<PlatformSubscriptionHistoryEvidence> {
+  if (!stripe) throw new Error('Stripe is not configured.');
+  const customer = await stripe.customers.retrieve(customerId);
+  if (customer.deleted || customer.id !== customerId || customer.metadata.userId !== userId || customer.livemode !== stripeLivemode) {
+    throw new Error('Billing customer ownership or mode requires review');
+  }
+  const subscriptions = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 });
+  const evidence = { customerId, livemode: stripeLivemode, subscriptions };
+  assertPlatformSubscriptionHistorySafe(evidence);
+  return evidence;
+}
+
 /** Reuse only this account's standard-plan checkout, never an EDU session. */
 export async function findReusableSubscriptionCheckout(params: {
   customerId: string; userId: string; plan: string; interval: BillingInterval;
@@ -58,6 +76,9 @@ export async function findReusableSubscriptionCheckout(params: {
 }): Promise<string | null> {
   if (!stripe) throw new Error('Stripe is not configured.');
   const sessions = await stripe.checkout.sessions.list({ customer: params.customerId, limit: 100 });
+  if (sessions.has_more) throw new Error('Checkout history requires billing review');
+  const evidence = await readPlatformSubscriptionHistory(params.customerId, params.userId);
+  assertPlatformCheckoutHistorySafe(sessions.data.filter(s => s.mode === 'subscription'), evidence);
   const plan = PLAN_SLUG_MAP[params.plan];
   if (!plan) throw new Error('Unsupported plan');
   const open = sessions.data.filter(session => session.mode === 'subscription' && session.status === 'open'
@@ -105,10 +126,11 @@ export async function createSubscriptionCheckoutSession(params: {
   const interval = params.interval || 'month';
 
   const priceId = (await resolveApprovedPrice(stripe, planSlug as PaidPlan, interval)).id;
-  const customer = await stripe.customers.retrieve(params.customerId);
-  if (customer.deleted || customer.metadata.userId !== params.userId) throw new Error('Billing customer ownership requires review');
-  const allSubscriptions = await stripe.subscriptions.list({ customer: params.customerId, status: 'all', limit: 100 });
-  if (allSubscriptions.has_more || allSubscriptions.data.some(s => s.metadata.type !== 'fan_club_subscription' && !['canceled','incomplete_expired'].includes(s.status))) throw new Error('Existing subscription must use plan-change review');
+  const evidence = await readPlatformSubscriptionHistory(params.customerId, params.userId);
+  const allSubscriptions = evidence.subscriptions;
+  const previous = await stripe.checkout.sessions.list({ customer: params.customerId, limit: 100 });
+  if (previous.has_more) throw new Error('Checkout history requires billing review');
+  assertPlatformCheckoutHistorySafe(previous.data.filter(s => s.mode === 'subscription'), evidence);
 
   const sessionParams: Stripe.Checkout.SessionCreateParams = {
     customer: params.customerId,
@@ -116,15 +138,17 @@ export async function createSubscriptionCheckoutSession(params: {
     mode: 'subscription',
     payment_method_types: ['card'],
     line_items: [{ price: priceId, quantity: 1 }],
-    subscription_data: {
+    subscription_data: classicSubscriptionCheckoutData({
       metadata: {
         userId: params.userId,
         plan: productKey,
         interval,
+        ...platformSubscriptionCheckoutMetadata,
         ...(params.eduVerificationId ? { eduVerificationId: params.eduVerificationId } : {}),
       },
-    },
+    }),
     metadata: {
+      ...platformSubscriptionCheckoutMetadata,
       userId: params.userId,
       userEmail: params.userEmail,
       customer_name: params.userName || '',
@@ -149,15 +173,15 @@ export async function createSubscriptionCheckoutSession(params: {
     sessionParams.subscription_data!.trial_period_days = product.trialDays;
   }
 
-  const previous = await stripe.checkout.sessions.list({ customer: params.customerId, limit: 100 });
   const owned = previous.data.filter(s => s.mode === 'subscription' && s.metadata?.userId === params.userId && !s.metadata?.eduVerificationId);
   const open = owned.find(s => s.status === 'open' && s.url && s.expires_at * 1000 > Date.now()
     && s.metadata?.plan === productKey && s.metadata.interval === interval);
   if (open?.url) return open.url;
+  if (previous.data.some(s => s.mode === 'subscription' && s.status === 'open' && s.metadata?.type !== 'fan_club_subscription')) throw new Error('An open subscription checkout requires review before replacement');
   const previousId = owned.sort((a, b) => b.created - a.created)[0]?.id || 'initial';
   const fingerprint = createHash('sha256').update(JSON.stringify({ customer: params.customerId, userId: params.userId,
     productKey, interval, coupon: params.couponId || null, success: params.successUrl, cancel: params.cancelUrl, previousId })).digest('hex');
-  const session = await stripe.checkout.sessions.create(sessionParams, { idempotencyKey: `ologywood-subscription:${fingerprint}` });
+  const session = await stripe.checkout.sessions.create(sessionParams, { idempotencyKey: `ologywood-subscription:${PLATFORM_SUBSCRIPTION_CHECKOUT_CONTRACT}:${fingerprint}` });
   if (!session.url) throw new Error('Stripe did not return a usable checkout URL');
   return session.url;
 }

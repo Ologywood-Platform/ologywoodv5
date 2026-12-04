@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 import { SUBSCRIPTION_PRODUCTS } from "../shared/products";
+import { platformSubscriptionCheckoutMetadata } from "./services/subscriptionCheckoutContract";
 import {
   createEduStripeGateway,
   createSqlEduBillingRepository,
@@ -108,6 +109,7 @@ function fixture() {
         return c;
       }),
       retrieveCoupon: vi.fn(async id => coupons.get(id)!),
+      listCustomerCheckouts: vi.fn(async () => [...checkouts.values()]),
       createCheckout: vi.fn(async p => {
         const id = `cs_${checkouts.size + 1}`;
         const s: EduCheckout = {
@@ -234,6 +236,36 @@ describe("EDU billing lifecycle — mocked adapters only", () => {
     expect(f.row.billingMode).toBe("test");
     expect(f.deps.sendEmail).toHaveBeenCalledOnce();
   });
+  it.each([
+    { plan: "starter", interval: "month" },
+    { plan: "starter", interval: "year" },
+    { plan: "professional", interval: "month" },
+    { plan: "professional", interval: "year" },
+  ] as const)("creates classic EDU $plan/$interval through the real gateway with unchanged coupon and idempotency provenance", async ({ plan, interval }) => {
+    const f = fixture();
+    const create = vi.fn(async (p: Stripe.Checkout.SessionCreateParams) => ({
+      id: "cs_gateway_fixture", livemode: false, status: "open", url: "https://checkout.example.test/edu",
+      expires_at: 1767312000, customer: p.customer, subscription: null, payment_status: "unpaid", metadata: p.metadata,
+    }));
+    const gateway = createEduStripeGateway({ checkout: { sessions: { create } } } as unknown as Stripe, "test");
+    f.deps.stripe.createCheckout = gateway.createCheckout;
+    await prepareEduDiscountCheckout({ ...f.input, plan, interval }, f.deps);
+    const [p, options] = create.mock.calls[0] as unknown as [Stripe.Checkout.SessionCreateParams, Stripe.RequestOptions];
+    expect(p.mode).toBe("subscription");
+    expect(p.line_items).toEqual([{ price: `price_${plan}_${interval}`, quantity: 1 }]);
+    expect(p.subscription_data).toEqual({ metadata: p.metadata, billing_mode: { type: "classic" } });
+    expect(p).not.toHaveProperty("billing_mode");
+    expect(p.discounts).toEqual([{ coupon: "edu_test_7_r1" }]);
+    expect(p.allow_promotion_codes).toBeUndefined();
+    expect(p.metadata).toMatchObject({ type: "edu_student_discount", userId: "42", eduVerificationId: "7", eduVerificationRevision: "1", eduBillingMode: "test", interval });
+    expect(p.metadata).toMatchObject(platformSubscriptionCheckoutMetadata);
+    expect(options.idempotencyKey).toMatch(new RegExp(`^edu-checkout:platform-classic-v1:test:7:1:price_${plan}_${interval}:edu_test_7_r1:initial:[a-f0-9]{24}$`));
+    expect(vi.mocked(f.deps.sendEmail).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(f.deps.stripe.createCoupon).mock.invocationCallOrder[0]);
+    expect(vi.mocked(f.deps.stripe.createCoupon).mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]);
+    expect(f.row.checkoutSessionId).toBe("cs_gateway_fixture");
+    expect(f.row.stripeCouponId).toBe("edu_test_7_r1");
+    expect(f.deps.stripe.setDiscounts).not.toHaveBeenCalled();
+  });
   it("keeps the customer-visible EDU coupon name within Stripe's 40-character maximum", async () => {
     const f = fixture();
     await prepareEduDiscountCheckout(f.input, f.deps);
@@ -266,6 +298,56 @@ describe("EDU billing lifecycle — mocked adapters only", () => {
     expect(f.deps.stripe.createCheckout).toHaveBeenCalledOnce();
     expect(f.deps.stripe.createCoupon).toHaveBeenCalledOnce();
     expect(f.deps.sendEmail).toHaveBeenCalledOnce();
+  });
+  it.each(["open", "complete", null])("blocks unmarked legacy %s EDU sessions without reuse, expiration, replacement or coupon changes", async status => {
+    const f = fixture();
+    await prepareEduDiscountCheckout(f.input, f.deps);
+    const session = f.checkouts.get(f.row.checkoutSessionId!)!;
+    delete session.metadata.subscriptionCheckoutContract;
+    session.status = status;
+    vi.mocked(f.deps.stripe.createCheckout).mockClear();
+    vi.mocked(f.deps.stripe.createCoupon).mockClear();
+    await expect(prepareEduDiscountCheckout(f.input, f.deps)).rejects.toMatchObject({ reason: "legacy_or_uncertain_checkout_requires_review" });
+    expect(f.deps.stripe.createCheckout).not.toHaveBeenCalled();
+    expect(f.deps.stripe.createCoupon).not.toHaveBeenCalled();
+    expect(f.deps.stripe.expireCheckout).not.toHaveBeenCalled();
+    expect(f.deps.stripe.setDiscounts).not.toHaveBeenCalled();
+    expect(session.status).toBe(status);
+  });
+  it("does not rotate a key for an unpersisted accepted legacy EDU session", async () => {
+    const f = fixture();
+    f.failSave(true);
+    await expect(prepareEduDiscountCheckout(f.input, f.deps)).rejects.toThrow("mock persistence failure");
+    delete [...f.checkouts.values()][0].metadata.subscriptionCheckoutContract;
+    f.failSave(false);
+    await expect(prepareEduDiscountCheckout(f.input, f.deps)).rejects.toMatchObject({ reason: "legacy_or_uncertain_checkout_requires_review" });
+    expect(f.row.checkoutSessionId).toBeNull();
+    expect(f.deps.stripe.createCheckout).toHaveBeenCalledOnce();
+    expect(f.deps.stripe.createCoupon).toHaveBeenCalledOnce();
+    expect(f.deps.stripe.expireCheckout).not.toHaveBeenCalled();
+  });
+  it("does not rotate a key for an unmatched changed new-contract EDU request after local rollback", async () => {
+    const f = fixture();
+    f.failSave(true);
+    await expect(prepareEduDiscountCheckout(f.input, f.deps)).rejects.toThrow("mock persistence failure");
+    f.failSave(false);
+    await expect(prepareEduDiscountCheckout({ ...f.input, interval: "year" }, f.deps)).rejects.toMatchObject({ reason: "unmatched_checkout_requires_review" });
+    expect(f.deps.stripe.createCheckout).toHaveBeenCalledOnce();
+    expect(f.deps.stripe.createCoupon).toHaveBeenCalledOnce();
+    expect(f.deps.stripe.expireCheckout).not.toHaveBeenCalled();
+  });
+  it("permits new classic EDU creation after explicit provider legacy expiration, preserving coupon identity", async () => {
+    const f = fixture();
+    await prepareEduDiscountCheckout(f.input, f.deps);
+    const old = f.checkouts.get(f.row.checkoutSessionId!)!;
+    delete old.metadata.subscriptionCheckoutContract;
+    old.status = "expired";
+    await prepareEduDiscountCheckout(f.input, f.deps);
+    const [params, key] = vi.mocked(f.deps.stripe.createCheckout).mock.calls[1];
+    expect(key).toContain(`edu-checkout:platform-classic-v1:test:7:1:price_professional_month:edu_test_7_r1:${old.id}:`);
+    expect(params.subscription_data?.billing_mode).toEqual({ type: "classic" });
+    expect(params.discounts).toEqual([{ coupon: "edu_test_7_r1" }]);
+    expect(f.deps.stripe.expireCheckout).not.toHaveBeenCalled();
   });
   it("expires stale checkout when plan changes and retains anchored verification discount end", async () => {
     const f = fixture();
@@ -432,7 +514,10 @@ describe("EDU billing lifecycle — mocked adapters only", () => {
       "mock persistence failure"
     );
     f.failSave(false);
-    await prepareEduDiscountCheckout(f.input, f.deps);
+    const recovered = await prepareEduDiscountCheckout(f.input, f.deps);
+    expect(recovered).toMatchObject({ reused: true, checkoutSessionId: "cs_1" });
+    expect(f.deps.stripe.createCheckout).toHaveBeenCalledOnce();
+    expect(f.deps.stripe.createCoupon).toHaveBeenCalledOnce();
     expect(f.deps.sendEmail).toHaveBeenCalledOnce();
   });
   it("applies a renewed coupon only after committed manual-proof approval evidence and refuses stacking", async () => {
@@ -651,6 +736,17 @@ describe("EDU runtime adapter contracts — fake SQL and Stripe clients", () => 
     expect((await gateway.retrieveCoupon(restrictedCoupon.id)).products).toEqual(restrictedCoupon.applies_to.products);
     expect(retrieve).toHaveBeenCalledWith(restrictedCoupon.id, { expand: ["applies_to"] });
   });
+  it("reads provider subscription Checkout history before creation without treating one-off commerce as platform billing", async () => {
+    const list = vi.fn(async () => ({ data: [
+      { id: "cs_payment", mode: "payment", metadata: {} },
+      { id: "cs_sub", mode: "subscription", status: "open", metadata: {} },
+    ], has_more: false }));
+    const gateway = createEduStripeGateway({ checkout: { sessions: { list } } } as unknown as Stripe, "test");
+    expect((await gateway.listCustomerCheckouts("cus_test")).map(s => s.id)).toEqual(["cs_sub"]);
+    expect(list).toHaveBeenCalledWith({ customer: "cus_test", limit: 100 });
+    list.mockResolvedValue({ data: [], has_more: true });
+    await expect(gateway.listCustomerCheckouts("cus_test")).rejects.toMatchObject({ reason: "checkout_history_requires_review" });
+  });
   it("requests nested subscription coupon restrictions and never treats omitted restrictions as eligible products", async () => {
     const retrieve = vi.fn(async () => ({
       id: "sub_test", livemode: false, customer: "cus_test", status: "active", metadata: {},
@@ -668,6 +764,26 @@ describe("EDU runtime adapter contracts — fake SQL and Stripe clients", () => 
     expect(retrieve).toHaveBeenCalledWith("sub_test", { expand: ["discounts.source.coupon.applies_to", "items.data.discounts"] });
     const missing = createEduStripeGateway({ coupons: { retrieve: vi.fn(async () => ({ ...restrictedCoupon, applies_to: undefined })) } } as unknown as Stripe, "test");
     expect((await missing.retrieveCoupon(restrictedCoupon.id)).products).toEqual([]);
+  });
+  it("keeps an existing flexible EDU subscription behind lifecycle review without discount changes or migration", async () => {
+    const f = fixture();
+    const active = await f.activate();
+    const { subscription } = await import("./billingTestFixtures.test-support");
+    const provider = subscription();
+    provider.id = active.id;
+    provider.customer = active.customerId;
+    provider.metadata = active.metadata;
+    provider.billing_mode = { type: "flexible", flexible: { proration_discounts: "included" }, updated_at: 1767225600 };
+    const retrieve = vi.fn(async () => provider);
+    const update = vi.fn();
+    const gateway = createEduStripeGateway({ subscriptions: { retrieve, update } } as unknown as Stripe, "test");
+    expect((await gateway.retrieveSubscription(provider.id)).unsupportedBillingChanges).toBe(true);
+    f.deps.stripe.retrieveSubscription = gateway.retrieveSubscription;
+    f.setNow("2027-01-01T00:00:00Z");
+    await expect(reconcileEduBillingLifecycle({ userId: 42 }, f.deps)).rejects.toMatchObject({ reason: "pending_or_special_subscription_requires_review" });
+    expect(f.deps.stripe.setDiscounts).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(provider.billing_mode.type).toBe("flexible");
   });
   it("SQL notice outbox preserves accepted idempotency and uncertain sends without a real database", async () => {
     const states = new Map<string, string>();

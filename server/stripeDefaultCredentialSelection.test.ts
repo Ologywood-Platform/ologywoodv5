@@ -85,7 +85,13 @@ describe('default Stripe credential rotation without mode/settings changes', () 
       'routers/promote.ts','routers/release.ts','routers/admin.ts'];
     for (const name of names) {
       const source = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
-      expect(source).toContain('new Stripe(getDefaultStripeApiKey()');
+      if (name === 'stripe.ts') {
+        expect(source).toContain('const apiKey = getDefaultStripeApiKey();');
+        expect(source).toContain("stripeLivemode = apiKey.startsWith('sk_live_');");
+        expect(source).toContain('new Stripe(apiKey,');
+      } else {
+        expect(source).toContain('new Stripe(getDefaultStripeApiKey()');
+      }
       expect(source).not.toContain('new Stripe(process.env.STRIPE_SECRET_KEY');
     }
     const releaseCheckout = readFileSync(new URL('./routes/releaseCheckout.ts', import.meta.url),'utf8');

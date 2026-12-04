@@ -199,4 +199,13 @@ describe("real messaging frontend surface regressions (node, no DOM simulation)"
     expect(normalize(MESSAGING_SUPPORT_GUIDANCE)).toContain(normalize("selected thread only"));
     expect(read("server/routers/aiChat.ts")).toContain(normalize("return MESSAGING_SUPPORT_GUIDANCE"));
   });
+  it("documents explicit persisted grant review and permanent loss without an obsolete reload warning", () => {
+    const team = messagingHelpArticles.find(a => a.id === "messaging-team")!.answer;
+    for (const text of [team, MESSAGING_SUPPORT_GUIDANCE]) {
+      expect(text).toContain("Refresh grants for review");
+      expect(text).toContain("Save member grant");
+      expect(text).toContain("does not silently restore");
+      expect(text).not.toMatch(/cannot currently be inspected|known UI limitation/);
+    }
+  });
 });
