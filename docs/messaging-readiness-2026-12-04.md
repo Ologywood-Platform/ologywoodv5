@@ -1,10 +1,16 @@
 # OlogyWood messaging and Enterprise billing — readiness record
 
+**Current disposition — repair checkpoint `a0b0bf10`, owner republished December 4, 2026:** **PUBLISHED / tested personal conversation lifecycle and live two-way delivery PASS.** Foreground artist and venue screenshots demonstrated history and new sends. Fresh opposite-account Inboxes confirmed Adonis's “Testing Message board” reached the venue and the venue's “messaging test received” reply reached Adonis; both persisted after fresh navigation. Venue Sent Requests → accepted correctly listed Request #1. The final reply was verified in Adonis's Inbox, not separately inspected in the full artist timeline. No additional publication is needed for this already-republished repair based on this test; this continuation is documentation-only.
+
+See [the post-republication live retest record](messaging-live-retest-2026-12-04.md) for exact evidence and limits. This narrow pass does not newly certify mobile production messaging, production Enterprise team permissions/billing, uninterrupted poll latency, broad launch readiness, exact hosting/backend revision, private proxy/ingress/client-IP trust, or shared Autoscale rate-limit storage. Original failures and test scopes remain historical below. No production settings, billing flags, provider, schema, or permissions were changed during the retest.
+
+## Historical first-publication disposition — before the recovery repair
+
 **Current disposition — published live verification after checkpoint `eadacd06`, December 4, 2026:** **PUBLISHED / authenticated conversation lifecycle remains open.** Public live inspection confirms both production domains serve the new messaging build, routes, signed-out shell and updated Help. Authenticated testing with Adonis and The Velvet Room Jazz Lounge passed request creation, request visibility, acceptance and durable thread creation. The accepted venue thread then reproducibly remained paused with `permission refresh required`, `Loading messages…`, and a history-sync warning after reload and Inbox Refresh, so message history/read/send behavior is not yet a pass. No production fix or configuration change was made during testing. Proxy/ingress/client-IP trust and shared rate-limit storage remain unverified; no proxy guess was made.
 
 See [the post-publication authenticated live test record](../ologywood-messaging-design/post-publish-live-check-20261204/authenticated-messaging-test.md) and [the public smoke evidence](../ologywood-messaging-design/post-publish-live-check-20261204/post-publish-public-smoke.json).
 
-## Current unpublished Dev repair candidate
+## Historical prepublication Dev repair candidate
 
 The owner's requested recovery repair is implemented and validated in Dev, **not published**. Focus/pageshow/reconnect now trigger fresh permission/history checks, the activity hook resamples after listener registration, canceled/superseded cycles cannot restore stale snapshots, failed history refresh cannot declare readiness, and the thread has a visible **Refresh connection** action with accurate inactive/offline guidance. Server authorization and revocation are unchanged. Sent Requests has clearer filter guidance; the original live accepted-filter empty observation remains a retest item, not a proven backend fix.
 
