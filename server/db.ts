@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import * as schema from "../drizzle/schema";
 import { resolveOwnerSubscription } from './services/ownerSubscriptionAccess';
+import { reconcileContinuity } from './services/messagingEntitlementContinuity';
 import { getStatesForRegion } from '../shared/locationData';
 import { dateOnlyTimestamp, dateOnlyToUtcDate, getDateOnlyKey } from '../shared/dateOnly';
 
@@ -922,6 +923,9 @@ export function createSubscriptionRepository(pool: Pick<import('mysql2/promise')
         // Lock the user, not merely the subscription: first-time insert races have no subscription row to lock.
         const [userRows] = await connection.execute<import('mysql2/promise').RowDataPacket[]>('SELECT * FROM users WHERE id = ? FOR UPDATE', [userId]);
         if (!userRows.length) throw new Error('Subscription user was not found');
+        // Baseline before any source write; paid/grant expiry cannot be erased by
+        // a later upgrade/renewal, even with no intervening messaging request.
+        await reconcileContinuity(connection, userId);
         const result = await work({
           async getCurrent() {
             const [rows] = await connection.execute<import('mysql2/promise').RowDataPacket[]>('SELECT * FROM user_subscriptions WHERE userId = ? LIMIT 1 FOR UPDATE', [userId]);
@@ -975,6 +979,7 @@ export function createSubscriptionRepository(pool: Pick<import('mysql2/promise')
             }
           },
         });
+        await reconcileContinuity(connection, userId, true);
         await connection.commit();
         return result;
       } catch (error) {

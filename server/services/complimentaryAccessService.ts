@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import { reconcileContinuity } from './messagingEntitlementContinuity';
 import { hasComplimentaryOwnerAccess, type EffectiveSubscription } from './ownerSubscriptionAccess';
 import { resolveComplimentarySubscription } from './complimentaryAccessResolution';
 import { ensureComplimentaryAccessSchema } from './complimentaryAccessSchemaService';
@@ -49,14 +50,17 @@ export const grantRepository:GrantRepository={
   const pool=await getGrantPool();const conn=await pool.getConnection();
   try {
    await conn.beginTransaction();
+   const touched = new Set<number>();
    const tx:GrantTransaction={
-    async getUserForUpdate(id){const [rows]:any=await conn.execute('SELECT id,openId,email,emailVerified,name,role FROM users WHERE id=? FOR UPDATE',[id]);return normalizeUser(rows[0]);},
+    async getUserForUpdate(id){const [rows]:any=await conn.execute('SELECT id,openId,email,emailVerified,name,role FROM users WHERE id=? FOR UPDATE',[id]);if (rows[0] && !touched.has(id)) { await reconcileContinuity(conn,id); touched.add(id); } return normalizeUser(rows[0]);},
     async getBillingForUpdate(id){const [rows]:any=await conn.execute('SELECT * FROM user_subscriptions WHERE userId=? FOR UPDATE',[id]);return rows[0]??null;},
     async getGrant(id){const [rows]:any=await conn.execute('SELECT * FROM complimentary_access_grants WHERE userId=? FOR UPDATE',[id]);return rows[0]??null;},
     async saveGrant(g){await conn.execute('INSERT INTO complimentary_access_grants (userId,tier,status,expiresAt,reason,grantedByUserId,grantedAt,revision,revokedAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE tier=VALUES(tier),status=VALUES(status),expiresAt=VALUES(expiresAt),reason=VALUES(reason),grantedByUserId=VALUES(grantedByUserId),grantedAt=VALUES(grantedAt),revision=VALUES(revision),revokedAt=VALUES(revokedAt),updatedAt=VALUES(updatedAt)',[g.userId,g.tier,g.status,g.expiresAt,g.reason,g.grantedByUserId,g.grantedAt,g.revision,g.revokedAt,g.updatedAt]);},
     async appendEvent(e){await conn.execute('INSERT INTO complimentary_access_events (userId,actorUserId,action,tier,reason,expiresAt,revision,createdAt) VALUES (?,?,?,?,?,?,?,?)',[e.userId,e.actorUserId,e.action,e.tier,e.reason,e.expiresAt,e.revision,e.createdAt]);},
    };
-   const result=await work(tx);await conn.commit();return result;
+   const result=await work(tx);
+   for (const id of touched) await reconcileContinuity(conn,id,true);
+   await conn.commit();return result;
   }catch(error){await conn.rollback();throw error;}finally{conn.release();}
  },
 };

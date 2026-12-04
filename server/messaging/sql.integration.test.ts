@@ -28,7 +28,10 @@ import {
   assignmentSet,
   grantsGet,
 } from "./workspaces";
-import { actor, ensureMailbox, refreshActorWorkspaces } from "./auth";
+import { actor, ensureMailbox, refreshActorWorkspaces, entitlement } from "./auth";
+import { reconcileContinuity } from "../services/messagingEntitlementContinuity";
+import { COMPLIMENTARY_ACCESS_DDL } from "../services/complimentaryAccessSchemaService";
+import { grantComplimentaryAccess, revokeComplimentaryAccess } from "../services/complimentaryAccessService";
 import { newThread, messagesList, threadList } from "./threads";
 import { decide } from "./requests";
 import { createNote, changeNote, listNotes } from "./notes";
@@ -76,10 +79,9 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
         "SQL fixture schema must be empty; refusing to modify existing data"
       );
     for (const ddl of [
-      "CREATE TABLE users (id INT PRIMARY KEY,email VARCHAR(320),emailVerified BOOLEAN,name VARCHAR(100),openId VARCHAR(64),createdAt DATETIME)",
-      "CREATE TABLE user_subscriptions (id INT AUTO_INCREMENT PRIMARY KEY,userId INT UNIQUE,tier VARCHAR(20),status VARCHAR(20),trialEndsAt DATETIME NULL)",
-      "CREATE TABLE complimentary_access_grants (id INT PRIMARY KEY,userId INT UNIQUE,tier VARCHAR(20),expiresAt DATETIME NULL)",
-      "CREATE TABLE complimentary_access_events (id INT PRIMARY KEY,userId INT,action VARCHAR(30),tier VARCHAR(20),expiresAt DATETIME NULL,createdAt DATETIME)",
+      "CREATE TABLE users (id INT PRIMARY KEY,email VARCHAR(320),emailVerified BOOLEAN,name VARCHAR(100),openId VARCHAR(64),role VARCHAR(20) DEFAULT 'user',createdAt DATETIME)",
+      "CREATE TABLE user_subscriptions (id INT AUTO_INCREMENT PRIMARY KEY,userId INT UNIQUE,tier VARCHAR(20),status VARCHAR(20),trialEndsAt DATETIME NULL,stripeSubscriptionId VARCHAR(191) NULL,stripeCustomerId VARCHAR(191) NULL,stripePriceId VARCHAR(191) NULL,currentPeriodStart DATETIME NULL,currentPeriodEnd DATETIME NULL,cancelledAt DATETIME NULL,pausedAt DATETIME NULL,pauseExpiresAt DATETIME NULL,createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP)",
+      ...COMPLIMENTARY_ACCESS_DDL,
       "CREATE TABLE artist_profiles (id INT PRIMARY KEY,userId INT)",
       "CREATE TABLE nil_athlete_compliance_profiles (id INT PRIMARY KEY,athleteUserId INT NOT NULL UNIQUE,isMinor BOOLEAN NOT NULL DEFAULT FALSE)",
     ])
@@ -87,6 +89,7 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
     for (const file of [
       "drizzle/manual/20261204_messaging_foundation.sql",
       "drizzle/manual/20261204_enterprise_billing.sql",
+      "drizzle/manual/20261204_messaging_entitlement_continuity.sql",
     ]) {
       const source = readFileSync(file, "utf8")
         .replace(/--> statement-breakpoint/g, "")
@@ -616,6 +619,96 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
     await expect(authorized(3, s => snapshot(s, 3, f))).rejects.toMatchObject({ code: "NOT_FOUND" });
     await run("UPDATE users SET emailVerified=0 WHERE id=3");
     await expect(transaction(s => actor(s, 3, true))).rejects.toMatchObject({ code: "FORBIDDEN", message: "VERIFY_EMAIL_REQUIRED" });
+  });
+  async function sourceWrite(userId: number, work: (connection: mysql.PoolConnection) => Promise<void>) {
+    const c = await isolated.pool!.getConnection();
+    try {
+      await c.beginTransaction();
+      await c.execute("SELECT id FROM users WHERE id=? FOR UPDATE", [userId]);
+      await reconcileContinuity(c, userId);
+      await work(c);
+      await reconcileContinuity(c, userId, true);
+      await c.commit();
+    } catch (error) { await c.rollback(); throw error; }
+    finally { c.release(); }
+  }
+  it("actual complimentary repository records loss/regrant atomically; later paid cannot restore staff", async () => {
+    const operator = { id: 5, openId: "fixture-5", email: "fixture5@example.test", emailVerified: true } as any;
+    const oldOwner = process.env.OWNER_OPEN_ID;
+    process.env.OWNER_OPEN_ID = "fixture-5";
+    try {
+      await run("DELETE FROM user_subscriptions WHERE userId=1");
+      await grantComplimentaryAccess(operator, { userId: 1, tier: "enterprise", expiresAt: null, reason: "Isolated SQL evidence only", expectedRevision: 0, billingAcknowledged: true });
+      const f = await fixture();
+      const first = await transaction(s => entitlement(s, 1));
+      await revokeComplimentaryAccess(operator, { userId: 1, expectedRevision: 1, reason: "Isolated SQL revocation only" });
+      await grantComplimentaryAccess(operator, { userId: 1, tier: "enterprise", expiresAt: null, reason: "Isolated SQL regrant only", expectedRevision: 2, billingAcknowledged: true });
+      await sourceWrite(1, async c => { await c.execute("INSERT INTO user_subscriptions (userId,tier,status,stripeSubscriptionId) VALUES (1,'enterprise','active','sub_paid_after_loss')"); });
+      expect((await transaction(s => entitlement(s, 1))).key).not.toBe(first.key);
+      await expect(authorized(3, s => snapshot(s, 3, f))).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect((await rows("SELECT active FROM messaging_grants WHERE memberId=?", [f.memberId]))[0]!.active).toBe(0);
+      expect((await rows("SELECT COUNT(*) n FROM complimentary_access_events WHERE userId=1"))[0]!.n).toBe(3);
+    } finally { if (oldOwner === undefined) delete process.env.OWNER_OPEN_ID; else process.env.OWNER_OPEN_ID = oldOwner; }
+  });
+  it("continuity bootstrap races persist exactly one epoch; stable reads remain shared", async () => {
+    await transaction(async () => {}, "write");
+    const results = await Promise.all(Array.from({ length: 6 }, () => transaction(s => entitlement(s, 1))));
+    expect(new Set(results.map(r => r.key)).size).toBe(1);
+    expect((await rows("SELECT COUNT(*) n FROM messaging_entitlement_continuity WHERE userId=1"))[0]!.n).toBe(1);
+    await transaction(async s => { expect(s.readOnly).toBe(true); expect((await entitlement(s, 1)).key).toBe(results[0]!.key); });
+  });
+  it("paid irrelevant canonical revoke and renewal preserve actual delegated reads", async () => {
+    const f = await fixture();
+    await sourceWrite(1, async c => { await c.execute("UPDATE user_subscriptions SET stripeSubscriptionId='sub_paid_fixture' WHERE userId=1"); });
+    await run("INSERT INTO complimentary_access_grants (userId,tier,status,expiresAt,reason,grantedByUserId,revision) VALUES (1,'enterprise','active',NULL,'SQL fixture only',5,1)");
+    const first = await transaction(s => entitlement(s, 1));
+    await sourceWrite(1, async c => {
+      await c.execute("UPDATE complimentary_access_grants SET status='revoked',revision=2 WHERE userId=1");
+      await c.execute("INSERT INTO complimentary_access_events (userId,actorUserId,action,tier,reason,revision) VALUES (1,5,'revoke','enterprise','SQL fixture only',2)");
+    });
+    await sourceWrite(1, async c => { await c.execute("UPDATE user_subscriptions SET currentPeriodStart=NOW(),currentPeriodEnd=DATE_ADD(NOW(),INTERVAL 1 MONTH) WHERE userId=1"); });
+    expect((await transaction(s => entitlement(s, 1))).key).toBe(first.key);
+    await expect(authorized(3, s => snapshot(s, 3, f))).resolves.toBeDefined();
+    expect((await rows("SELECT status FROM messaging_members WHERE id=?", [f.memberId]))[0]!.status).toBe("active");
+  });
+  it("canonical paid pause/resume with no messaging in between freezes actual old delegation", async () => {
+    const f = await fixture();
+    const first = await transaction(s => entitlement(s, 1));
+    await sourceWrite(1, async c => { await c.execute("UPDATE user_subscriptions SET status='paused' WHERE userId=1"); });
+    await sourceWrite(1, async c => { await c.execute("UPDATE user_subscriptions SET status='active' WHERE userId=1"); });
+    expect((await transaction(s => entitlement(s, 1))).key).not.toBe(first.key);
+    await expect(authorized(3, s => snapshot(s, 3, f))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await rows("SELECT active FROM messaging_grants WHERE memberId=?", [f.memberId]))[0]!.active).toBe(0);
+  });
+  it("durable finite grant expiry before paid switch cannot be erased without an intervening read", async () => {
+    await run("DELETE FROM user_subscriptions WHERE userId=1");
+    await run("INSERT INTO complimentary_access_grants (userId,tier,status,expiresAt,reason,grantedByUserId,revision) VALUES (1,'enterprise','active',DATE_ADD(NOW(),INTERVAL 2 SECOND),'SQL fixture only',5,1)");
+    const first = await transaction(s => entitlement(s, 1));
+    const [stored] = await rows("SELECT evidence FROM messaging_entitlement_continuity WHERE userId=1");
+    const deadline = JSON.parse(stored!.evidence).until;
+    await sleep(Math.max(0, deadline - Date.now()) + 30);
+    await sourceWrite(1, async c => { await c.execute("INSERT INTO user_subscriptions (userId,tier,status) VALUES (1,'enterprise','active')"); });
+    expect((await transaction(s => entitlement(s, 1))).key).not.toBe(first.key);
+  });
+  it("source writer holds canonical user lock through continuity; later S reader uses committed current evidence", async () => {
+    const f = await fixture(); const release = signal(); let saved = false, readDone = false;
+    const writer = sourceWrite(1, async c => {
+      await c.execute("UPDATE user_subscriptions SET status='paused' WHERE userId=1"); saved = true; await release.promise;
+    });
+    await until(() => saved);
+    const read = authorized(3, s => snapshot(s, 3, f)).then(value => ({ value }), error => ({ error })).finally(() => { readDone = true; });
+    try { await sleep(60); expect(readDone).toBe(false); }
+    finally { release.resolve(); await writer; }
+    expect(await read).toMatchObject({ error: { code: "NOT_FOUND" } });
+  });
+  it("earlier S reader commits before canonical continuity writer, without gate inversion", async () => {
+    const f = await fixture(); const release = signal(); let readEntered = false, writeEntered = false;
+    const read = transaction(async s => { await snapshot(s, 3, f); readEntered = true; await release.promise; });
+    await until(() => readEntered);
+    const writer = sourceWrite(1, async c => { writeEntered = true; await c.execute("UPDATE user_subscriptions SET status='paused' WHERE userId=1"); });
+    try { await sleep(60); expect(writeEntered).toBe(false); }
+    finally { release.resolve(); await Promise.all([read, writer]); }
+    await expect(authorized(3, s => snapshot(s, 3, f))).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
   it("reports bounded read/poll latency; exclusive mutations still block reads until commit", async () => {
     const f = await fixture();

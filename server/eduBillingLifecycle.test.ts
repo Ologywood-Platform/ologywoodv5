@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
+import { SUBSCRIPTION_PRODUCTS } from "../shared/products";
 import {
   createEduStripeGateway,
   createSqlEduBillingRepository,
@@ -232,6 +233,17 @@ describe("EDU billing lifecycle — mocked adapters only", () => {
     expect(f.row.billingVerificationRevision).toBe(1);
     expect(f.row.billingMode).toBe("test");
     expect(f.deps.sendEmail).toHaveBeenCalledOnce();
+  });
+  it("keeps the customer-visible EDU coupon name within Stripe's 40-character maximum", async () => {
+    const f = fixture();
+    await prepareEduDiscountCheckout(f.input, f.deps);
+    const params = vi.mocked(f.deps.stripe.createCoupon).mock.calls[0][0];
+    expect(params.name).toBeTruthy();
+    expect(params.name!.length).toBeLessThanOrEqual(40);
+    expect(params.name).toBe("OlogyWood EDU Student (50%)");
+    expect(params.percent_off).toBe(50);
+    expect(params.duration_in_months).toBe(12);
+    expect(params.redeem_by).toBe(Math.floor(f.row.verifiedUntil!.getTime() / 1000));
   });
   it("excludes Enterprise and refuses EDU/referral stacking before issuing any coupon", async () => {
     const f = fixture();
@@ -618,6 +630,45 @@ describe("EDU billing lifecycle — mocked adapters only", () => {
 });
 
 describe("EDU runtime adapter contracts — fake SQL and Stripe clients", () => {
+  const restrictedCoupon = {
+    id: "edu_test_7_r1", livemode: false, percent_off: 50,
+    duration: "repeating", duration_in_months: 12,
+    redeem_by: 1798761600, metadata: {},
+    applies_to: { products: ["prod_starter", "prod_professional"] },
+  };
+  it("reads created coupon restrictions explicitly without changing the original idempotent create body", async () => {
+    const create = vi.fn(async () => ({ ...restrictedCoupon, applies_to: undefined }));
+    const retrieve = vi.fn(async () => restrictedCoupon);
+    const gateway = createEduStripeGateway({ coupons: { create, retrieve } } as unknown as Stripe, "test");
+    const params = { id: restrictedCoupon.id, percent_off: 50, duration: "repeating" as const, duration_in_months: 12 };
+    expect((await gateway.createCoupon(params, "same-original-key")).products).toEqual(restrictedCoupon.applies_to.products);
+    expect(create).toHaveBeenCalledWith(params, { idempotencyKey: "same-original-key" });
+    expect(retrieve).toHaveBeenCalledWith(restrictedCoupon.id, { expand: ["applies_to"] });
+  });
+  it("requests product restrictions on direct coupon reads", async () => {
+    const retrieve = vi.fn(async () => restrictedCoupon);
+    const gateway = createEduStripeGateway({ coupons: { retrieve } } as unknown as Stripe, "test");
+    expect((await gateway.retrieveCoupon(restrictedCoupon.id)).products).toEqual(restrictedCoupon.applies_to.products);
+    expect(retrieve).toHaveBeenCalledWith(restrictedCoupon.id, { expand: ["applies_to"] });
+  });
+  it("requests nested subscription coupon restrictions and never treats omitted restrictions as eligible products", async () => {
+    const retrieve = vi.fn(async () => ({
+      id: "sub_test", livemode: false, customer: "cus_test", status: "active", metadata: {},
+      billing_mode: { type: "classic" }, collection_method: "charge_automatically",
+      items: { has_more: false, data: [{ id: "si_test", quantity: 1,
+        current_period_start: 1767225600, current_period_end: 1769904000,
+        price: { product: "prod_professional", active: true, currency: "usd", type: "recurring",
+          lookup_key: SUBSCRIPTION_PRODUCTS.ARTIST_PROFESSIONAL.lookupKey,
+          unit_amount: SUBSCRIPTION_PRODUCTS.ARTIST_PROFESSIONAL.priceMonthly,
+          recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } }, discounts: [] }] },
+      discounts: [{ id: "di_test", end: 1798761600, source: { coupon: restrictedCoupon } }],
+    }));
+    const gateway = createEduStripeGateway({ subscriptions: { retrieve } } as unknown as Stripe, "test");
+    expect((await gateway.retrieveSubscription("sub_test")).discounts[0].coupon?.products).toEqual(restrictedCoupon.applies_to.products);
+    expect(retrieve).toHaveBeenCalledWith("sub_test", { expand: ["discounts.source.coupon.applies_to", "items.data.discounts"] });
+    const missing = createEduStripeGateway({ coupons: { retrieve: vi.fn(async () => ({ ...restrictedCoupon, applies_to: undefined })) } } as unknown as Stripe, "test");
+    expect((await missing.retrieveCoupon(restrictedCoupon.id)).products).toEqual([]);
+  });
   it("SQL notice outbox preserves accepted idempotency and uncertain sends without a real database", async () => {
     const states = new Map<string, string>();
     const execute = vi.fn(async (sql: string, values?: unknown[]) => {

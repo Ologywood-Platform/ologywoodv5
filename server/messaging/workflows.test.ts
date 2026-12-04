@@ -16,6 +16,7 @@ import { cancel, decide, expire } from "./requests";
 import { quotas } from "./policy";
 import { DAY, hash } from "./store";
 import { mockSql } from "./testSupport";
+import { continuityKey } from "../services/messagingEntitlementContinuity";
 beforeAll(() => {
   process.env.OWNER_EMAIL = "not-this-user@example.com";
   process.env.MESSAGING_MATCHING_SECRET = "test";
@@ -27,10 +28,7 @@ const u = {
   openId: "owner-1",
   createdAt: new Date(0),
 };
-const ekey = hash({
-  tier: "enterprise",
-  authorizationRevision: 1,
-});
+const ekey = continuityKey("workflow-fixture", 1);
 const request = {
   id: 5,
   senderMailboxId: 11,

@@ -1,9 +1,6 @@
-import { grantLossGeneration, type GrantHistoryEntry } from "../services/billingAuthorizationGeneration";
+import { durableEntitlement } from "../services/messagingEntitlementContinuity";
 import type { User, UserSubscription } from "../../drizzle/schema";
-import { getEffectiveSubscriptionTier } from "../../shared/subscriptionEntitlements";
-import { resolveComplimentarySubscription } from "../services/complimentaryAccessResolution";
 import type { GrantState } from "../../shared/complimentaryAccess";
-import { resolveOwnerSubscription } from "../services/ownerSubscriptionAccess";
 import {
   audit,
   DAY,
@@ -136,28 +133,7 @@ export async function entitlement(s: Sql, userId: number) {
     `SELECT * FROM complimentary_access_grants WHERE userId=? ${s.readOnly ? "LOCK IN SHARE MODE" : "FOR UPDATE"}`,
     [userId]
   );
-  const owner = resolveOwnerSubscription(
-    { ...u, emailVerified: !!u.emailVerified },
-    subscription ?? null
-  );
-  const projection = resolveComplimentarySubscription(
-    userId,
-    owner,
-    grant ?? null,
-    new Date(s.now)
-  );
-  const tier = getEffectiveSubscriptionTier(projection, new Date(s.now));
-  // Billing renewal dates and access-source switches are not authorization
-  // generations. A persisted effective Enterprise loss is; re-upgrade requires
-  // explicit member/grant review instead of silently restoring delegation.
-  const billingRevision = await one<{ authorizationRevision: number }>(s,
-    "SELECT authorizationRevision FROM billing_projections WHERE userId=? LOCK IN SHARE MODE", [userId]);
-  const grantEvents = await s.rows<GrantHistoryEntry>(
-    "SELECT id,action,tier,expiresAt,createdAt FROM complimentary_access_events WHERE userId=? ORDER BY id ASC LOCK IN SHARE MODE", [userId]);
-  const grantGeneration = grantLossGeneration(grantEvents);
-  const key = hash({ tier, authorizationRevision: billingRevision?.authorizationRevision ?? 1,
-    ...(grantGeneration ? { grantLossGeneration: grantGeneration } : {}) });
-  return { tier, key };
+  return durableEntitlement(s, u, subscription ?? null, grant ?? null);
 }
 export async function workspaceAccess(
   s: Sql,

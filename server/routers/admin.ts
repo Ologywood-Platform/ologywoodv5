@@ -1431,49 +1431,17 @@ return { success: true, payoutId: input.payoutId };
       const activeSub = subscriptions.data.find(s => s.status === 'active' || s.status === 'trialing')
         || subscriptions.data[0];
 
-      // Determine tier from price
-      const { SUBSCRIPTION_PRODUCTS } = await import('../../shared/products');
-      const priceAmount = (activeSub as any).items?.data?.[0]?.price?.unit_amount;
-      const lookupKey = (activeSub as any).items?.data?.[0]?.price?.lookup_key;
-      const planMetadata = activeSub.metadata?.plan;
-
-      let tier: 'free' | 'starter' | 'professional' = 'professional';
-      if (planMetadata === 'ARTIST_STARTER' ||
-          lookupKey === SUBSCRIPTION_PRODUCTS.ARTIST_STARTER.lookupKey ||
-          priceAmount === SUBSCRIPTION_PRODUCTS.ARTIST_STARTER.priceMonthly) {
-        tier = 'starter';
-      }
-
-      // Map Stripe status
-      let status: 'active' | 'cancelled' | 'past_due' | 'trialing' | 'paused' = 'active';
-      if (activeSub.status === 'trialing') status = 'trialing';
-      else if (activeSub.status === 'past_due') status = 'past_due';
-      else if (activeSub.status === 'canceled') status = 'cancelled';
-      else if (activeSub.status === 'paused') status = 'paused';
-
-      const currentPeriodEnd = (activeSub as any).current_period_end
-        ? new Date((activeSub as any).current_period_end * 1000)
-        : undefined;
-
-      // Upsert subscription record
-      if (existingSub) {
-        await db.update(userSubscriptions).set({
-          stripeCustomerId,
-          stripeSubscriptionId: activeSub.id,
-          tier,
-          status,
-          currentPeriodEnd,
-        }).where(eq(userSubscriptions.userId, input.userId));
-      } else {
-        await db.insert(userSubscriptions).values({
-          userId: input.userId,
-          stripeCustomerId,
-          stripeSubscriptionId: activeSub.id,
-          tier,
-          status,
-          currentPeriodEnd,
-        });
-      }
+      // Use the same durable owner lease and paid-evidence projector as every
+      // other billing writer. Raw provider status/price is not paid access, and
+      // direct ORM writes bypass effective-entitlement continuity/revocation.
+      const { withBillingOwnerMutation } = await import('../services/billingStore');
+      const { synchronizeSubscription } = await import('../services/subscriptionLifecycleService');
+      const result = await withBillingOwnerMutation(input.userId, () => synchronizeSubscription({
+        stripeClient: stripe, subscriptionId: activeSub.id, userId: input.userId,
+        expectedCustomerId: stripeCustomerId!, allowReplacement: true,
+      }));
+      if (!result.synced) throw new Error('Subscription identity changed; reconcile current billing first');
+      const { tier, status, currentPeriodEnd } = result.state;
 
       // Log activity
       await db.insert(adminActivityLog).values({

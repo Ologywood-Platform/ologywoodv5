@@ -13,6 +13,7 @@ import { resolveRecipient } from "./requests";
 import { decodeCursor, encodeCursor, eventPoll } from "./events";
 import { hash, replay } from "./store";
 import { mockSql } from "./testSupport";
+import { continuityKey, continuityEvidence } from "../services/messagingEntitlementContinuity";
 beforeAll(() => {
   process.env.MESSAGING_MATCHING_SECRET = "test-only";
   process.env.OWNER_EMAIL = "platform-owner@example.com";
@@ -66,12 +67,11 @@ function teams() {
           ownerUserId: Number(v[0]) === 10 ? 1 : 2,
           name: "Team",
           authRevision: 1,
-          entitlementKey: hash({
-            tier: "enterprise",
-            authorizationRevision: 1,
-          }),
+          entitlementKey: continuityKey("security-fixture", 1),
         },
       ];
+    if (q.includes("FROM messaging_entitlement_continuity")) return [{ userId: v[0], epoch: "security-fixture", generation: 1,
+      evidence: continuityEvidence(user(Number(v[0])) as any, { tier: "enterprise", status: "active" } as any, null, s.now, 0, 1).evidence }];
     if (q.includes("FROM users")) return [user(Number(v[0]))];
     if (q.includes("FROM user_subscriptions"))
       return [{ tier: "enterprise", status: "active" }];

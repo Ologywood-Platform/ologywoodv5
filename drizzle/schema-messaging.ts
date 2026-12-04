@@ -14,6 +14,13 @@ import {
 // Messaging timestamps are UTC epoch milliseconds. No legacy table is altered.
 const id = () => int("id").autoincrement().primaryKey();
 const ms = (name: string) => bigint(name, { mode: "number" });
+// Manually migrated, atomically maintained effective-source continuity evidence.
+export const messagingEntitlementContinuity = mysqlTable("messaging_entitlement_continuity", {
+  userId: int("userId").primaryKey(),
+  epoch: varchar("epoch", { length: 64 }).notNull(),
+  generation: int("generation").notNull(),
+  evidence: json("evidence").notNull(),
+});
 export const messagingMailboxes = mysqlTable(
   "messaging_mailboxes",
   {

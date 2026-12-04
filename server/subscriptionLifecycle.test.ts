@@ -229,8 +229,14 @@ describe('replacement and checkout policy', () => {
 describe('real repository contract with fully mocked mysql connection', () => {
   function sqlFixture(options: { affectedRows?: number; outage?: boolean; userMissing?: boolean; subscriptionMissing?: boolean } = {}) {
     const statements: string[] = [];
-    const execute = vi.fn(async (sql: string) => {
+    let continuity: Record<string, unknown> | null = null;
+    const execute = vi.fn(async (sql: string, values: unknown[] = []) => {
       statements.push(sql);
+      if (sql.includes('UNIX_TIMESTAMP')) return [[{ now: NOW.getTime() }], {}];
+      if (sql.startsWith('SELECT id,openId')) return [[{ id: 7, openId: 'ordinary-fixture', email: 'ordinary@fixture.test', emailVerified: true }], {}];
+      if (sql.includes('FROM messaging_entitlement_continuity')) return [continuity ? [continuity] : [], {}];
+      if (sql.startsWith('INSERT INTO messaging_entitlement_continuity')) { continuity = { userId: 7, epoch: values[1], generation: values[2], evidence: values[3] }; return [{ affectedRows: 1 }, {}]; }
+      if (sql.includes('FROM complimentary_access') || sql.includes('FROM billing_projections')) return [[], {}];
       if (sql.startsWith('SELECT * FROM users')) return [options.userMissing ? [] : [{ id: 7 }], {}];
       if (sql.startsWith('SELECT * FROM user_subscriptions')) return [options.subscriptionMissing ? [] : [billing()], {}];
       if (options.outage) throw new Error('mock persistence outage');
@@ -245,9 +251,11 @@ describe('real repository contract with fully mocked mysql connection', () => {
     const updatedAt = new Date('2026-12-04T06:00:00Z');
     await persistSubscriptionPatch({ userId: 7, updatedAt }, f.repository);
     expect(f.statements[0]).toMatch(/users.*FOR UPDATE/);
-    expect(f.statements[1]).toMatch(/user_subscriptions.*FOR UPDATE/);
-    expect(f.statements[2]).toMatch(/stripeSubscriptionId <=> \?/);
-    expect(f.connection.execute.mock.calls[2]).toEqual([expect.any(String), [ updatedAt, 7, 'sub_current' ]]);
+    const update = f.statements.findIndex(sql => sql.startsWith('UPDATE user_subscriptions'));
+    expect(f.statements.slice(0, update).some(sql => /user_subscriptions.*FOR UPDATE/.test(sql))).toBe(true);
+    expect(f.statements[update]).toMatch(/stripeSubscriptionId <=> \?/);
+    expect(f.connection.execute.mock.calls[update]).toEqual([expect.any(String), [ updatedAt, 7, 'sub_current' ]]);
+    expect(f.statements.filter(sql => sql.includes('FROM messaging_entitlement_continuity'))).toHaveLength(2);
     expect(f.connection.commit).toHaveBeenCalledOnce();
     expect(f.connection.rollback).not.toHaveBeenCalled();
     expect(f.connection.release).toHaveBeenCalledOnce();
@@ -256,8 +264,9 @@ describe('real repository contract with fully mocked mysql connection', () => {
     const f = sqlFixture({ subscriptionMissing: true });
     await persistSubscriptionPatch({ userId: 7 }, f.repository);
     expect(f.statements[0]).toMatch(/users.*FOR UPDATE/);
-    expect(f.statements[2]).toBe('INSERT INTO user_subscriptions (userId) VALUES (?)');
-    expect(f.connection.execute.mock.calls[2]).toEqual([expect.any(String), [7]]);
+    const insert = f.statements.indexOf('INSERT INTO user_subscriptions (userId) VALUES (?)');
+    expect(insert).toBeGreaterThan(0);
+    expect(f.connection.execute.mock.calls[insert]).toEqual([expect.any(String), [7]]);
     expect(f.connection.commit).toHaveBeenCalledOnce();
   });
   it.each([{ affectedRows: 0 }, { outage: true }, { userMissing: true }])('rolls back and rejects persistence failures: %j', async options => {

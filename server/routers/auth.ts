@@ -15,11 +15,11 @@ import { TRPCError } from '@trpc/server';
 import { signupLimiter, loginLimiter, loginEmailLimiter, resendEmailLimiter, forgotPasswordLimiter } from '../utils/rateLimiter';
 import { sendEmail } from '../email';
 import { escapeFanEmailHtml } from '../services/fanEmailFormatting';
+import { getRequestClientIp } from '../utils/clientIp';
 
 /** Extract client IP from tRPC context */
 function getClientIp(ctx: any): string {
-  return ctx.req?.headers?.['x-forwarded-for']?.toString()?.split(',')[0]?.trim()
-    || ctx.req?.socket?.remoteAddress || 'unknown';
+  return getRequestClientIp(ctx.req);
 }
 
 // Validation schemas

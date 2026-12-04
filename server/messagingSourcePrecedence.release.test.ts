@@ -10,6 +10,7 @@ vi.mock('./db', () => ({
   getPool: () => { throw new Error('Release fixture must not access a database'); },
 }));
 import { entitlement } from './messaging/auth';
+import { continuityEvidence, durableEntitlement, type ContinuityRow } from './services/messagingEntitlementContinuity';
 import { mockSql } from './messaging/testSupport';
 
 const NOW = Date.UTC(2026, 11, 4, 12);
@@ -31,18 +32,27 @@ type Fixture = { actor?: Record<string, unknown>; subscription?: UserSubscriptio
 function fixture(input: Fixture = {}) {
   const state = { actor: { ...user }, subscription: null as UserSubscription | null, grant: null as GrantState | null,
     events: [] as GrantHistoryEntry[], authorizationRevision: 1, ...input };
+  let continuity: ContinuityRow | null = { userId: 7, epoch: 'release-fixture', generation: 1,
+    evidence: continuityEvidence(state.actor as any, state.subscription, state.grant, NOW, state.events.at(-1)?.id ?? 0, state.authorizationRevision).evidence };
   const mocked = mockSql((sql, values) => {
     expect(values[0]).toBe(7);
     if (sql.includes('FROM users')) return [state.actor];
     if (sql.includes('FROM user_subscriptions')) return state.subscription ? [state.subscription] : [];
     if (sql.includes('FROM complimentary_access_grants')) return state.grant ? [state.grant] : [];
     if (sql.includes('FROM billing_projections')) return [{ authorizationRevision: state.authorizationRevision }];
-    if (sql.includes('FROM complimentary_access_events')) return state.events;
+    if (sql.includes('FROM complimentary_access_events')) return [...state.events].sort((a,b) => b.id-a.id).slice(0,1);
+    if (sql.includes('FROM messaging_entitlement_continuity')) return continuity ? [continuity] : [];
     throw new Error(`Unexpected SQL in offline source-precedence test: ${sql}`);
   });
+  const run = mocked.s.run;
+  mocked.s.run = async (query, values = []) => {
+    if (query.startsWith('INSERT INTO messaging_entitlement_continuity')) continuity = { userId: 7, epoch: String(values[1]), generation: Number(values[2]), evidence: String(values[3]) };
+    return run(query, values);
+  };
   mocked.s.now = NOW;
   if (input.readOnly) Object.defineProperty(mocked.s, 'readOnly', { value: true });
-  return { ...mocked, state, resolve: () => entitlement(mocked.s, 7) };
+  return { ...mocked, state, resolve: () => entitlement(mocked.s, 7),
+    canonical: () => durableEntitlement(mocked.s, state.actor as any, state.subscription, state.grant, true) };
 }
 beforeEach(() => {
   // Unit configuration only; no QA/runtime owner identity or role is ever changed.
@@ -151,7 +161,7 @@ describe('release effective Enterprise continuity / authorization generations (m
     const comp = fixture({ grant: grant(), events: [initial] });
     expect((await comp.resolve()).key).toBe(first.key);
     comp.state.events.push({ ...initial, id: 2, createdAt: new Date(NOW), expiresAt: new Date(NOW + 3 * 86_400_000) });
-    expect((await comp.resolve()).key).toBe(first.key);
+    expect((await comp.canonical()).key).toBe(first.key);
   });
   it('actual complimentary loss/regrant changes the key even when no request observed the gap', async () => {
     const f = fixture({ grant: grant(), events: [initial] });
@@ -161,14 +171,15 @@ describe('release effective Enterprise continuity / authorization generations (m
     expect((await f.resolve()).tier).toBe('enterprise');
     expect((await f.resolve()).key).not.toBe(first.key);
   });
-  it.each(['paid', 'platform_owner'] as const)('characterizes current over-invalidation: irrelevant grant revocation changes %s key although Enterprise never lapses', async source => {
+  it.each(['paid', 'platform_owner'] as const)('irrelevant grant revocation preserves continuously entitled %s key', async source => {
     const f = fixture({ subscription: billing({ tier: 'enterprise' }), events: [initial],
       ...(source === 'platform_owner' ? { actor: { ...user, openId: 'offline-platform-owner' } } : {}) });
     const first = await f.resolve();
     f.state.events.push({ ...initial, id: 2, action: 'revoke', createdAt: new Date(NOW) });
     const after = await f.resolve();
     expect(first.tier).toBe('enterprise'); expect(after.tier).toBe('enterprise');
-    // This is an observed implementation gap, NOT an endorsement of the policy.
-    expect(after.key).not.toBe(first.key);
+    expect(after.key).toBe(first.key);
+    f.state.subscription!.currentPeriodEnd = new Date(NOW + 7 * 86_400_000);
+    expect((await f.resolve()).key).toBe(first.key);
   });
 });

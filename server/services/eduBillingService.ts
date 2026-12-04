@@ -300,7 +300,7 @@ async function coupon(
       percent_off: 50,
       duration: "repeating",
       duration_in_months: 12,
-      name: "OlogyWood EDU Student (50%, verified deadline)",
+      name: "OlogyWood EDU Student (50%)",
       max_redemptions: 1,
       redeem_by: Math.floor(end.getTime() / 1000),
       applies_to: { products: [...new Set(products)].sort() },
@@ -956,12 +956,17 @@ export function createEduStripeGateway(
       };
     },
     async createCoupon(params, key) {
+      // Preserve the mutation body for existing idempotency keys. Restrictions
+      // are omitted by default, including on replayed create responses.
+      const created = await client.coupons.create(params, { idempotencyKey: key });
       return normalizeCoupon(
-        await client.coupons.create(params, { idempotencyKey: key })
+        await client.coupons.retrieve(created.id, { expand: ["applies_to"] })
       );
     },
     async retrieveCoupon(couponId) {
-      return normalizeCoupon(await client.coupons.retrieve(couponId));
+      return normalizeCoupon(
+        await client.coupons.retrieve(couponId, { expand: ["applies_to"] })
+      );
     },
     async retrieveCheckout(sessionId) {
       return normalizeCheckout(
@@ -978,7 +983,7 @@ export function createEduStripeGateway(
     },
     async retrieveSubscription(subscriptionId) {
       const s = await client.subscriptions.retrieve(subscriptionId, {
-        expand: ["discounts.source.coupon", "items.data.discounts"],
+        expand: ["discounts.source.coupon.applies_to", "items.data.discounts"],
       });
       singleBundle(s);
       return {

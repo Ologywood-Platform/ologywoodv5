@@ -7,6 +7,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { RateLimiter as SharedRateLimiter } from '../utils/rateLimiter';
+import { getRequestClientIp } from '../utils/clientIp';
 
 // ============= SUBSCRIPTION TIER DEFINITIONS =============
 
@@ -125,11 +126,10 @@ function getClientKey(req: Request): string {
     return `user:${(req as any).user.id}`;
   }
 
-  // Fall back to IP address
-  const ip =
-    (req.headers['x-forwarded-for'] as string)?.split(',')[0] ||
-    req.socket.remoteAddress ||
-    'unknown';
+  // Express resolves req.ip using the explicitly configured trust boundary.
+  // Never trust a raw forwarded-header prefix: clients can supply that value
+  // even when trust proxy is disabled, and proxies may append rather than replace it.
+  const ip = getRequestClientIp(req);
 
   return `ip:${ip}`;
 }
