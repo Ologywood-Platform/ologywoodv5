@@ -62,7 +62,7 @@ export function RequestList({
         </h2>
         <p className="my-2 text-sm text-slate-400">
           {folder === "sent"
-            ? "Introductions wait for acceptance. A recipient’s private filtering and read state are never shown."
+            ? "Introductions wait for acceptance. Use Request state to view accepted or closed requests; accepted conversations are in Inbox. A recipient’s private filtering and read state are never shown."
             : "Accepting allows messages. It does not accept or confirm a booking. Opening a request does not send a read receipt."}
         </p>
         <label>
@@ -98,7 +98,33 @@ export function RequestList({
       ) : (
         <>
           {!list.data?.pages.some(p => p.items.length) && (
-            <Status>No {state} requests here.</Status>
+            <Status>
+              {folder === "sent" && state === "pending" ? (
+                <>
+                  <p>No pending sent requests.</p>
+                  <p className="mt-2">
+                    Accepted requests appear in the accepted state and their
+                    conversations are in Inbox.
+                  </p>
+                  <div className="msg-row mt-3">
+                    <Button
+                      variant="outline"
+                      onClick={() => setState("accepted")}
+                    >
+                      View accepted requests
+                    </Button>
+                    <Link
+                      className="text-violet-200 underline"
+                      href="/messages"
+                    >
+                      Go to Inbox →
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>No {state} requests here.</>
+              )}
+            </Status>
           )}
           {list.data?.pages
             .flatMap(p => p.items)

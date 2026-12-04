@@ -10,6 +10,10 @@ import {
 } from "@/lib/messaging/privacy";
 import { IntentSlot, type PendingIntent } from "@/lib/messaging/intent";
 import {
+  documentActive,
+  watchDocumentActivity,
+} from "@/lib/messaging/activity";
+import {
   errorCode,
   errorText,
   intentKey,
@@ -236,20 +240,13 @@ export function useVisibleRead(
   return ref;
 }
 export function useDocumentActive() {
-  const [active, setActive] = useState(
-    () => navigator.onLine && document.visibilityState === "visible"
-  );
+  const [active, setActive] = useState(documentActive);
   useEffect(() => {
-    const update = () =>
-      setActive(navigator.onLine && document.visibilityState === "visible");
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    document.addEventListener("visibilitychange", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-      document.removeEventListener("visibilitychange", update);
-    };
+    const update = () => setActive(documentActive());
+    const stop = watchDocumentActivity(update);
+    // A document can resume between its initial render and listener registration.
+    update();
+    return stop;
   }, []);
   return active;
 }

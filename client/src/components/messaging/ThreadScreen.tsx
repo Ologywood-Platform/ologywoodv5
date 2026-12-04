@@ -209,6 +209,21 @@ export function ThreadScreen({ side }: { side: Side }) {
           <p className="mt-2 text-xs text-slate-400" aria-live="polite">
             {controller.status}
           </p>
+          {!controller.ready && (
+            <div className="msg-row mt-3">
+              <Button
+                variant="outline"
+                disabled={!controller.active}
+                onClick={() => void controller.refresh()}
+              >
+                Refresh connection
+              </Button>
+              <p className="text-xs text-slate-400">
+                Return to this tab while online to refresh permissions and
+                message history.
+              </p>
+            </div>
+          )}
         </div>
         {details.isError && (
           <Status action={() => void details.refetch()}>
@@ -315,9 +330,13 @@ export function ThreadScreen({ side }: { side: Side }) {
                 </Button>
               )}
               {controller.timeline.isPending ? (
-                <Status>Loading messages…</Status>
+                <Status>
+                  {controller.active && controller.publicSnapshot
+                    ? "Loading messages…"
+                    : "Waiting to refresh permissions and message history. Return to this tab while online; then use Refresh connection if needed."}
+                </Status>
               ) : controller.timeline.isError ? (
-                <Status action={() => void controller.refreshTimeline()}>
+                <Status action={() => void controller.refresh()}>
                   {errorText(controller.timeline.error)}
                 </Status>
               ) : messages.length ? (

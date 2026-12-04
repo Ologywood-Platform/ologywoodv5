@@ -5,6 +5,11 @@ import { scopeKey, sessionCurrent } from "@/lib/messaging/privacy";
 import { ReadBatch } from "@/lib/messaging/reads";
 import { PollFlight } from "@/lib/messaging/poller";
 import {
+  documentActive,
+  documentPauseReason,
+  watchDocumentActivity,
+} from "@/lib/messaging/activity";
+import {
   errorText,
   freshPermission,
   isAccessError,
@@ -86,6 +91,7 @@ export function useThreadController(
   readAllowed.current = authorized && active;
   const transport = useRef(new AbortController());
   const generation = useRef(0),
+    availabilityRevision = useRef(0),
     flight = useRef(new PollFlight());
   const publicKey = useMemo(
     () => [...scopeKey(scope), "public-snapshot", "null"],
@@ -163,12 +169,23 @@ export function useThreadController(
   }, [cache, privateKey]);
   const snapshot = useCallback(
     async (epoch: number, includePublic = true, includePrivate = teamOpen) => {
-      if (!valid(epoch)) return;
+      const revision = availabilityRevision.current;
+      const signal = transport.current.signal;
+      const requireCurrentRead = () => {
+        if (
+          !valid(epoch) ||
+          revision !== availabilityRevision.current ||
+          !documentActive() ||
+          signal.aborted
+        )
+          throw new Error("Reconnect and refresh permissions before reading.");
+      };
+      requireCurrentRead();
       if (includePublic) {
         const result = await api.messaging.snapshot.query(side, {
-          signal: transport.current.signal,
+          signal,
         });
-        if (!valid(epoch)) return;
+        requireCurrentRead();
         current.current.pub = result;
         current.current.pubAt = Date.now();
         cursors.current.public = result.publicCursor;
@@ -176,8 +193,9 @@ export function useThreadController(
         // Advance the barrier BEFORE fetching the timeline. Any commit after
         // this snapshot is then either in the timeline or in the next poll;
         // never snapshot after a timeline read and silently skip that gap.
-        await timelineRef.current.refetch();
-        if (!valid(epoch)) return;
+        // TanStack refetch normally resolves error results; those are not completed syncs.
+        await timelineRef.current.refetch({ throwOnError: true });
+        requireCurrentRead();
       }
       if (includePrivate && team?.canReadNotes) {
         const capturedNoteRevision = noteMutationRevision.current;
@@ -188,9 +206,9 @@ export function useThreadController(
             workspaceId: team.workspaceId,
             scopeId: team.scopeId,
           },
-          { signal: transport.current.signal }
+          { signal }
         );
-        if (!valid(epoch)) return;
+        requireCurrentRead();
         if (!("privateCursor" in result))
           throw new Error("Team panel unavailable");
         current.current.priv = {
@@ -229,24 +247,45 @@ export function useThreadController(
   );
   const refresh = useCallback(async () => {
     const epoch = generation.current;
+    const revision = availabilityRevision.current;
+    const currentRefresh = () =>
+      valid(epoch) &&
+      revision === availabilityRevision.current &&
+      documentActive();
+    readAllowed.current = false;
     setAuthorized(false);
+    if (!documentActive()) {
+      setStatus(documentPauseReason());
+      return;
+    }
+    setStatus("Checking permissions and history…");
     try {
       await flight.current.run(async () => {
-        if (!valid(epoch)) return;
+        if (!currentRefresh()) return;
         await snapshot(epoch);
-        if (valid(epoch)) {
+        if (currentRefresh()) {
           setAuthorized(true);
           setStatus("Live · securely checked");
         }
       });
     } catch (e) {
-      if (valid(epoch)) {
+      if (currentRefresh()) {
         setAuthorized(false);
         clearTeam();
-        setStatus(errorText(e));
+        cursors.current.public = "";
+        setStatus(
+          isAccessError(e)
+            ? "Conversation or team access unavailable"
+            : `Connection paused: ${errorText(e)}`
+        );
+        if (isAccessError(e)) {
+          current.current.pub = undefined;
+          cache.setQueryData<Snapshot | null>(publicKey, null);
+          cache.removeQueries({ queryKey: timelineKey });
+        }
       }
     }
-  }, [snapshot, valid, clearTeam]);
+  }, [snapshot, valid, clearTeam, cache, publicKey, timelineKey]);
   useEffect(() => {
     const epoch = ++generation.current;
     transport.current = new AbortController();
@@ -257,22 +296,27 @@ export function useThreadController(
     const authorizedNow = () => !stopped && valid(epoch);
     const run = async () => {
       if (busy || !authorizedNow()) return;
-      if (!navigator.onLine || document.visibilityState !== "visible") {
+      if (!documentActive()) {
         setAuthorized(false);
-        setStatus("Paused · permission refresh required");
+        setStatus(documentPauseReason());
         return;
       }
+      const revision = availabilityRevision.current;
+      const currentRun = () =>
+        authorizedNow() &&
+        revision === availabilityRevision.current &&
+        documentActive();
       busy = true;
       try {
         await flight.current.run(async () => {
-          if (!authorizedNow()) return;
+          if (!currentRun()) return;
           const state = current.current;
           if (
             !cursors.current.public ||
             !freshPermission(state.pub, state.pubAt, Date.now())
           )
             await snapshot(epoch, true, false);
-          if (!authorizedNow()) return;
+          if (!currentRun()) return;
           if (
             teamOpen &&
             team?.canReadNotes &&
@@ -280,7 +324,7 @@ export function useThreadController(
               !freshPermission(state.priv, state.privAt, Date.now()))
           )
             await snapshot(epoch, false, true);
-          if (!authorizedNow()) return;
+          if (!currentRun()) return;
           const publicEvents = await api.messaging.events.poll.query(
             {
               ...side,
@@ -290,7 +334,7 @@ export function useThreadController(
             },
             { signal: transport.current.signal }
           );
-          if (!authorizedNow()) return;
+          if (!currentRun()) return;
           if (publicEvents.resnapshotRequired) {
             setAuthorized(false);
             clearTeam();
@@ -300,7 +344,7 @@ export function useThreadController(
             if (publicEvents.events.length) {
               await snapshot(epoch, true, false);
             }
-            if (!authorizedNow()) return;
+            if (!currentRun()) return;
             if (teamOpen && team?.canReadNotes && cursors.current.private) {
               const privateEvents = await api.messaging.events.poll.query(
                 {
@@ -313,7 +357,7 @@ export function useThreadController(
                 },
                 { signal: transport.current.signal }
               );
-              if (!authorizedNow()) return;
+              if (!currentRun()) return;
               if (
                 privateEvents.resnapshotRequired ||
                 privateEvents.events.length
@@ -326,14 +370,14 @@ export function useThreadController(
               } else cursors.current.private = privateEvents.cursor;
             }
           }
-          if (authorizedNow()) {
+          if (currentRun()) {
             setAuthorized(true);
             setStatus("Live · securely checked");
           }
         });
         failures = 0;
       } catch (e) {
-        if (authorizedNow()) {
+        if (currentRun()) {
           setAuthorized(false);
           clearTeam();
           cursors.current.public = "";
@@ -351,10 +395,12 @@ export function useThreadController(
         failures++;
       } finally {
         busy = false;
-        if (authorizedNow())
+        if (authorizedNow() && documentActive())
           timer = setTimeout(
             run,
-            Math.min(30000, 2500 * 2 ** Math.min(failures, 4))
+            revision !== availabilityRevision.current
+              ? 0
+              : Math.min(30000, 2500 * 2 ** Math.min(failures, 4))
           );
       }
     };
@@ -363,29 +409,34 @@ export function useThreadController(
     cursors.current = { public: "", private: "" };
     void run();
     const wake = () => {
+      availabilityRevision.current++;
+      transport.current.abort();
+      transport.current = new AbortController();
       readAllowed.current = false;
       if (timer) clearTimeout(timer);
       setAuthorized(false);
       clearTeam();
       cursors.current.public = "";
-      if (!navigator.onLine || document.visibilityState !== "visible") {
-        setStatus("Paused · permission refresh required");
+      current.current.pub = undefined;
+      current.current.pubAt = 0;
+      cache.setQueryData<Snapshot | null>(publicKey, null);
+      void cache.cancelQueries({ queryKey: timelineKey });
+      if (!documentActive()) {
+        setStatus(documentPauseReason());
         return;
       }
+      setStatus("Checking permissions and history…");
       // If a request is in flight, its finally schedules the next cycle.
       if (!busy) void run();
     };
-    window.addEventListener("online", wake);
-    window.addEventListener("offline", wake);
-    document.addEventListener("visibilitychange", wake);
+    const stopActivity = watchDocumentActivity(wake);
     return () => {
       stopped = true;
       generation.current++;
+      availabilityRevision.current++;
       transport.current.abort();
       if (timer) clearTimeout(timer);
-      window.removeEventListener("online", wake);
-      window.removeEventListener("offline", wake);
-      document.removeEventListener("visibilitychange", wake);
+      stopActivity();
       current.current = { pubAt: 0, privAt: 0 };
       notes.current = [];
       cursors.current = { public: "", private: "" };
@@ -404,11 +455,23 @@ export function useThreadController(
     clearTeam,
   ]);
   const ensureFresh = async (privateWrite = false) => {
-    if (!active || !navigator.onLine || !authorized)
+    if (
+      !active ||
+      !documentActive() ||
+      !authorized ||
+      !readAllowed.current ||
+      timelineRef.current.isError
+    )
       throw new Error("Reconnect and refresh permissions before writing.");
     const epoch = generation.current;
+    const revision = availabilityRevision.current;
     return flight.current.run(async () => {
-      if (!valid(epoch)) throw new Error("Context changed");
+      if (
+        !valid(epoch) ||
+        revision !== availabilityRevision.current ||
+        !documentActive()
+      )
+        throw new Error("Context changed");
       const state = current.current;
       if (
         !freshPermission(state.pub, state.pubAt, Date.now()) ||
@@ -417,8 +480,8 @@ export function useThreadController(
         await snapshot(epoch, true, privateWrite);
       if (
         !valid(epoch) ||
-        !navigator.onLine ||
-        document.visibilityState !== "visible"
+        revision !== availabilityRevision.current ||
+        !documentActive()
       )
         throw new Error("Context changed");
       return privateWrite ? current.current.priv : current.current.pub;
@@ -476,14 +539,17 @@ export function useThreadController(
         : undefined,
     timeline,
     status,
-    ready: authorized && active,
+    active,
+    ready: authorized && active && !timeline.isError && !timeline.isPending,
     ensureFresh,
     refresh,
     mergeNote,
     loadNotes,
-    refreshTimeline: () => timeline.refetch(),
+    refreshTimeline: refresh,
     historyPending:
-      timeline.data?.pages.some(p => p.historySyncPending) ?? true,
+      timeline.isError ||
+      timeline.isPending ||
+      (timeline.data?.pages.some(p => p.historySyncPending) ?? true),
     serverTime: () => {
       const s = current.current.priv;
       return s ? s.serverNow + Date.now() - current.current.privAt : Date.now();

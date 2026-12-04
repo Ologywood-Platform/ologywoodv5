@@ -32,8 +32,8 @@ import { actor, ensureMailbox, refreshActorWorkspaces, entitlement } from "./aut
 import { reconcileContinuity } from "../services/messagingEntitlementContinuity";
 import { COMPLIMENTARY_ACCESS_DDL } from "../services/complimentaryAccessSchemaService";
 import { grantComplimentaryAccess, revokeComplimentaryAccess } from "../services/complimentaryAccessService";
-import { newThread, messagesList, threadList } from "./threads";
-import { decide } from "./requests";
+import { newThread, messagesList, threadList, send } from "./threads";
+import { createRequest, decide, requestsList } from "./requests";
 import { createNote, changeNote, listNotes } from "./notes";
 import { eventPoll, snapshot } from "./events";
 import { threadContext } from "./inbox";
@@ -200,6 +200,189 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
       grant,
     };
   }
+  it("personal owners complete request acceptance, recover ready history and send both ways without relaxing authorization", async () => {
+    const sender = await authorized(1, s => ensureMailbox(s, 1));
+    const recipient = await authorized(2, s => ensureMailbox(s, 2));
+    expect(sender.ownerUserId).toBe(1);
+    expect(recipient.ownerUserId).toBe(2);
+    expect(sender.id).not.toBe(recipient.id);
+
+    const intro = "Hello, I would like to discuss a collaboration.";
+    // createRequest owns its production admission/operation transactions; do not nest it.
+    const created = await createRequest(1, {
+      senderMailboxId: sender.id,
+      recipient: { mailboxId: recipient.id },
+      purpose: "general",
+      intro,
+      idempotencyKey: "personal-lifecycle-request",
+    });
+    expect(created).toMatchObject({ state: "pending", version: 1 });
+    const requestListInput = {
+      visibility: "normal" as const,
+      state: "pending" as const,
+      limit: 10,
+    };
+    for (const [userId, mailboxId, direction] of [
+      [1, sender.id, "outgoing"],
+      [2, recipient.id, "incoming"],
+    ] as const) {
+      const pending = await authorized(userId, s => requestsList(s, userId, {
+        ...requestListInput, mailboxId, direction,
+      }));
+      expect(pending.items).toHaveLength(1);
+      expect(pending.items[0]).toMatchObject({
+        requestId: created.requestId,
+        senderMailboxId: sender.id,
+        recipientMailboxId: recipient.id,
+        state: "pending",
+        version: 1,
+        threadId: null,
+        intro,
+      });
+    }
+    const acceptInput = {
+      requestId: created.requestId,
+      action: "accept" as const,
+      expectedVersion: created.version,
+      idempotencyKey: "personal-lifecycle-accept",
+    };
+    for (const userId of [1, 3])
+      await expect(authorized(userId, s => decide(s, userId, acceptInput)))
+        .rejects.toMatchObject({ code: "NOT_FOUND" });
+    const accepted = await authorized(2, s => decide(s, 2, acceptInput));
+    expect(accepted).toMatchObject({
+      requestId: created.requestId, state: "accepted", version: 2,
+    });
+    expect(accepted.threadId).not.toBeNull();
+    const threadId = accepted.threadId!;
+    expect(await authorized(2, s => decide(s, 2, acceptInput))).toEqual(accepted);
+
+    const outgoing = await authorized(1, s => requestsList(s, 1, {
+      ...requestListInput,
+      mailboxId: sender.id,
+      direction: "outgoing",
+      state: "accepted",
+    }));
+    expect(outgoing.items).toHaveLength(1);
+    expect(outgoing.items[0]).toMatchObject({
+      requestId: created.requestId, state: "accepted", version: 2, threadId,
+    });
+    const senderInbox = await authorized(1, s => threadList(s, 1, {
+      mailboxId: sender.id, limit: 10,
+    }));
+    const recipientInbox = await authorized(2, s => threadList(s, 2, {
+      mailboxId: recipient.id, limit: 10,
+    }));
+    expect(senderInbox.items).toHaveLength(1);
+    expect(recipientInbox.items).toHaveLength(1);
+    const from = { threadId, sideId: senderInbox.items[0]!.sideId };
+    const to = { threadId, sideId: recipientInbox.items[0]!.sideId };
+    expect(from.sideId).not.toBe(to.sideId);
+    expect(senderInbox.items[0]).toMatchObject({
+      ...from, counterpartDisplayName: "Fixture 2",
+    });
+    expect(recipientInbox.items[0]).toMatchObject({
+      ...to, counterpartDisplayName: "Fixture 1",
+    });
+    expect(await rows(
+      "SELECT id,threadId,mailboxId FROM messaging_sides WHERE threadId=? ORDER BY id",
+      [threadId]
+    )).toEqual([
+      { id: from.sideId, threadId, mailboxId: sender.id },
+      { id: to.sideId, threadId, mailboxId: recipient.id },
+    ]);
+
+    for (const [userId, side] of [[1, from], [2, to]] as const) {
+      const ready = await authorized(userId, s => snapshot(s, userId, side));
+      expect(ready.scope).toEqual({
+        viewerId: userId, ...side, workspaceId: null, scopeId: null,
+      });
+      expect(ready.capabilities).toMatchObject({
+        publicRead: true, publicSend: true, teamPanel: false,
+      });
+      expect(ready.public).toMatchObject({ ...side, publicSeq: 1 });
+      expect(ready.publicCursor).toEqual(expect.any(String));
+      expect(ready.validUntil).toBeGreaterThan(ready.serverNow);
+      const history = await authorized(userId, s => messagesList(s, userId, {
+        ...side, limit: 10,
+      }));
+      expect(history.historySyncPending).toBe(false);
+      expect(history.items).toHaveLength(1);
+      expect(history.items[0]).toMatchObject({
+        threadId, fromSideId: from.sideId, actorUserId: 1, publicSeq: 1, body: intro,
+      });
+    }
+
+    const senderInput = {
+      ...from, text: "The sender can continue after acceptance.",
+      idempotencyKey: "personal-lifecycle-send-owner-1",
+    };
+    const recipientInput = {
+      ...to, text: "The recipient can reply from the recipient side.",
+      idempotencyKey: "personal-lifecycle-send-owner-2",
+    };
+    const sent = await authorized(1, s => send(s, 1, senderInput));
+    const reply = await authorized(2, s => send(s, 2, recipientInput));
+    expect(sent).toMatchObject({
+      threadId, fromSideId: from.sideId, actorUserId: 1, publicSeq: 2, body: senderInput.text,
+    });
+    expect(reply).toMatchObject({
+      threadId, fromSideId: to.sideId, actorUserId: 2, publicSeq: 3, body: recipientInput.text,
+    });
+    expect(reply.id).not.toBe(sent.id);
+    expect(await authorized(1, s => send(s, 1, senderInput))).toEqual(sent);
+    expect(await authorized(2, s => send(s, 2, recipientInput))).toEqual(reply);
+    for (const [userId, side] of [[1, from], [2, to]] as const) {
+      const history = await authorized(userId, s => messagesList(s, userId, {
+        ...side, limit: 10,
+      }));
+      expect(history.historySyncPending).toBe(false);
+      expect(history.nextCursor).toBeNull();
+      expect(history.items.map(m => m.body)).toEqual([recipientInput.text, senderInput.text, intro]);
+      expect(history.items.slice(0, 2)).toEqual([reply, sent]);
+    }
+
+    // Even a participant cannot substitute the opposite owner's side/mailbox.
+    for (const [userId, side, mailboxId] of [
+      [1, to, recipient.id], [2, from, sender.id],
+      [3, from, sender.id], [3, to, recipient.id],
+    ] as const) {
+      await expect(authorized(userId, s => snapshot(s, userId, side)))
+        .rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(authorized(userId, s => messagesList(s, userId, { ...side, limit: 10 })))
+        .rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(authorized(userId, s => send(s, userId, {
+        ...side, text: "Unauthorized side must never send.",
+        idempotencyKey: `personal-lifecycle-denied-${userId}-${side.sideId}`,
+      }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(authorized(userId, s => threadList(s, userId, { mailboxId, limit: 10 })))
+        .rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(authorized(userId, s => requestsList(s, userId, {
+        ...requestListInput, mailboxId, direction: "outgoing", state: "accepted",
+      }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    for (const [userId, input] of [[1, senderInput], [2, recipientInput]] as const) {
+      // Disposable local fixture only: verification loss must also deny committed replay.
+      await run("UPDATE users SET emailVerified=0 WHERE id=?", [userId]);
+      const ready = await authorized(userId, s => snapshot(s, userId, input));
+      expect(ready.capabilities).toMatchObject({ publicRead: true, publicSend: false });
+      const history = await authorized(userId, s => messagesList(s, userId, { ...input, limit: 10 }));
+      expect(history.historySyncPending).toBe(false);
+      expect(history.items).toHaveLength(3);
+      for (const sendInput of [input, {
+        ...input, text: "Unverified sender must never send.",
+        idempotencyKey: `personal-lifecycle-unverified-${userId}`,
+      }])
+        await expect(authorized(userId, s => send(s, userId, sendInput)))
+          .rejects.toMatchObject({ code: "FORBIDDEN", message: "VERIFY_EMAIL_REQUIRED" });
+    }
+    expect((await rows("SELECT COUNT(*) n FROM messaging_threads"))[0]!.n).toBe(1);
+    expect((await rows("SELECT COUNT(*) n FROM messaging_messages WHERE threadId=?", [threadId]))[0]!.n).toBe(3);
+    expect((await rows("SELECT COUNT(*) n FROM messaging_messages WHERE introRequestId=?", [created.requestId]))[0]!.n).toBe(1);
+    expect((await rows("SELECT COUNT(*) n FROM messaging_operations WHERE operation='message.send'"))[0]!.n).toBe(2);
+    expect((await rows("SELECT publicSeq,publicRevision FROM messaging_threads WHERE id=?", [threadId]))[0])
+      .toMatchObject({ publicSeq: 3, publicRevision: 3 });
+  }, 15000);
   it("concurrent invitations cannot reserve a fourth seat", async () => {
     const w = await transaction(s =>
       createWorkspace(s, 1, { name: "Seats", idempotencyKey: "seat-workspace" })
