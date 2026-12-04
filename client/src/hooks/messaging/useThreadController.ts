@@ -45,11 +45,16 @@ export function useThreadController(
   const publicReadBatch = useMemo(
     () =>
       new ReadBatch(
-        through =>
-          api.messaging.read.mark.mutate({
+        async through => {
+          const result = await api.messaging.read.mark.mutate({
             ...side,
             throughPublicSeq: through,
-          }),
+          });
+          if (sessionCurrent(scope)) {
+            void cache.invalidateQueries({ queryKey: [["notifications"]] });
+          }
+          return result;
+        },
         () =>
           sessionCurrent(scope) &&
           readAllowed.current &&

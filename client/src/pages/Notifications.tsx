@@ -3,6 +3,7 @@ import { Bell, X, MessageSquare, CreditCard, CheckCircle2, FileText, Star, Trash
 import { trpc } from '../lib/trpc';
 import { useLocation } from 'wouter';
 import SiteHeader from '@/components/SiteHeader';
+import { notificationDestination } from '../lib/notificationNavigation';
 
 function timeAgo(date: string | Date): string {
   const now = new Date();
@@ -58,13 +59,13 @@ export default function Notifications() {
   const [offset, setOffset] = useState(0);
   const limit = 50;
 
-  const { data: listData, isLoading } = trpc.notifications.list.useQuery(
+  const { data: listData, isLoading, isError, refetch } = trpc.notifications.list.useQuery(
     { limit, offset },
-    { staleTime: 10000 }
+    { staleTime: 0, refetchInterval: 15000, refetchOnWindowFocus: 'always', retry: false }
   );
 
   const { data: unreadCount = 0 } = trpc.notifications.unreadCount.useQuery(undefined, {
-    staleTime: 15000,
+    staleTime: 0, refetchInterval: 15000, refetchOnWindowFocus: 'always', retry: false,
   });
 
   const utils = trpc.useUtils();
@@ -98,7 +99,7 @@ export default function Notifications() {
   const handleNotificationClick = (n: any) => {
     if (!n.isRead) markReadMutation.mutate({ id: n.id });
     if (n.actionUrl) {
-      setLocation(n.actionUrl);
+      setLocation(notificationDestination(n.actionUrl));
     }
   };
 
@@ -156,6 +157,11 @@ export default function Notifications() {
           {isLoading ? (
             <div className="flex items-center justify-center py-16">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-600" />
+            </div>
+          ) : isError ? (
+            <div role="alert" className="p-8 text-center text-gray-700 dark:text-gray-200">
+              Could not load notifications.
+              <button className="ml-2 underline" onClick={() => void refetch()}>Retry</button>
             </div>
           ) : filteredNotifications.length > 0 ? (
             <div className="space-y-2">

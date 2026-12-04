@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "wouter";
+import { useEffect, useState } from "react";
+import { Link, useSearch } from "wouter";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,25 @@ import { scopeKey, sessionCurrent } from "@/lib/messaging/privacy";
 import { errorText, threadUrl } from "@/lib/messaging/model";
 import { Inbox, MessageSquarePlus, Users, Shield } from "lucide-react";
 
+type InboxFolder = "inbox" | "requests" | "hidden" | "sent";
+export function parseInboxDestination(search: string): {
+  folder: InboxFolder;
+  requestId?: number;
+} | null {
+  const params = new URLSearchParams(search);
+  const folder = params.get("folder");
+  if (!folder || !["inbox", "requests", "hidden", "sent"].includes(folder))
+    return null;
+  const rawId = params.get("requestId");
+  const id = rawId && /^[1-9]\d*$/.test(rawId) ? Number(rawId) : NaN;
+  return {
+    folder: folder as InboxFolder,
+    ...(folder === "requests" && Number.isSafeInteger(id)
+      ? { requestId: id }
+      : {}),
+  };
+}
+
 export default function Messages() {
   return (
     <MessagingShell>
@@ -23,6 +42,8 @@ export default function Messages() {
 }
 function InboxContent() {
   const api = trpc.useUtils().client;
+  const search = useSearch();
+  const destination = parseInboxDestination(search);
   const [workspaceId, setWorkspaceId] = useState<number | undefined>();
   const scope = useMessagingScope({ workspaceId });
   const settings = useScopedQuery(scope, "settings", null, signal =>
@@ -31,10 +52,18 @@ function InboxContent() {
   const workspaces = useScopedQuery(scope, "workspaces", null, signal =>
     api.messaging.workspace.list.query(undefined, { signal })
   );
-  const [tab, setTab] = useState<"inbox" | "requests" | "hidden" | "sent">(
-    "inbox"
-  );
+  const [tab, setTab] = useState<InboxFolder>(destination?.folder ?? "inbox");
   const [filter, setFilter] = useState("");
+  useEffect(() => {
+    const next = parseInboxDestination(search);
+    // Query-only notification navigation must also work on an already-open inbox.
+    // URL identifiers never select another mailbox or broaden authorization.
+    if (next || !search) {
+      setWorkspaceId(undefined);
+      setTab(next?.folder ?? "inbox");
+      setFilter("");
+    }
+  }, [search]);
   const threads = useInfiniteQuery({
     queryKey: [...scopeKey(scope), "inbox"],
     initialPageParam: undefined as number | undefined,
@@ -265,10 +294,15 @@ function InboxContent() {
           </>
         ) : (
           <RequestList
-            key={`${scope.epoch}:${tab}`}
+            key={`${scope.epoch}:${tab}:${search}`}
             scope={scope}
             mailboxId={settings.data.mailboxId}
             folder={tab}
+            targetRequestId={
+              !workspaceId && tab === "requests"
+                ? destination?.requestId
+                : undefined
+            }
           />
         )}
       </section>

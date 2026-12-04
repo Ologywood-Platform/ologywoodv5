@@ -24,6 +24,7 @@ import {
   saveOperation,
   type Sql,
 } from "./store";
+import { clearThreadAlert, notifyThreadOwner } from "./notifications";
 export type PublicMessage = {
   id: number;
   threadId: number;
@@ -325,6 +326,7 @@ export async function send(
   });
   await sendAdmissions(s, userId, a.mailbox.id, input.threadId, result.id);
   await audit(s, userId, "message.created", result.id);
+  await notifyThreadOwner(s, input.threadId, counterpart);
   return saveOperation(
     s,
     userId,
@@ -355,6 +357,11 @@ export async function markRead(
       "UPDATE messages m JOIN messaging_messages cm ON cm.legacyMessageId=m.id SET m.isRead=1,m.readAt=CURRENT_TIMESTAMP WHERE m.recipientId=? AND cm.threadId=? AND cm.publicSeq<=?",
       [userId, input.threadId, input.throughPublicSeq]
     );
+  // The canonical gate prevents a concurrent send from slipping between this
+  // sequence check and the bell update. A stale cursor cannot clear a new alert,
+  // and a teammate's cursor never dismisses the mailbox owner's notification.
+  if (a.mailbox.ownerUserId === userId && input.throughPublicSeq >= a.thread.publicSeq)
+    await clearThreadAlert(s, userId, input.threadId, input.sideId);
   return {
     throughPublicSeq: Number(
       (await one<{ throughSeq: number }>(
@@ -500,6 +507,7 @@ export async function shareRider(
     legacyMessageId: legacy.insertId,
   });
   await sendAdmissions(s, userId, a.mailbox.id, input.threadId, result.id);
+  await notifyThreadOwner(s, input.threadId, recipient, "rider");
   // Sharing a rider never changes bookings.riderTemplateId; signing remains separate.
   return saveOperation(
     s,

@@ -27,6 +27,7 @@ import {
   transaction,
 } from "./store";
 import { append, newThread } from "./threads";
+import { clearBlockedAlerts, clearRequestAlert, notifyRequestOwner, notifyThreadOwner } from "./notifications";
 export type Recipient =
   | { profileType: "artist" | "venue"; profileId: number }
   | { mailboxId: number };
@@ -127,6 +128,7 @@ async function closePending(
     "INSERT INTO messaging_actor_contacts (actorUserId,recipientMailboxId,cooldownUntil) VALUES (?,?,?) ON DUPLICATE KEY UPDATE cooldownUntil=GREATEST(COALESCE(cooldownUntil,0),VALUES(cooldownUntil))",
     [r.actorUserId, r.recipientMailboxId, s.now + cooldown]
   );
+  await clearRequestAlert(s, r.id, r.recipientMailboxId);
 }
 export async function expire(s: Sql, r: RequestRow) {
   if (r.state === "pending" && r.expiresAt <= s.now) {
@@ -265,7 +267,8 @@ export async function createRequest(
       ]
     );
     await audit(s, userId, "request.created", r.insertId);
-    // Requests are discovered by authorized inbox polling. No email is marked sent.
+    await notifyRequestOwner(s, r.insertId, to);
+    // In-app only, in this successful mutation's transaction. No email/provider IO.
     return saveOperation(
       s,
       userId,
@@ -362,6 +365,8 @@ export async function decide(
       "UPDATE messaging_requests SET visibility=?,version=version+1 WHERE id=?",
       [input.action === "hide" ? "hidden" : "normal", r.id]
     );
+    if (input.action === "hide") await clearRequestAlert(s, r.id, to.id);
+    // Restoring visibility is not a new request and must not resurrect dismissal.
   } else if (input.action === "accept") {
     await actor(s, userId, true);
     const from = found(
@@ -415,6 +420,8 @@ export async function decide(
       "UPDATE messaging_edges SET pendingRequestId=NULL WHERE senderMailboxId=? AND recipientMailboxId=?",
       [from.id, to.id]
     );
+    await clearRequestAlert(s, r.id, to.id);
+    await notifyThreadOwner(s, t.id, from, "accepted");
   } else {
     state = "declined";
     await closePending(s, r, state, userId, 30 * DAY);
@@ -431,6 +438,8 @@ export async function decide(
         "UPDATE messaging_requests SET negativeOutcome=1,decidedAt=COALESCE(decidedAt,?) WHERE id=?",
         [s.now, r.id]
       );
+      await clearBlockedAlerts(s, to.id, "actor", r.actorUserId);
+      await clearBlockedAlerts(s, to.id, "mailbox", r.senderMailboxId);
     }
   }
   await audit(s, userId, `request.${input.action}`, r.id);
@@ -531,6 +540,8 @@ export async function block(
       "DELETE FROM messaging_blocks WHERE mailboxId=? AND principalType=? AND principalId=?",
       [input.mailboxId, input.principalType, input.principalId]
     );
+  if (input.blocked)
+    await clearBlockedAlerts(s, input.mailboxId, input.principalType, input.principalId);
   await audit(
     s,
     userId,
@@ -575,11 +586,13 @@ export async function report(
         [input.requestId, input.mailboxId]
       )
     );
-    if (input.reason === "spam")
+    if (input.reason === "spam") {
       await s.run(
         "UPDATE messaging_requests SET negativeOutcome=1,decidedAt=COALESCE(decidedAt,?) WHERE id=?",
         [s.now, r.id]
       );
+      await clearRequestAlert(s, r.id, r.recipientMailboxId);
+    }
   } else {
     found(
       await one(

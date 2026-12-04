@@ -61,16 +61,16 @@ export function AccountSettings() {
   const [notificationPrefs, setNotificationPrefs] = useState({
     bookingNotifications: true,
     messageNotifications: true,
-    bookingReminders: true,
-    marketingUpdates: false,
+    reminderNotifications: true,
   });
 
-  const { data: notificationSettings } = (trpc.notifications as any).getPreferences.useQuery();
+  const utils = trpc.useUtils();
+  const { data: notificationSettings } = trpc.notifications.getPreferences.useQuery();
   const { data: deletionValidation } = (trpc.account as any).validateDeletion.useQuery();
   
   const logoutMutation = (trpc.auth.logout as any).useMutation();
   const updateProfileMutation = (trpc.artist?.updateProfile as any)?.useMutation?.() || { mutateAsync: async () => {} };
-  const updateNotificationsMutation = (trpc.notifications as any).updatePreferences.useMutation();
+  const updateNotificationsMutation = trpc.notifications.updatePreferences.useMutation();
   const deleteAccountMutation = (trpc.account.deleteAccount as any).useMutation();
   const changePasswordMutation = (trpc.auth as any).changePassword.useMutation();
   const setPasswordMutation = (trpc.auth as any).setPassword.useMutation();
@@ -120,8 +120,7 @@ export function AccountSettings() {
       setNotificationPrefs({
         bookingNotifications: notificationSettings.bookingNotifications ?? true,
         messageNotifications: notificationSettings.messageNotifications ?? true,
-        bookingReminders: notificationSettings.bookingReminders ?? true,
-        marketingUpdates: notificationSettings.marketingUpdates ?? false,
+        reminderNotifications: notificationSettings.reminderNotifications ?? true,
       });
     }
   }, [notificationSettings]);
@@ -129,6 +128,8 @@ export function AccountSettings() {
   const handleSaveNotifications = async () => {
     try {
       await updateNotificationsMutation.mutateAsync(notificationPrefs);
+      void utils.notifications.getPreferences.invalidate();
+      void utils.notifications.unreadCount.invalidate();
       toast.success('Notification preferences saved');
     } catch (error) {
       toast.error('Failed to save notification preferences');
@@ -599,7 +600,7 @@ export function AccountSettings() {
             <CardContent className="space-y-4">
               {/* Email Notifications */}
               <div className="space-y-3">
-                <h3 className="font-semibold">Email Notifications</h3>
+                <h3 className="font-semibold">In-app Notifications</h3>
 
                 <div className="flex items-center justify-between p-3 bg-gray-50 rounded">
                   <div>
@@ -625,7 +626,7 @@ export function AccountSettings() {
                   <div>
                     <p className="font-medium text-sm">Messages</p>
                     <p className="text-xs text-gray-600">
-                      Get notified of new messages from venues
+                      Bell alerts for new messages and eligible message requests
                     </p>
                   </div>
                   <input
@@ -650,11 +651,11 @@ export function AccountSettings() {
                   </div>
                   <input
                     type="checkbox"
-                    checked={notificationPrefs.bookingReminders}
+                    checked={notificationPrefs.reminderNotifications}
                     onChange={(e) =>
                       setNotificationPrefs({
                         ...notificationPrefs,
-                        bookingReminders: e.target.checked,
+                        reminderNotifications: e.target.checked,
                       })
                     }
                     className="h-4 w-4"
@@ -663,31 +664,21 @@ export function AccountSettings() {
 
                 <div className="flex items-center justify-between p-3 bg-gray-50 rounded">
                   <div>
-                    <p className="font-medium text-sm">Marketing & Updates</p>
+                    <p className="font-medium text-sm">Email preferences</p>
                     <p className="text-xs text-gray-600">
-                      News about new features and opportunities
+                      Manage email categories separately in the Email tab
                     </p>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={notificationPrefs.marketingUpdates}
-                    onChange={(e) =>
-                      setNotificationPrefs({
-                        ...notificationPrefs,
-                        marketingUpdates: e.target.checked,
-                      })
-                    }
-                    className="h-4 w-4"
-                  />
+                  <Button variant="outline" onClick={() => setActiveTab('email')}>Email preferences</Button>
                 </div>
               </div>
 
               <Button
                 className="w-full bg-purple-600 hover:bg-purple-700"
                 onClick={handleSaveNotifications}
-                disabled={false}
+                disabled={updateNotificationsMutation.isPending || !notificationSettings}
               >
-                Save Preferences
+                {updateNotificationsMutation.isPending ? 'Saving…' : 'Save Preferences'}
               </Button>
             </CardContent>
           </Card>

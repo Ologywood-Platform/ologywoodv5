@@ -15,8 +15,12 @@ interface FAQItem {
   sources?: { label: string; url: string }[];
 }
 
+export const MESSAGING_NOTIFICATION_HELP = 'Messaging alerts: the bell count is unread alerts, not unread conversation messages. New public messages are coalesced into one unread alert per conversation. Reading the visible latest messages in that conversation clears its associated bell alert. Mark all read clears alerts only; it does not mark unread conversation messages as read. New normal pending requests alert the recipient mailbox owner and open Personal inbox → Requests, even if a workspace was selected. The linked request is highlighted only if it is in the currently loaded authorized list; if absent, it may be closed, expired, hidden, or no longer available. The link does not search other inboxes, accept a request, send a read receipt, add a contact, or take a safety action. Conversation alerts open the exact authorized thread and recipient side. Alerts use generic text without private message bodies or names. Hidden or spam requests, team members, and internal notes do not generate these alerts. Message Notifications in account Settings controls these messaging alerts. Only new events after this messaging upgrade create alerts; existing requests and message history are not backfilled. The existing browser notification permission flow is unchanged; no messaging email or offline/background push delivery has been added.';
+
 const faqItems: FAQItem[] = [
-  ...messagingHelpArticles,
+  ...messagingHelpArticles.map(article => article.id === 'messaging-inbox'
+    ? { ...article, answer: `${article.answer} ${MESSAGING_NOTIFICATION_HELP}` }
+    : article),
   // Getting Started
   {
     id: 'getting-started-1',
@@ -544,13 +548,13 @@ const faqItems: FAQItem[] = [
     id: 'notifications-1',
     category: 'Notifications',
     question: 'How do notifications work?',
-    answer: 'Ologywood has both in-app and email notifications. The bell icon in the navigation bar shows your in-app notifications with an unread count badge. You receive notifications for new booking requests, booking confirmations and cancellations, new messages, contract signings, reviews, and payment events. Click any notification to go directly to the relevant page.',
+    answer: 'The bell icon in the navigation bar shows unread in-app alerts for supported events, such as bookings, messages, contracts, reviews, and payments. Click an alert to open its relevant page. Messaging alerts are coalesced per conversation and use generic text without private bodies or names. Normal pending message requests open Personal inbox → Requests; hidden or spam requests and internal notes do not alert. See the Messaging guide for details. This messaging upgrade adds no email or offline/background push delivery; other event emails follow their existing workflows.',
   },
   {
     id: 'notifications-2',
     category: 'Notifications',
     question: 'How do I manage my notifications?',
-    answer: 'Click the bell icon in the top navigation to see your notifications. You can mark individual notifications as read, mark all as read, or delete them. Email notifications are sent automatically for important events like booking requests and payment confirmations.',
+    answer: 'Click the bell icon to review alerts, mark individual alerts as read, mark all as read, or delete them. Mark all read clears alerts only, not unread conversation messages. Reading the visible latest messages in a conversation clears its associated bell alert. Control messaging alerts with Message Notifications in account Settings. Only new events after the messaging upgrade create alerts; no historical requests or messages are backfilled. The existing browser notification permission flow is unchanged.',
   },
 
   {

@@ -32,8 +32,9 @@ import { actor, ensureMailbox, refreshActorWorkspaces, entitlement } from "./aut
 import { reconcileContinuity } from "../services/messagingEntitlementContinuity";
 import { COMPLIMENTARY_ACCESS_DDL } from "../services/complimentaryAccessSchemaService";
 import { grantComplimentaryAccess, revokeComplimentaryAccess } from "../services/complimentaryAccessService";
-import { newThread, messagesList, threadList, send } from "./threads";
-import { createRequest, decide, requestsList } from "./requests";
+import { append, markRead, newThread, messagesList, threadList, send } from "./threads";
+import { block, cancel, createRequest, decide, report, requestsList } from "./requests";
+import { requestAlertUrl, threadAlertUrl } from "./notifications";
 import { createNote, changeNote, listNotes } from "./notes";
 import { eventPoll, snapshot } from "./events";
 import { threadContext } from "./inbox";
@@ -84,6 +85,8 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
       ...COMPLIMENTARY_ACCESS_DDL,
       "CREATE TABLE artist_profiles (id INT PRIMARY KEY,userId INT)",
       "CREATE TABLE nil_athlete_compliance_profiles (id INT PRIMARY KEY,athleteUserId INT NOT NULL UNIQUE,isMinor BOOLEAN NOT NULL DEFAULT FALSE)",
+      "CREATE TABLE notification_preferences (id INT AUTO_INCREMENT PRIMARY KEY,userId INT NOT NULL UNIQUE,bookingNotifications BOOLEAN NOT NULL DEFAULT TRUE,messageNotifications BOOLEAN NOT NULL DEFAULT TRUE,reviewNotifications BOOLEAN NOT NULL DEFAULT TRUE,riderNotifications BOOLEAN NOT NULL DEFAULT TRUE,emailNotifications BOOLEAN NOT NULL DEFAULT TRUE,pushNotifications BOOLEAN NOT NULL DEFAULT TRUE,reminderNotifications BOOLEAN NOT NULL DEFAULT TRUE,createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,updatedAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)",
+      "CREATE TABLE notifications (id INT AUTO_INCREMENT PRIMARY KEY,userId INT NOT NULL,type ENUM('booking','message','payment','contract','review') NOT NULL,title VARCHAR(255) NOT NULL,message TEXT,actionUrl TEXT,isRead BOOLEAN NOT NULL DEFAULT FALSE,createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,updatedAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX idx_notifications_user(userId),INDEX idx_notifications_user_unread(userId,isRead))",
     ])
       await run(ddl);
     for (const file of [
@@ -200,6 +203,148 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
       grant,
     };
   }
+  it("owner bells follow request acceptance and fresh sends, coalesce, honor prefs and reject stale reads/replays/outsiders", async () => {
+    const a = await transaction(s => ensureMailbox(s, 1));
+    const b = await transaction(s => ensureMailbox(s, 2));
+    const createInput = { senderMailboxId: a.id, recipient: { mailboxId: b.id }, purpose: "general" as const, intro: "PRIVATE REQUEST INTRO", idempotencyKey: "bell-request" };
+    const created = await createRequest(1, createInput);
+    const requestUrl = requestAlertUrl(created.requestId);
+    expect(await rows("SELECT userId,title,message,actionUrl,isRead FROM notifications")).toEqual([{ userId: 2, title: "New message request", message: "You have a new message request. Review it in your requests inbox.", actionUrl: requestUrl, isRead: 0 }]);
+    await run("UPDATE notifications SET isRead=1 WHERE userId=2 AND actionUrl=?", [requestUrl]);
+    expect(await createRequest(1, createInput)).toEqual(created);
+    expect((await rows("SELECT isRead FROM notifications WHERE actionUrl=?", [requestUrl]))[0]!.isRead).toBe(1);
+    const accept = { requestId: created.requestId, action: "accept" as const, expectedVersion: 1, idempotencyKey: "bell-accept" };
+    await run("UPDATE notifications SET isRead=0 WHERE userId=2 AND actionUrl=?", [requestUrl]);
+    await expect(transaction(async s => { await decide(s, 2, accept); throw new Error("fixture acceptance rollback"); }, "write")).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=2 AND actionUrl=?", [requestUrl]))[0]!.isRead).toBe(0);
+    expect((await rows("SELECT state FROM messaging_requests WHERE id=?", [created.requestId]))[0]!.state).toBe("pending");
+    expect(await rows("SELECT id FROM messaging_threads")).toEqual([]);
+    expect(await rows("SELECT id FROM notifications WHERE userId=1")).toEqual([]);
+    const accepted = await transaction(s => decide(s, 2, accept));
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=2 AND actionUrl=?", [requestUrl]))[0]!.isRead).toBe(1);
+    const threadId = accepted.threadId!;
+    const [from] = await rows("SELECT id FROM messaging_sides WHERE threadId=? AND mailboxId=?", [threadId, a.id]);
+    const [to] = await rows("SELECT id FROM messaging_sides WHERE threadId=? AND mailboxId=?", [threadId, b.id]);
+    const fromUrl = threadAlertUrl(threadId, from!.id), toUrl = threadAlertUrl(threadId, to!.id);
+    expect((await rows("SELECT title,isRead FROM notifications WHERE userId=1 AND actionUrl=?", [fromUrl]))[0]).toMatchObject({ title: "Message request accepted", isRead: 0 });
+    await run("UPDATE notifications SET isRead=1 WHERE userId=1 AND actionUrl=?", [fromUrl]);
+    expect(await transaction(s => decide(s, 2, accept))).toEqual(accepted);
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=1 AND actionUrl=?", [fromUrl]))[0]!.isRead).toBe(1);
+    const sendInput = { threadId, sideId: from!.id as number, text: "SECRET FIRST BODY", idempotencyKey: "bell-send-1" };
+    const first = await transaction(s => send(s, 1, sendInput));
+    const [bell] = await rows("SELECT id,isRead FROM notifications WHERE userId=2 AND actionUrl=?", [toUrl]);
+    expect(bell!.isRead).toBe(0);
+    const secondInput = { ...sendInput, text: "SECRET SECOND BODY", idempotencyKey: "bell-send-2" };
+    const second = await transaction(s => send(s, 1, secondInput));
+    expect(await rows("SELECT id,isRead FROM notifications WHERE userId=2 AND actionUrl=?", [toUrl])).toEqual([bell]);
+    const read = (seq: number) => transaction(s => markRead(s, 2, { threadId, sideId: to!.id, throughPublicSeq: seq }));
+    await read(second.publicSeq);
+    expect(await transaction(s => send(s, 1, secondInput))).toEqual(second);
+    expect((await rows("SELECT isRead FROM notifications WHERE id=?", [bell!.id]))[0]!.isRead).toBe(1);
+    const third = await transaction(s => send(s, 1, { ...sendInput, text: "SECRET THIRD BODY", idempotencyKey: "bell-send-3" }));
+    await read(first.publicSeq);
+    await read(second.publicSeq);
+    expect((await rows("SELECT isRead FROM notifications WHERE id=?", [bell!.id]))[0]!.isRead).toBe(0);
+    await expect(transaction(s => markRead(s, 3, { threadId, sideId: to!.id, throughPublicSeq: third.publicSeq }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(transaction(s => send(s, 3, { ...sendInput, idempotencyKey: "bell-outsider" }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await read(third.publicSeq);
+    expect((await rows("SELECT id,isRead FROM notifications WHERE userId=2 AND actionUrl=?", [toUrl]))[0]).toEqual({ id: bell!.id, isRead: 1 });
+    await run("INSERT INTO notification_preferences (userId,messageNotifications) VALUES (1,0)");
+    const reply = { threadId, sideId: to!.id as number, text: "SECRET REPLY BODY", idempotencyKey: "bell-reply-muted" };
+    await transaction(s => send(s, 2, reply));
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=1 AND actionUrl=?", [fromUrl]))[0]!.isRead).toBe(1);
+    await run("DELETE FROM notification_preferences WHERE userId=1");
+    await transaction(s => send(s, 2, { ...reply, idempotencyKey: "bell-reply-enabled" }));
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=1 AND actionUrl=?", [fromUrl]))[0]!.isRead).toBe(0);
+    expect(await rows("SELECT DISTINCT userId FROM notifications ORDER BY userId")).toEqual([{ userId: 1 }, { userId: 2 }]);
+    expect(JSON.stringify(await rows("SELECT title,message FROM notifications"))).not.toMatch(/SECRET|PRIVATE|Fixture/);
+  }, 15000);
+
+  it("hidden requests remain silent and hide/restore/spam/decline/cancel/expiry clear only corresponding owner alerts", async () => {
+    const b = await transaction(s => ensureMailbox(s, 2));
+    const create = async (userId: number) => {
+      const a = await transaction(s => ensureMailbox(s, userId));
+      return createRequest(userId, { senderMailboxId: a.id, recipient: { mailboxId: b.id }, purpose: "general", intro: `PRIVATE INTRO ${userId}`, idempotencyKey: `bell-transition-${userId}` });
+    };
+    await run("INSERT INTO messaging_actor_state (userId,verifiedObservedAt,confirmedEnforcementAt) VALUES (3,?,?)", [Date.now(), Date.now()]);
+    const hidden = await create(3);
+    expect((await rows("SELECT visibility FROM messaging_requests WHERE id=?", [hidden.requestId]))[0]!.visibility).toBe("hidden");
+    expect(await rows("SELECT id FROM notifications WHERE actionUrl=?", [requestAlertUrl(hidden.requestId)])).toEqual([]);
+    await transaction(s => decide(s, 2, { requestId: hidden.requestId, action: "block", expectedVersion: 1, idempotencyKey: "bell-block-hidden" }));
+    const normal = await create(1), cancelled = await create(4), expired = await create(5);
+    const decideInput = { requestId: normal.requestId, action: "hide" as const, expectedVersion: 1, idempotencyKey: "bell-hide" };
+    await transaction(s => decide(s, 2, decideInput));
+    expect((await rows("SELECT isRead FROM notifications WHERE actionUrl=?", [requestAlertUrl(normal.requestId)]))[0]!.isRead).toBe(1);
+    await transaction(s => decide(s, 2, { ...decideInput, action: "restore", expectedVersion: 2, idempotencyKey: "bell-restore" }));
+    expect((await rows("SELECT isRead FROM notifications WHERE actionUrl=?", [requestAlertUrl(normal.requestId)]))[0]!.isRead).toBe(1);
+    // Disposable fixture simulates a still-unread old duplicate to verify spam cleanup.
+    await run("UPDATE notifications SET isRead=0,message='OLD SENSITIVE PREVIEW' WHERE actionUrl=?", [requestAlertUrl(normal.requestId)]);
+    await transaction(s => report(s, 2, { mailboxId: b.id, requestId: normal.requestId, reason: "spam", idempotencyKey: "bell-spam" }));
+    expect((await rows("SELECT isRead,message FROM notifications WHERE actionUrl=?", [requestAlertUrl(normal.requestId)]))[0]).toMatchObject({ isRead: 1, message: "Review your message requests in your inbox." });
+    await transaction(s => decide(s, 2, { ...decideInput, action: "decline", expectedVersion: 3, idempotencyKey: "bell-decline" }));
+    await transaction(s => cancel(s, 4, { requestId: cancelled.requestId, expectedVersion: 1, idempotencyKey: "bell-cancel" }));
+    await run("UPDATE messaging_requests SET expiresAt=? WHERE id=?", [Date.now() - 1000, expired.requestId]);
+    await transaction(s => requestsList(s, 2, { mailboxId: b.id, direction: "incoming", visibility: "normal", state: "pending", limit: 10 }));
+    expect((await rows("SELECT state FROM messaging_requests WHERE id=?", [expired.requestId]))[0]!.state).toBe("expired");
+    expect(await rows("SELECT userId,isRead FROM notifications ORDER BY id")).toEqual([{ userId: 2, isRead: 1 }, { userId: 2, isRead: 1 }, { userId: 2, isRead: 1 }]);
+    // Opt-out applies to new request events as well; another relationship avoids cooldown.
+    const recipient = await transaction(s => ensureMailbox(s, 5));
+    const sender = await transaction(s => ensureMailbox(s, 1));
+    await run("INSERT INTO notification_preferences (userId,messageNotifications) VALUES (5,0)");
+    const muted = await createRequest(1, { senderMailboxId: sender.id, recipient: { mailboxId: recipient.id }, purpose: "general", intro: "PRIVATE MUTED INTRO", idempotencyKey: "bell-muted-request" });
+    expect(await rows("SELECT id FROM notifications WHERE actionUrl=?", [requestAlertUrl(muted.requestId)])).toEqual([]);
+    expect(JSON.stringify(await rows("SELECT title,message FROM notifications"))).not.toMatch(/PRIVATE|SENSITIVE|Fixture/);
+  }, 15000);
+
+  it("notification failure and post-send failure roll back SQL together; concurrent idempotent retries commit one private-safe alert", async () => {
+    const a = await transaction(s => ensureMailbox(s, 1)), b = await transaction(s => ensureMailbox(s, 2));
+    const t = await transaction(s => newThread(s, a.id, b.id));
+    const [side] = await rows("SELECT id FROM messaging_sides WHERE threadId=? AND mailboxId=?", [t.id, a.id]);
+    const input = { threadId: t.id, sideId: side!.id as number, text: "SECRET ATOMIC BODY", idempotencyKey: "bell-atomic-send" };
+    await expect(transaction(s => send({ ...s, run: async (query, values) => {
+      if (query.startsWith("INSERT INTO notifications")) throw new Error("fixture notification failure");
+      return s.run(query, values);
+    } }, 1, input), "write")).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    await expect(transaction(async s => { await send(s, 1, input); throw new Error("fixture after-send rollback"); }, "write")).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    for (const table of ["notifications", "messaging_messages", "messaging_operations", "messaging_admissions", "messaging_events"])
+      expect((await rows(`SELECT COUNT(*) n FROM ${table}`))[0]!.n).toBe(0);
+    expect((await rows("SELECT publicSeq FROM messaging_threads WHERE id=?", [t.id]))[0]!.publicSeq).toBe(0);
+    const result = await Promise.all([transaction(s => send(s, 1, input)), transaction(s => send(s, 1, input))]);
+    expect(result[0]).toEqual(result[1]);
+    for (const table of ["notifications", "messaging_messages", "messaging_operations", "messaging_events"])
+      expect((await rows(`SELECT COUNT(*) n FROM ${table}`))[0]!.n).toBe(1);
+    await run("UPDATE notifications SET isRead=1 WHERE userId=2");
+    expect(await transaction(s => send(s, 1, input))).toEqual(result[0]);
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=2"))[0]!.isRead).toBe(1);
+    expect(JSON.stringify(await rows("SELECT title,message FROM notifications"))).not.toContain(input.text);
+  }, 15000);
+
+  it("delegated staff sends alert only the opposite owner; staff reads and private/legacy events are silent; actor blocks clean staff-author relationships", async () => {
+    const f = await fixture();
+    await transaction(s => createNote(s, 3, { ...f, body: "PRIVATE TEAM NOTE", idempotencyKey: "bell-private-note" }));
+    await transaction(s => append(s, { threadId: f.threadId, sideId: f.sideId, actorId: 1, body: "PRIVATE LEGACY BODY", legacyMessageId: 777, createdAt: 1 }));
+    expect(await rows("SELECT id FROM notifications")).toEqual([]);
+    const input = { threadId: f.threadId, sideId: f.sideId, workspaceId: f.workspaceId, text: "SECRET STAFF BODY", idempotencyKey: "bell-staff-send" };
+    const delivered = await authorized(3, s => send(s, 3, input));
+    const ownerUrl = threadAlertUrl(f.threadId, f.oppositeId);
+    expect(await rows("SELECT userId,actionUrl,isRead FROM notifications")).toEqual([{ userId: 2, actionUrl: ownerUrl, isRead: 0 }]);
+    const reply = await transaction(s => send(s, 2, { threadId: f.threadId, sideId: f.oppositeId, text: "SECRET REPLY TO OWNER", idempotencyKey: "bell-staff-reply" }));
+    await authorized(3, s => markRead(s, 3, { threadId: f.threadId, sideId: f.sideId, workspaceId: f.workspaceId, throughPublicSeq: reply.publicSeq }));
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=1"))[0]!.isRead).toBe(0);
+    const [mb] = await rows("SELECT mailboxId FROM messaging_sides WHERE id=?", [f.oppositeId]);
+    const blocking = { mailboxId: mb!.mailboxId as number, principalType: "actor" as const, principalId: 3, blocked: true, idempotencyKey: "bell-block-staff" };
+    await run("INSERT INTO notifications (userId,type,title,message,actionUrl) VALUES (2,'message','New message','You have a new message in a conversation.','/messages/thread/999?sideId=999')");
+    await transaction(s => block(s, 2, blocking));
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=2 AND actionUrl=?", [ownerUrl]))[0]!.isRead).toBe(1);
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=1"))[0]!.isRead).toBe(1);
+    expect((await rows("SELECT isRead FROM notifications WHERE userId=2 AND actionUrl='/messages/thread/999?sideId=999'"))[0]!.isRead).toBe(0);
+    await expect(authorized(3, s => send(s, 3, { ...input, idempotencyKey: "bell-blocked-send" }))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await transaction(s => block(s, 2, blocking))).toEqual({ success: true });
+    expect(await rows("SELECT DISTINCT userId FROM notifications ORDER BY userId")).toEqual([{ userId: 1 }, { userId: 2 }]);
+    expect(JSON.stringify(await rows("SELECT title,message FROM notifications"))).not.toMatch(/SECRET|PRIVATE|Fixture/);
+    expect(delivered.actorUserId).toBe(3);
+  }, 15000);
+
   it("personal owners complete request acceptance, recover ready history and send both ways without relaxing authorization", async () => {
     const sender = await authorized(1, s => ensureMailbox(s, 1));
     const recipient = await authorized(2, s => ensureMailbox(s, 2));

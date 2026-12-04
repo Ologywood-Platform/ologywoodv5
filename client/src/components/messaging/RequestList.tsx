@@ -17,10 +17,12 @@ export function RequestList({
   scope,
   mailboxId,
   folder,
+  targetRequestId,
 }: {
   scope: CacheScope;
   mailboxId: number;
   folder: "requests" | "hidden" | "sent";
+  targetRequestId?: number;
 }) {
   const api = trpc.useUtils().client;
   const [state, setState] =
@@ -50,6 +52,14 @@ export function RequestList({
     retry: false,
     gcTime: 0,
   });
+  const rows = list.data?.pages.flatMap(p => p.items) ?? [];
+  const target =
+    folder === "requests" &&
+    typeof targetRequestId === "number" &&
+    Number.isSafeInteger(targetRequestId) &&
+    targetRequestId > 0
+      ? targetRequestId
+      : undefined;
   return (
     <>
       <div className="msg-card">
@@ -97,6 +107,13 @@ export function RequestList({
         </Status>
       ) : (
         <>
+          {target !== undefined && (
+            <Status>
+              {rows.some(r => r.requestId === target)
+                ? "The request from your notification is highlighted below. No action has been taken."
+                : "This request is not on the currently loaded page. It may be closed, expired, hidden, or no longer available to you. You can review request states or load more yourself; this link does not search other inboxes."}
+            </Status>
+          )}
           {!list.data?.pages.some(p => p.items.length) && (
             <Status>
               {folder === "sent" && state === "pending" ? (
@@ -126,19 +143,18 @@ export function RequestList({
               )}
             </Status>
           )}
-          {list.data?.pages
-            .flatMap(p => p.items)
-            .map(r => (
-              <RequestCard
-                key={r.requestId}
-                request={r}
-                scope={scope}
-                mailboxId={mailboxId}
-                outgoing={folder === "sent"}
-                hidden={folder === "hidden"}
-                refresh={() => void list.refetch()}
-              />
-            ))}
+          {rows.map(r => (
+            <RequestCard
+              key={r.requestId}
+              request={r}
+              scope={scope}
+              mailboxId={mailboxId}
+              outgoing={folder === "sent"}
+              hidden={folder === "hidden"}
+              highlighted={r.requestId === target}
+              refresh={() => void list.refetch()}
+            />
+          ))}
           {list.hasNextPage && (
             <Button
               variant="outline"
@@ -159,6 +175,7 @@ function RequestCard({
   mailboxId,
   outgoing,
   hidden,
+  highlighted,
   refresh,
 }: {
   request: Request;
@@ -166,6 +183,7 @@ function RequestCard({
   mailboxId: number;
   outgoing: boolean;
   hidden: boolean;
+  highlighted: boolean;
   refresh: () => void;
 }) {
   const api = trpc.useUtils().client;
@@ -216,7 +234,10 @@ function RequestCard({
     /* malformed historical metadata is not rendered */
   }
   return (
-    <article className="msg-card space-y-3">
+    <article
+      className={`msg-card space-y-3${highlighted ? " ring-2 ring-violet-400" : ""}`}
+      aria-label={highlighted ? "Request from your notification" : undefined}
+    >
       <div className="msg-row justify-between">
         <h3 className="font-medium">
           {r.purpose === "booking" ? "Booking inquiry" : "Introduction"} · #
