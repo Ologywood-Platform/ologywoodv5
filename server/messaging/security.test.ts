@@ -192,20 +192,65 @@ describe("canonical identities and participant authorization", () => {
     });
     expect(reads[0]!.values).toContain(33);
   });
-  it("applies known-minor restrictions before outreach", async () => {
-    const { s } = mockSql(q =>
-      q.includes("FROM artist_profiles") ? [{ id: 9 }] : []
-    );
-    await expect(
-      requireAllowedContact(
-        s,
-        1,
-        { id: 1, ownerUserId: 1 } as any,
-        { id: 2, ownerUserId: 2 } as any,
-        "general"
-      )
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-  });
+  it.each([
+    { role: "delegated actor", userId: 33 },
+    { role: "sender owner", userId: 11 },
+    { role: "recipient owner", userId: 22 },
+  ])(
+    "blocks a known-minor $role using only a canonical existence lookup",
+    async ({ userId }) => {
+      const { s, reads, writes } = mockSql((q, v) =>
+        q.includes("FROM nil_athlete_compliance_profiles") && v.includes(userId)
+          ? [{ id: 9 }]
+          : []
+      );
+      await expect(
+        requireAllowedContact(
+          s,
+          33,
+          { id: 101, ownerUserId: 11 } as any,
+          { id: 202, ownerUserId: 22 } as any,
+          "general"
+        )
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: "This account is not accepting this request",
+      });
+      // Exact projection prevents reading guardian, institution, or contact details.
+      expect(
+        reads.filter(r => r.query.includes("nil_athlete_compliance_profiles"))
+      ).toEqual([
+        {
+          query:
+            "SELECT id FROM nil_athlete_compliance_profiles WHERE athleteUserId IN (?,?,?) AND isMinor=1 LIMIT 1",
+          values: [33, 11, 22],
+        },
+      ]);
+      expect(reads.some(r => r.query.includes("artist_profiles"))).toBe(false);
+      expect(writes).toEqual([]);
+    }
+  );
+  it.each(["ER_NO_SUCH_TABLE", "ER_BAD_FIELD_ERROR", "ER_QUERY_INTERRUPTED"])(
+    "does not treat a failed minor lookup (%s) as adult clearance",
+    async code => {
+      const error = Object.assign(new Error("Minor lookup unavailable"), {
+        code,
+      });
+      const { s, writes } = mockSql(q => {
+        if (q.includes("FROM nil_athlete_compliance_profiles")) throw error;
+        return [];
+      });
+      await expect(
+        requireAllowedContact(
+          s,
+          33,
+          { id: 101, ownerUserId: 11 } as any,
+          { id: 202, ownerUserId: 22 } as any
+        )
+      ).rejects.toBe(error);
+      expect(writes).toEqual([]);
+    }
+  );
 });
 describe("two Enterprise organizations on opposite thread sides", () => {
   it("returns only exact owner-side grant recovery fields and boolean capabilities", async () => {

@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-The messaging frontend is implemented locally and is ready for integrated review, not a production launch. This handoff covers the canonical React pages, booking-link compatibility, inbox and team UX, privacy model, and current operational limits. It does not replace the backend/integration validation or forthcoming readiness report.
+The messaging frontend is implemented and has now passed an actual authenticated five-account/two-instance permission pilot, not just the prior fixture checks. Separate real-cookie Chromium contexts on the current React frontend used no API interception and cleared revoked private notes in 1,915 ms desktop and 2,030 ms mobile, with zero page errors/overflow. Opposite-side privacy passed. These were foreground checks, not revocation under load. The ten-viewer managed-RDS stage failed the p95 guardrail, so broad release remains blocked. See `messaging-readiness-2026-12-04.md` and `messaging-pilot-2026-12-04.md` for current deployment/billing boundaries, cleanup and remaining matrix cases. This handoff covers canonical pages, booking compatibility, UX and privacy contracts; unqualified fixture-validation examples below remain historical supporting evidence.
 
 ## Canonical routes and booking compatibility
 

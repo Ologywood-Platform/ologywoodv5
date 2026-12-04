@@ -1,7 +1,7 @@
--- ADDITIVE MESSAGING FOUNDATION. APPLIED/VERIFIED IN MANAGED DB 2026-12-04.
--- Do not replay in the provisioned managed DB. Generated offline and reviewed.
--- Applied in reviewed statement batches using the managed SQL tool. No legacy data
--- is modified. No foreign keys: service validates references under a DB mutex.
+-- ADDITIVE MESSAGING FOUNDATION. APPLIED/VERIFIED IN TiDB AND RUNTIME RDS 2026-12-04.
+-- Do not replay in either provisioned database. Generated offline and reviewed.
+-- Managed SQL installed TiDB; a separately reviewed CREATE-only installer installed
+-- runtime AWS RDS. No legacy rows changed. No foreign keys: service validates references under a DB mutex.
 -- This file is deliberately outside the historical drizzle migration journal.
 -- MySQL 8 / TiDB: ordinary CREATE TABLE/INDEX, nullable UNIQUE (no partial indexes).
 -- DDL is not transactionally rollbackable: inspect information_schema on retry.

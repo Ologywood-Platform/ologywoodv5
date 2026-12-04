@@ -401,7 +401,7 @@ export async function requireAllowedContact(
   );
   const minor = await one(
     s,
-    "SELECT id FROM artist_profiles WHERE userId IN (?,?,?) AND isMinor=1 LIMIT 1",
+    "SELECT id FROM nil_athlete_compliance_profiles WHERE athleteUserId IN (?,?,?) AND isMinor=1 LIMIT 1",
     [actorId, sender.ownerUserId, recipient.ownerUserId]
   );
   if (

@@ -62,7 +62,8 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
       "CREATE TABLE user_subscriptions (id INT AUTO_INCREMENT PRIMARY KEY,userId INT UNIQUE,tier VARCHAR(20),status VARCHAR(20),trialEndsAt DATETIME NULL)",
       "CREATE TABLE complimentary_access_grants (id INT PRIMARY KEY,userId INT UNIQUE,tier VARCHAR(20),expiresAt DATETIME NULL)",
       "CREATE TABLE complimentary_access_events (id INT PRIMARY KEY,userId INT,action VARCHAR(30),tier VARCHAR(20),expiresAt DATETIME NULL,createdAt DATETIME)",
-      "CREATE TABLE artist_profiles (id INT PRIMARY KEY,userId INT,isMinor BOOLEAN DEFAULT FALSE)",
+      "CREATE TABLE artist_profiles (id INT PRIMARY KEY,userId INT)",
+      "CREATE TABLE nil_athlete_compliance_profiles (id INT PRIMARY KEY,athleteUserId INT NOT NULL UNIQUE,isMinor BOOLEAN NOT NULL DEFAULT FALSE)",
     ])
       await run(ddl);
     for (const file of [
