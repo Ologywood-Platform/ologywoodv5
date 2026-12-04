@@ -521,31 +521,107 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
     finally { release.resolve(); await Promise.all(readers); }
     expect(entered).toBe(6);
   });
-  it("writer waits for earlier private read COMMIT; later read cannot resurrect revoked content", async () => {
+  it.each([false, true])("writer waits through earlier private read SQL COMMIT; later reads deny (delayed delivery=%s)", async delayPostCommit => {
     const f = await fixture();
     await transaction(s => createNote(s, 3, { ...f, body: "PRIVATE PRIOR READ", idempotencyKey: "note-prior-read" }));
-    const release = signal();
-    let readEntered = false, writerEntered = false;
-    const order: string[] = [];
-    const read = transaction(async s => {
-      const result = await listNotes(s, 3, { ...f, limit: 10 });
-      readEntered = true;
-      await release.promise;
+    const [readConnection, writerConnection] = await Promise.all([
+      isolated.pool!.getConnection(), isolated.pool!.getConnection(),
+    ]);
+    const acquire = vi.spyOn(isolated.pool!, "getConnection")
+      .mockResolvedValueOnce(readConnection).mockResolvedValueOnce(writerConnection);
+    const releaseWork = signal(), releaseCommit = signal(), writerCallback = signal();
+    let readEntered = false, readWorkFinished = false, commitRequested = false;
+    let commitSent = false, writerSubmitted = false, writerEntered = false, readSettled = false;
+    const trace: { event: string; ms: number; connection?: number }[] = [];
+    const start = performance.now();
+    const mark = (event: string, connection?: number) => trace.push({ event, ms: +(performance.now() - start).toFixed(3), connection });
+    const realCommit = readConnection.commit.bind(readConnection);
+    const realQuery = writerConnection.query.bind(writerConnection);
+    const commit = vi.spyOn(readConnection, "commit").mockImplementation(async () => {
+      commitRequested = true; mark("read COMMIT requested; held BEFORE dispatch", readConnection.threadId);
+      await releaseCommit.promise;
+      commitSent = true; mark("read real driver COMMIT dispatched", readConnection.threadId);
+      const result = await realCommit();
+      mark("read real driver COMMIT resolved", readConnection.threadId);
+      if (delayPostCommit) {
+        mark("read post-COMMIT delivery held until writer callback", readConnection.threadId);
+        await writerCallback.promise;
+      }
+      mark("read COMMIT promise delivered to store", readConnection.threadId);
       return result;
-    }).then(result => { order.push("read committed"); return result; });
-    await until(() => readEntered);
-    const writer = transaction(async s => {
-      writerEntered = true;
-      order.push("writer entered");
-      return setGrant(s, 1, { ...f.grant, active: false, expectedVersion: 1, idempotencyKey: "revoke-after-read" });
-    }, "write");
+    });
+    const query = vi.spyOn(writerConnection, "query").mockImplementation((...args: any[]) => {
+      const sql = args[0];
+      const gate = typeof sql === "string" && (sql.startsWith("INSERT INTO messaging_locks") || sql.includes("principal='security-v1' FOR UPDATE"));
+      if (gate) {
+        writerSubmitted = true; mark("writer gate SQL submitted: " + sql.split(" ")[0], writerConnection.threadId);
+      }
+      return (realQuery as any)(...args).then((result: any) => {
+        if (gate) mark("writer gate SQL resolved: " + sql.split(" ")[0], writerConnection.threadId);
+        return result;
+      });
+    });
+    const read = transaction(async s => {
+      expect(s.readOnly).toBe(true);
+      const result = await listNotes(s, 3, { ...f, limit: 10 });
+      readEntered = true; mark("read private result loaded under S gate", readConnection.threadId);
+      await releaseWork.promise;
+      readWorkFinished = true; mark("read work finished", readConnection.threadId);
+      return result;
+    }).then(result => {
+      readSettled = true; mark("read transaction external then: read committed", readConnection.threadId); return result;
+    });
+    let writer: Promise<unknown> | undefined;
     try {
+      await until(() => readEntered);
+      writer = transaction(async s => {
+        expect(s.readOnly).toBe(false);
+        writerEntered = true; mark("writer entered", writerConnection.threadId);
+        writerCallback.resolve();
+        expect(readWorkFinished).toBe(true);
+        expect(commitSent).toBe(true);
+        return setGrant(s, 1, { ...f.grant, active: false, expectedVersion: 1, idempotencyKey: "revoke-after-read" });
+      }, "write");
+      await until(() => writerSubmitted);
       await sleep(60);
       expect(writerEntered).toBe(false);
-    } finally { release.resolve(); await Promise.all([read, writer]); }
-    expect((await read).items[0]!.body).toBe("PRIVATE PRIOR READ");
-    expect(order).toEqual(["read committed", "writer entered"]);
-    await expect(authorized(3, s => listNotes(s, 3, { ...f, limit: 10 }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+      mark("ASSERT writer blocked while reader callback held");
+      releaseWork.resolve();
+      await until(() => commitRequested);
+      await sleep(60);
+      expect(readWorkFinished).toBe(true);
+      expect(commitSent).toBe(false);
+      expect(readSettled).toBe(false);
+      expect(writerEntered).toBe(false);
+      expect(acquire).toHaveBeenCalledTimes(2);
+      mark("ASSERT writer STILL blocked after read work, before COMMIT dispatch");
+      releaseCommit.resolve();
+      await Promise.all([read, writer]);
+      expect((await read).items[0]!.body).toBe("PRIVATE PRIOR READ");
+      expect(commitSent).toBe(true);
+      expect(writerEntered).toBe(true);
+      const callbackOrder = trace.filter(t => t.event === "writer entered" || t.event.startsWith("read transaction external then")).map(t => t.event === "writer entered" ? "writer entered" : "read committed");
+      if (delayPostCommit) expect(callbackOrder).toEqual(["writer entered", "read committed"]);
+      // Real COMMIT must resolve before the read result is externally delivered, regardless of other connection callback order.
+      expect(trace.findIndex(t => t.event === "read real driver COMMIT resolved")).toBeLessThan(trace.findIndex(t => t.event.startsWith("read transaction external then")));
+      acquire.mockRestore(); query.mockRestore(); commit.mockRestore();
+      for (const laterRead of [
+        (s: Sql) => listNotes(s, 3, { ...f, limit: 10 }),
+        (s: Sql) => snapshot(s, 3, f),
+        (s: Sql) => eventPoll(s, 3, { ...f, channel: "private", limit: 10 }),
+      ]) await expect(authorized(3, laterRead)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(transaction(s => listNotes(s, 2, { ...f, limit: 10 }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect((await rows("SELECT active,version FROM messaging_grants WHERE memberId=?", [f.memberId]))[0]).toMatchObject({ active: 0, version: 2 });
+      expect((await rows("SHOW TABLE STATUS WHERE Name='messaging_locks'"))[0]!.Engine).toBe("InnoDB");
+      mark("ASSERT later list/snapshot/private poll and opposite actor deny; revoked grant persisted");
+      console.log("SQL_ORDER_DIAG " + JSON.stringify({ delayPostCommit, callbackOrder, readConnection: readConnection.threadId, writerConnection: writerConnection.threadId, trace }));
+    } finally {
+      releaseWork.resolve(); releaseCommit.resolve(); writerCallback.resolve();
+      await Promise.allSettled([read, ...(writer ? [writer] : [])]);
+      // The transaction releases its connection only if the reserved writer was started.
+      if (!writer) writerConnection.release();
+      acquire.mockRestore(); query.mockRestore(); commit.mockRestore();
+    }
   });
   it("read submitted DURING an uncommitted winning revoke blocks, then denies using a new snapshot", async () => {
     const f = await fixture();

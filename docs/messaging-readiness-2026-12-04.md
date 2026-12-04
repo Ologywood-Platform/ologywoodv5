@@ -1,8 +1,18 @@
 # OlogyWood messaging and Enterprise billing — readiness record
 
-**Current disposition — narrow classic-Checkout and Help validation after checkpoint `d3deeb8a`, December 4, 2026:** **NOT PUBLISHED / NOT APPROVED FOR BROAD RELEASE.** The new-Checkout billing-mode mismatch is addressed for the explicitly supported classic contract, with one genuine hosted TEST payment and actual-service lifecycle evidence within the limits below. Existing flexible subscriptions remain separate review cases; no migration or guard relaxation occurred. Actual deployed configuration and coordinated rollout remain **UNVERIFIED**. This status supersedes the preceding continuity status, retained below as historical checkpoint `d3deeb8a` evidence.
+**Current disposition — completed Dev-only revalidation after checkpoint `4c2a7ed5`, December 4, 2026:** **NOT PUBLISHED / production hosting verification remains outstanding.** The owner instructed testing on Dev and reports the existing public site was last published December 3, before messaging implementation. A test-only SQL COMMIT-order assertion was repaired with stronger barriers and revocation checks; no application authorization, billing, schema, service-worker, rate-limit or production setting changed. Production proxy/ingress/client-IP trust and shared rate-limit storage across Autoscale remain unverified; no proxy guess or publication occurred.
 
-## Current narrow run — `release-classic-20261204`
+## Current Dev-only validation
+
+Final controlled regression: **385 files passed / 9 skipped; 4,791 tests passed / 75 skipped / 0 failed**. The additional opt-in SQL case adds one skip to the ordinary suite, not a passed case. Three fresh disposable actual-service loopback SQL runs each passed **24/24**, including real COMMIT barriers, delayed response delivery and later private-read denial. TypeScript, proper local production-format build, unchanged bundle budgets, offline Drizzle and diff checks passed. App shell/Home/artist/venue bytes remain **580,213 / 49,337 / 228,997 / 142,116**.
+
+One bounded async browser run passed **21/21** actual Dev page/viewport checks at desktop1280, phone390 and tablet820, including signed-out access gates, visible header/navigation, sign-in dialog dismissal, actual settings/inbox navigation and updated Help. All had HTTP200, zero page errors and no horizontal overflow. Fresh anonymous contexts blocked service workers and WebSockets for enforceable request safety; this is not SW-enabled, authenticated or real-time proof. Earlier SQL callback-order failure and synchronous browser timeouts/stall are preserved as distinct failures, not relabeled. All owned disposable DB/browser resources were cleaned. No new provider/payment/email/migration/deployment operation occurred.
+
+See [the complete Dev validation record](messaging-dev-validation-2026-12-04.md) for exact scopes, original failures, source hashes and evidence paths. Earlier financial, genuine managed multi-account/load and 4,791/74 evidence below remains historical and was not replayed.
+
+## Prior narrow run — `release-classic-20261204`, checkpoint `4c2a7ed5`
+
+**Prior disposition — narrow classic-Checkout and Help validation after checkpoint `d3deeb8a`, December 4, 2026:** **NOT PUBLISHED / NOT APPROVED FOR BROAD RELEASE.** The new-Checkout billing-mode mismatch is addressed for the explicitly supported classic contract, with one genuine hosted TEST payment and actual-service lifecycle evidence within the limits below. Existing flexible subscriptions remain separate review cases; no migration or guard relaxation occurred. Actual deployed configuration and coordinated rollout remain **UNVERIFIED**. This status superseded the preceding continuity status, retained below as historical checkpoint `d3deeb8a` evidence.
 
 ### Supported new-Checkout contract and conservative history handling
 
