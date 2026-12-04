@@ -117,6 +117,9 @@ export async function listWorkspaces(s: Sql, userId: number) {
   return { items };
 }
 async function expireInvites(s: Sql, workspaceId: number) {
+  if (s.readOnly && !(await one(s,
+    "SELECT id FROM messaging_invitations WHERE workspaceId=? AND status='pending' AND expiresAt<=? LIMIT 1",
+    [workspaceId, s.now]))) return;
   await s.run(
     "UPDATE messaging_invitations SET status='expired' WHERE workspaceId=? AND status='pending' AND expiresAt<=?",
     [workspaceId, s.now]
@@ -823,7 +826,7 @@ export async function assignmentSet(
         )
       );
   }
-  // The global DB authorization mutex serializes this CAS with member removal,
+  // The exclusive DB authorization gate serializes this CAS with member removal,
   // grant revocation and invitation acceptance on every application instance.
   const r = await s.run(
     "UPDATE messaging_scopes SET assigneeMemberId=?,assignmentVersion=assignmentVersion+1 WHERE id=? AND assignmentVersion=?",

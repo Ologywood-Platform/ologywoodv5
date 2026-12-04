@@ -2771,6 +2771,8 @@ export const appRouter = router({
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Checkout return URLs must use the approved application origin' });
         }
         const { assertSubscriptionCheckoutAllowed } = await import('./services/subscriptionLifecycleService');
+        const { withBillingOwnerMutation } = await import('./services/billingStore');
+        return withBillingOwnerMutation(ctx.user.id, async () => {
         const effectiveAccess = await db.getSubscriptionByUserId(ctx.user.id);
         return db.subscriptionRepository.withUserLock(ctx.user.id, async (subscriptionTx) => {
           try {
@@ -2911,6 +2913,7 @@ export const appRouter = router({
 
         return { checkoutUrl };
         });
+        });
       }),
 
     // Get subscription status from Stripe
@@ -2929,11 +2932,16 @@ export const appRouter = router({
 
     // Cancel subscription
     cancel: protectedProcedure.mutation(async ({ ctx }) => {
+      const { withBillingOwnerMutation } = await import('./services/billingStore');
+      return withBillingOwnerMutation(ctx.user.id, async () => {
       const subscription = await db.getBillingSubscriptionByUserId(ctx.user.id);
       if (!subscription?.stripeSubscriptionId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'No active subscription' });
       }
-      const { cancelSubscription, getSubscriptionStatus } = await import('./stripe');
+      const { cancelSubscription, getSubscriptionStatus, stripe: stripeClient } = await import('./stripe');
+      if (!stripeClient) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Billing is unavailable' });
+      const { assertLegacySubscriptionMutationAllowed, synchronizeSubscription } = await import('./services/subscriptionLifecycleService');
+      await assertLegacySubscriptionMutationAllowed(ctx.user.id, subscription.stripeSubscriptionId, subscription.stripeCustomerId, stripeClient);
       const { SUBSCRIPTION_PRODUCTS } = await import('../shared/products');
 
       // Get plan details before cancelling
@@ -2957,6 +2965,7 @@ export const appRouter = router({
       }
 
       await cancelSubscription(subscription.stripeSubscriptionId);
+      await synchronizeSubscription({ stripeClient, subscriptionId: subscription.stripeSubscriptionId, userId: ctx.user.id });
 
       // Send cancellation confirmation email
       if (ctx.user.email) {
@@ -2969,18 +2978,25 @@ export const appRouter = router({
       }
 
       return { success: true };
+      });
     }),
 
     // Reactivate subscription
     reactivate: paidSubscriptionProcedure.mutation(async ({ ctx }) => {
+      const { withBillingOwnerMutation } = await import('./services/billingStore');
+      return withBillingOwnerMutation(ctx.user.id, async () => {
       const subscription = await db.getBillingSubscriptionByUserId(ctx.user.id);
       if (!subscription?.stripeSubscriptionId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'No active subscription' });
       }
-      const { reactivateSubscription, getSubscriptionStatus } = await import('./stripe');
+      const { reactivateSubscription, getSubscriptionStatus, stripe: stripeClient } = await import('./stripe');
+      if (!stripeClient) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Billing is unavailable' });
+      const { assertLegacySubscriptionMutationAllowed, synchronizeSubscription } = await import('./services/subscriptionLifecycleService');
+      await assertLegacySubscriptionMutationAllowed(ctx.user.id, subscription.stripeSubscriptionId, subscription.stripeCustomerId, stripeClient);
       const { SUBSCRIPTION_PRODUCTS } = await import('../shared/products');
 
       await reactivateSubscription(subscription.stripeSubscriptionId);
+      await synchronizeSubscription({ stripeClient, subscriptionId: subscription.stripeSubscriptionId, userId: ctx.user.id });
 
       // Get plan details after reactivation for the email
       let planName = 'your plan';
@@ -3016,10 +3032,13 @@ export const appRouter = router({
       }
 
       return { success: true };
+      });
     }),
 
     // Pause subscription (90-day max)
     pause: protectedProcedure.mutation(async ({ ctx }) => {
+      const { withBillingOwnerMutation } = await import('./services/billingStore');
+      return withBillingOwnerMutation(ctx.user.id, async () => {
       const subscription = await db.getBillingSubscriptionByUserId(ctx.user.id);
       if (!subscription?.stripeSubscriptionId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'No active subscription' });
@@ -3033,6 +3052,10 @@ export const appRouter = router({
 
       const { pauseSubscription, getSubscriptionStatus, stripe: stripeClient } = await import('./stripe');
       const { SUBSCRIPTION_PRODUCTS } = await import('../shared/products');
+
+      if (!stripeClient) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Billing is unavailable' });
+      const { assertLegacySubscriptionMutationAllowed } = await import('./services/subscriptionLifecycleService');
+      await assertLegacySubscriptionMutationAllowed(ctx.user.id, subscription.stripeSubscriptionId, subscription.stripeCustomerId, stripeClient);
 
       // Pause billing in Stripe
       await pauseSubscription(subscription.stripeSubscriptionId);
@@ -3070,10 +3093,13 @@ export const appRouter = router({
       }
 
       return { success: true, pauseExpiresAt };
+      });
     }),
 
     // Resume a paused subscription
     resume: paidSubscriptionProcedure.mutation(async ({ ctx }) => {
+      const { withBillingOwnerMutation } = await import('./services/billingStore');
+      return withBillingOwnerMutation(ctx.user.id, async () => {
       const subscription = await db.getBillingSubscriptionByUserId(ctx.user.id);
       if (!subscription?.stripeSubscriptionId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'No active subscription' });
@@ -3084,6 +3110,10 @@ export const appRouter = router({
 
       const { resumeSubscription, getSubscriptionStatus, stripe: stripeClient } = await import('./stripe');
       const { SUBSCRIPTION_PRODUCTS } = await import('../shared/products');
+
+      if (!stripeClient) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Billing is unavailable' });
+      const { assertLegacySubscriptionMutationAllowed } = await import('./services/subscriptionLifecycleService');
+      await assertLegacySubscriptionMutationAllowed(ctx.user.id, subscription.stripeSubscriptionId, subscription.stripeCustomerId, stripeClient);
 
       // Resume billing in Stripe
       await resumeSubscription(subscription.stripeSubscriptionId);
@@ -3127,6 +3157,7 @@ export const appRouter = router({
       }
 
       return { success: true };
+      });
     }),
 
     // Self-service: sync subscription from Stripe (when webhook missed)

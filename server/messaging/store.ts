@@ -14,6 +14,10 @@ export type Sql = {
     values?: unknown[]
   ): Promise<{ insertId: number; affectedRows: number }>;
   now: number;
+  /** A speculative read never writes or upgrades locks; it restarts exclusively. */
+  readonly readOnly?: boolean;
+  /** Only an authorization refresh, never the failed operation, may survive denial. */
+  onDenied?: (refresh: (s: Sql) => Promise<void>) => void;
 };
 export function fail(
   code:
@@ -68,23 +72,62 @@ export function seal(value: unknown) {
 export function json<T>(value: T | string): T {
   return typeof value === "string" ? (JSON.parse(value) as T) : value;
 }
-function adapter(connection: PoolConnection, now: number): Sql {
+class NeedsExclusive extends Error {}
+type Attempt = {
+  active: boolean;
+  needsExclusive: boolean;
+  allowDeniedRefresh: boolean;
+  deniedRefreshes: ((s: Sql) => Promise<void>)[];
+};
+function adapter(connection: PoolConnection, readOnly: boolean, attempt: Attempt): Sql {
+  function check(query?: string) {
+    if (!attempt.active) throw new Error("Messaging transaction ended");
+    // rows() is not an escape hatch for writes or exclusive locking reads.
+    // All current service SELECTs are static SQL; reject anything else before IO.
+    if (readOnly && (query === undefined || !/^\s*SELECT\b/i.test(query) ||
+      /\bFOR\s+UPDATE\b|\bINTO\b|\bGET_LOCK\s*\(/i.test(query))) {
+      attempt.needsExclusive = true;
+      throw new NeedsExclusive();
+    }
+  }
   return {
-    now,
+    now: 0,
+    readOnly,
+    onDenied(refresh) {
+      if (attempt.allowDeniedRefresh) attempt.deniedRefreshes.push(refresh);
+    },
     async rows<T>(query: string, values: unknown[] = []) {
+      check(query);
       const [rows] = await connection.query<RowDataPacket[]>(query, values);
       return rows as T[];
     },
     async run(query, values = []) {
+      check();
       const [result] = await connection.query<ResultSetHeader>(query, values);
       return { insertId: result.insertId, affectedRows: result.affectedRows };
     },
   };
 }
-/** Conservative launch boundary: serialize messaging authorization + writes across nodes.
- * This is a durable DB mutex, NOT an in-memory quota. Replace with ordered per-principal
- * locks only after real concurrent MySQL/TiDB tests. No external IO inside this lock. */
-export async function transaction<T>(work: (s: Sql) => Promise<T>): Promise<T> {
+/**
+ * Cross-node readers/writer gate on the EXISTING security-v1 row. Acquire it before
+ * any service/user lock or consistent read, hold through COMMIT. Stable reads take
+ * compatible S locks; every mutation still takes the old exclusive gate first.
+ * No S->X upgrade: conditional writes roll back ALL reads and restart behind X.
+ * Callback contract (also required by deadlock retries): SQL/local computation
+ * only, no external IO or effects outside the transaction. Nothing returns before
+ * commit. The old exclusive-only implementation can safely coexist during rollout.
+ */
+export async function transaction<T>(
+  work: (s: Sql) => Promise<T>,
+  mode: "auto" | "write" = "auto"
+): Promise<T> {
+  return executeTransaction(work, mode, true);
+}
+async function executeTransaction<T>(
+  work: (s: Sql) => Promise<T>,
+  mode: "auto" | "write",
+  allowDeniedRefresh: boolean
+): Promise<T> {
   await getDb();
   const pool = getPool();
   if (!pool)
@@ -92,58 +135,78 @@ export async function transaction<T>(work: (s: Sql) => Promise<T>): Promise<T> {
       code: "INTERNAL_SERVER_ERROR",
       message: "Messaging temporarily unavailable",
     });
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let readOnly = mode === "auto";
+  for (let retries = 0; retries < 3; ) {
     const connection = await pool.getConnection().catch(() => {
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
         message: "Messaging temporarily unavailable",
       });
     });
+    const attempt: Attempt = { active: true, needsExclusive: false, allowDeniedRefresh, deniedRefreshes: [] };
+    let failure: unknown;
     try {
+      // Per-transaction, not session state; never inherit a pooled connection's
+      // isolation. The first consistent service read is AFTER gate acquisition.
+      await connection.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
       await connection.beginTransaction();
-      const s = adapter(connection, 0);
-      await s.run(
-        // Duplicate INSERT IGNORE obtains a shared lock, then concurrent callers
-        // deadlock upgrading it at SELECT FOR UPDATE. An upsert acquires the same
-        // single global mutex exclusively up front (proven by isolated SQL races).
-        "INSERT INTO messaging_locks (principal) VALUES ('security-v1') ON DUPLICATE KEY UPDATE principal=VALUES(principal)"
-      );
-      await s.rows(
-        "SELECT principal FROM messaging_locks WHERE principal='security-v1' FOR UPDATE"
-      );
-      s.now = Number(
-        found(
-          await one<{ now: number }>(
-            s,
-            "SELECT FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000) AS now"
-          )
-        ).now
-      );
+      if (readOnly) {
+        const [gate] = await connection.query<RowDataPacket[]>(
+          "SELECT principal FROM messaging_locks WHERE principal='security-v1' LOCK IN SHARE MODE"
+        );
+        if (!gate.length) {
+          // Empty schema bootstrap: release the missing-key/gap lock first. Only
+          // an exclusive attempt may insert the singleton (no cached bootstrap).
+          attempt.needsExclusive = true;
+          throw new NeedsExclusive();
+        }
+      } else {
+        // Obtain X up front, NOT INSERT IGNORE(S) followed by an X upgrade.
+        await connection.query(
+          "INSERT INTO messaging_locks (principal) VALUES ('security-v1') ON DUPLICATE KEY UPDATE principal=VALUES(principal)"
+        );
+        await connection.query(
+          "SELECT principal FROM messaging_locks WHERE principal='security-v1' FOR UPDATE"
+        );
+      }
+      const s = adapter(connection, readOnly, attempt);
+      s.now = Number(found(await one<{ now: number }>(s,
+        "SELECT FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000) AS now")).now);
       const result = await work(s);
+      // A service catch must never swallow a request for exclusive restart.
+      if (attempt.needsExclusive) throw new NeedsExclusive();
+      attempt.active = false;
       await connection.commit();
       return result;
     } catch (error) {
+      attempt.active = false;
       await connection.rollback().catch(() => {});
-      const code = (error as { code?: string }).code;
-      if (
-        (code === "ER_LOCK_DEADLOCK" || code === "ER_LOCK_WAIT_TIMEOUT") &&
-        attempt < 2
-      )
-        continue;
-      if (error instanceof TRPCError) throw error;
-      // Never surface SQL, email, token, body or driver values through global tRPC logging.
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: `Messaging temporarily unavailable (${randomUUID()})`,
-      });
+      failure = error;
     } finally {
       connection.release();
     }
+    if (attempt.needsExclusive) {
+      readOnly = false;
+      continue; // at most one read->write restart; not a deadlock retry
+    }
+    const code = (failure as { code?: string })?.code;
+    if ((code === "ER_LOCK_DEADLOCK" || code === "ER_LOCK_WAIT_TIMEOUT") && ++retries < 3)
+      continue;
+    if (failure instanceof TRPCError) {
+      // If entitlement loss landed between the RPC's preflight and its operation,
+      // roll back the denied operation, then persist ONLY fresh suspension work.
+      // Release the old connection/locks first; no nested lock or pool ordering.
+      for (const refresh of attempt.deniedRefreshes)
+        await executeTransaction(refresh, "write", false);
+      throw failure;
+    }
+    // Never surface SQL, email, token, body or driver values through global tRPC logging.
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: `Messaging temporarily unavailable (${randomUUID()})`,
+    });
   }
-  throw new TRPCError({
-    code: "INTERNAL_SERVER_ERROR",
-    message: "Messaging temporarily unavailable",
-  });
+  throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Messaging temporarily unavailable" });
 }
 export type Authorization = {
   mailboxId?: number;

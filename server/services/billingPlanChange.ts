@@ -218,6 +218,8 @@ async function execute(o: OperationRecord, d: BillingDependencies): Promise<Chan
   if (billing?.stripeSubscriptionId !== q.subscriptionId || billing.stripeCustomerId !== q.customerId || singleBundle(s).id !== q.itemId
     || singleBundle(s).current_period_end * 1000 !== q.renewalAt || clock(d) >= q.renewalAt) block();
   if (singleBundle(s).price.id !== q.currentPriceId || s.status !== 'active' || s.cancel_at_period_end || s.cancel_at) block();
+  if (s.pause_collection || s.discounts.length || singleBundle(s).discounts.length || s.metadata.eduVerificationId
+    || s.billing_mode.type !== 'classic' || s.collection_method !== 'charge_automatically' || await d.hasEdu(o.userId)) block('A pause or special discount requires billing review before this plan change.');
   o.state = 'processing'; o.updatedAt = clock(d); await d.store.saveOperation(o);
   try {
     if (q.kind === 'immediate') {

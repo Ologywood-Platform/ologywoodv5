@@ -19,7 +19,7 @@ vi.mock("../db", () => ({
   getDb: async () => ({}),
   getPool: () => isolated.pool,
 }));
-import { transaction } from "./store";
+import { transaction, type Sql } from "./store";
 import {
   createWorkspace,
   invite,
@@ -28,17 +28,35 @@ import {
   assignmentSet,
   grantsGet,
 } from "./workspaces";
-import { ensureMailbox } from "./auth";
-import { newThread, messagesList } from "./threads";
+import { actor, ensureMailbox, refreshActorWorkspaces } from "./auth";
+import { newThread, messagesList, threadList } from "./threads";
 import { decide } from "./requests";
 import { createNote, changeNote, listNotes } from "./notes";
-import { eventPoll } from "./events";
+import { eventPoll, snapshot } from "./events";
+import { threadContext } from "./inbox";
 import { durableBillingStore } from "../services/billingStore";
 import { durableBillingInbox } from "../services/billingWebhookInbox";
 
 const enabled = process.env.MESSAGING_SQL_TEST_OPT_IN === "1";
 const suite = enabled ? describe : describe.skip;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(r => { resolve = r; });
+  return { promise, resolve };
+}
+async function until(predicate: () => boolean) {
+  const end = performance.now() + 1500;
+  while (!predicate()) {
+    if (performance.now() > end) throw new Error("SQL barrier not reached (possible serialization/deadlock)");
+    await sleep(5);
+  }
+}
+// Exactly the production router's two-transaction preflight/operation protocol.
+async function authorized<T>(userId: number, work: (s: Sql) => Promise<T>) {
+  await transaction(s => refreshActorWorkspaces(s, userId));
+  return transaction(work);
+}
 async function rows(sql: string, values: unknown[] = []) {
   const [result] = await isolated.pool!.query<RowDataPacket[]>(sql, values);
   return result;
@@ -426,7 +444,7 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
     expect(entries).toBe(1);
     expect(result.find(r => r.status === "rejected")).toMatchObject({
       reason: {
-        message: "Billing change already processing; refresh its status",
+        message: expect.stringMatching(/^Billing change already processing/),
       },
     });
     expect(
@@ -470,7 +488,136 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
       (await rows("SELECT attempts FROM billing_event_inbox"))[0]!.attempts
     ).toBe(1);
   });
-  it("reports bounded read/poll latency and demonstrates global authorization mutex contention", async () => {
+  it("concurrent empty-gate bootstrap and conditional mailbox creation have no lock-upgrade deadlock", async () => {
+    const results = await Promise.all(Array.from({ length: 6 }, () =>
+      transaction(s => ensureMailbox(s, 1))));
+    expect(new Set(results.map(r => r.id)).size).toBe(1);
+    expect((await rows("SELECT COUNT(*) n FROM messaging_locks"))[0]!.n).toBe(1);
+    expect((await rows("SELECT COUNT(*) n FROM messaging_mailboxes"))[0]!.n).toBe(1);
+  });
+  it("stable RPC preflights, private snapshots/polls, note/history/context/inbox reads overlap even for the SAME actor", async () => {
+    const f = await fixture();
+    await transaction(s => createNote(s, 3, { ...f, body: "PRIVATE OVERLAP", idempotencyKey: "note-overlap-fixture" }));
+    const release = signal();
+    let entered = 0;
+    const readers = [
+      (s: Sql) => snapshot(s, 3, f),
+      (s: Sql) => eventPoll(s, 3, { ...f, channel: "private", limit: 10 }),
+      (s: Sql) => listNotes(s, 3, { ...f, limit: 10 }),
+      (s: Sql) => messagesList(s, 3, { ...f, limit: 10 }),
+      (s: Sql) => threadContext(s, 3, f),
+      (s: Sql) => threadList(s, 3, { workspaceId: f.workspaceId, limit: 10 }),
+    ].map(read => authorized(3, async s => {
+      expect(s.readOnly).toBe(true);
+      const result = await read(s);
+      entered++;
+      await release.promise;
+      return result;
+    }));
+    try { await until(() => entered === readers.length); }
+    finally { release.resolve(); await Promise.all(readers); }
+    expect(entered).toBe(6);
+  });
+  it("writer waits for earlier private read COMMIT; later read cannot resurrect revoked content", async () => {
+    const f = await fixture();
+    await transaction(s => createNote(s, 3, { ...f, body: "PRIVATE PRIOR READ", idempotencyKey: "note-prior-read" }));
+    const release = signal();
+    let readEntered = false, writerEntered = false;
+    const order: string[] = [];
+    const read = transaction(async s => {
+      const result = await listNotes(s, 3, { ...f, limit: 10 });
+      readEntered = true;
+      await release.promise;
+      return result;
+    }).then(result => { order.push("read committed"); return result; });
+    await until(() => readEntered);
+    const writer = transaction(async s => {
+      writerEntered = true;
+      order.push("writer entered");
+      return setGrant(s, 1, { ...f.grant, active: false, expectedVersion: 1, idempotencyKey: "revoke-after-read" });
+    }, "write");
+    try {
+      await sleep(60);
+      expect(writerEntered).toBe(false);
+    } finally { release.resolve(); await Promise.all([read, writer]); }
+    expect((await read).items[0]!.body).toBe("PRIVATE PRIOR READ");
+    expect(order).toEqual(["read committed", "writer entered"]);
+    await expect(authorized(3, s => listNotes(s, 3, { ...f, limit: 10 }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+  it("read submitted DURING an uncommitted winning revoke blocks, then denies using a new snapshot", async () => {
+    const f = await fixture();
+    await transaction(s => createNote(s, 3, { ...f, body: "MUST NOT LEAK", idempotencyKey: "note-winning-revoke" }));
+    const release = signal();
+    let revoked = false, readEntered = false;
+    const writer = transaction(async s => {
+      await setGrant(s, 1, { ...f.grant, active: false, expectedVersion: 1, idempotencyKey: "revoke-winning" });
+      revoked = true;
+      await release.promise;
+    }, "write");
+    await until(() => revoked);
+    const read = transaction(async s => {
+      readEntered = true;
+      return listNotes(s, 3, { ...f, limit: 10 });
+    });
+    const outcome = read.then(value => ({ value }), error => ({ error }));
+    try { await sleep(60); expect(readEntered).toBe(false); }
+    finally { release.resolve(); await writer; }
+    expect(await outcome).toMatchObject({ error: { code: "NOT_FOUND" } });
+  });
+  it("opposite actor acquisition orders use compatible S locks, never deadlock or restart", async () => {
+    await transaction(async () => {}, "write"); // bootstrap before the barrier
+    const release = signal(); let first = 0; const modes: boolean[] = [];
+    const reads = [[1, 2], [2, 1]].map(ids => transaction(async s => {
+      modes.push(!!s.readOnly);
+      await actor(s, ids[0]!);
+      first++;
+      await release.promise;
+      await actor(s, ids[1]!);
+    }));
+    try { await until(() => first === 2); }
+    finally { release.resolve(); await Promise.all(reads); }
+    expect(modes).toEqual([true, true]);
+  });
+  it("loss between preflight and private operation persists ONLY suspension before denying; re-upgrade does not restore grants", async () => {
+    const f = await fixture();
+    await transaction(s => createNote(s, 3, { ...f, body: "LOSS PRIVATE", idempotencyKey: "note-loss-race" }));
+    await transaction(s => assignmentSet(s, 1, { ...f, assigneeMemberId: f.memberId, expectedVersion: 1, idempotencyKey: "assign-loss" }));
+    await transaction(s => refreshActorWorkspaces(s, 3));
+    // Disposable fixture only: simulate a committed billing loss after preflight.
+    await run("UPDATE user_subscriptions SET tier='professional' WHERE userId=1");
+    await expect(transaction(s => listNotes(s, 3, { ...f, limit: 10 }))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await rows("SELECT status,revision FROM messaging_members WHERE id=?", [f.memberId]))[0]).toMatchObject({ status: "suspended", revision: 2 });
+    expect((await rows("SELECT active,version FROM messaging_grants WHERE memberId=?", [f.memberId]))[0]).toMatchObject({ active: 0, version: 2 });
+    expect((await rows("SELECT assigneeMemberId FROM messaging_scopes WHERE id=?", [f.scopeId]))[0]!.assigneeMemberId).toBeNull();
+    expect((await rows("SELECT COUNT(*) n FROM messaging_audit WHERE action='workspace.delegation_frozen'"))[0]!.n).toBe(1);
+    await run("UPDATE user_subscriptions SET tier='enterprise' WHERE userId=1");
+    await expect(authorized(3, s => snapshot(s, 3, f))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await rows("SELECT COUNT(*) n FROM messaging_audit WHERE action='workspace.delegation_frozen'"))[0]!.n).toBe(1);
+  });
+  it("canonical verification/entitlement writer waits for shared auth read; next request sees its committed loss", async () => {
+    const f = await fixture();
+    const release = signal(); let entered = false, changed = false;
+    const read = transaction(async s => {
+      await snapshot(s, 3, f); await actor(s, 3, true);
+      entered = true; await release.promise;
+    });
+    await until(() => entered);
+    const writer = (async () => {
+      const c = await isolated.pool!.getConnection();
+      try {
+        await c.beginTransaction();
+        await c.query("SELECT id FROM users WHERE id=1 FOR UPDATE");
+        await c.query("UPDATE user_subscriptions SET tier='professional' WHERE userId=1");
+        await c.commit(); changed = true;
+      } finally { c.release(); }
+    })();
+    try { await sleep(60); expect(changed).toBe(false); }
+    finally { release.resolve(); await Promise.all([read, writer]); }
+    await expect(authorized(3, s => snapshot(s, 3, f))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await run("UPDATE users SET emailVerified=0 WHERE id=3");
+    await expect(transaction(s => actor(s, 3, true))).rejects.toMatchObject({ code: "FORBIDDEN", message: "VERIFY_EMAIL_REQUIRED" });
+  });
+  it("reports bounded read/poll latency; exclusive mutations still block reads until commit", async () => {
     const f = await fixture();
     const input = {
       workspaceId: f.workspaceId,
@@ -501,7 +648,7 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
     const holder = transaction(async () => {
       entered();
       await sleep(100);
-    });
+    }, "write");
     await barrier;
     const blockedStart = performance.now();
     await transaction(s => eventPoll(s, 3, { ...input, cursor }));
@@ -518,9 +665,9 @@ suite("actual isolated messaging and billing SQL races (no providers)", () => {
           p50Ms: +latencies[7]!.toFixed(2),
           p95Ms: +latencies[15]!.toFixed(2),
           maxMs: +latencies[15]!.toFixed(2),
-          blockedBy100msGlobalMutexMs: +blockedMs.toFixed(2),
+          blockedBy100msExclusiveWriterMs: +blockedMs.toFixed(2),
           conclusion:
-            "global mutex serializes reads/polls; local bounded observation, NOT a throughput promise",
+            "stable reads overlap; exclusive writers retain commit ordering; local observation, NOT a managed-engine throughput promise",
         })
     );
   });

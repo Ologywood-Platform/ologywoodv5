@@ -83,7 +83,7 @@ export async function actor(
   const u = found(
     await one<Actor>(
       s,
-      "SELECT id,email,emailVerified,name,openId,createdAt FROM users WHERE id=? FOR UPDATE",
+      `SELECT id,email,emailVerified,name,openId,createdAt FROM users WHERE id=? ${s.readOnly ? "LOCK IN SHARE MODE" : "FOR UPDATE"}`,
       [id]
     )
   );
@@ -93,6 +93,11 @@ export async function actor(
 }
 export async function ensureMailbox(s: Sql, userId: number): Promise<Mailbox> {
   await actor(s, userId);
+  if (s.readOnly) {
+    const existing = await one<Mailbox>(s,
+      "SELECT * FROM messaging_mailboxes WHERE ownerUserId=?", [userId]);
+    if (existing) return existing;
+  }
   await s.run(
     "INSERT IGNORE INTO messaging_mailboxes (ownerUserId,createdAt) VALUES (?,?)",
     [userId, s.now]
@@ -123,12 +128,12 @@ export async function entitlement(s: Sql, userId: number) {
   const u = await actor(s, userId);
   const subscription = await one<UserSubscription>(
     s,
-    "SELECT * FROM user_subscriptions WHERE userId=? FOR UPDATE",
+    `SELECT * FROM user_subscriptions WHERE userId=? ${s.readOnly ? "LOCK IN SHARE MODE" : "FOR UPDATE"}`,
     [userId]
   );
   const grant = await one<GrantState>(
     s,
-    "SELECT * FROM complimentary_access_grants WHERE userId=? FOR UPDATE",
+    `SELECT * FROM complimentary_access_grants WHERE userId=? ${s.readOnly ? "LOCK IN SHARE MODE" : "FOR UPDATE"}`,
     [userId]
   );
   const owner = resolveOwnerSubscription(
@@ -146,9 +151,9 @@ export async function entitlement(s: Sql, userId: number) {
   // generations. A persisted effective Enterprise loss is; re-upgrade requires
   // explicit member/grant review instead of silently restoring delegation.
   const billingRevision = await one<{ authorizationRevision: number }>(s,
-    "SELECT authorizationRevision FROM billing_projections WHERE userId=?", [userId]);
+    "SELECT authorizationRevision FROM billing_projections WHERE userId=? LOCK IN SHARE MODE", [userId]);
   const grantEvents = await s.rows<GrantHistoryEntry>(
-    "SELECT id,action,tier,expiresAt,createdAt FROM complimentary_access_events WHERE userId=? ORDER BY id ASC", [userId]);
+    "SELECT id,action,tier,expiresAt,createdAt FROM complimentary_access_events WHERE userId=? ORDER BY id ASC LOCK IN SHARE MODE", [userId]);
   const grantGeneration = grantLossGeneration(grantEvents);
   const key = hash({ tier, authorizationRevision: billingRevision?.authorizationRevision ?? 1,
     ...(grantGeneration ? { grantLossGeneration: grantGeneration } : {}) });
@@ -170,32 +175,8 @@ export async function workspaceAccess(
   const e = await entitlement(s, workspace.ownerUserId);
   // Freeze persisted delegation; no silent restoration following upgrade.
   if (e.tier !== "enterprise" || workspace.entitlementKey !== e.key) {
-    const changed = await s.run(
-      "UPDATE messaging_members SET status='suspended',revision=revision+1 WHERE workspaceId=? AND role<>'owner' AND status='active'",
-      [workspaceId]
-    );
-    if (changed.affectedRows) {
-      await s.run(
-        "UPDATE messaging_workspaces SET authRevision=authRevision+1 WHERE id=?",
-        [workspaceId]
-      );
-      workspace.authRevision++;
-      await s.run(
-        "UPDATE messaging_grants g JOIN messaging_scopes sc ON sc.id=g.scopeId SET g.active=0,g.version=g.version+1 WHERE sc.workspaceId=? AND g.active=1",
-        [workspaceId]
-      );
-      await s.run(
-        "UPDATE messaging_scopes SET assigneeMemberId=NULL,assignmentVersion=assignmentVersion+1 WHERE workspaceId=? AND assigneeMemberId IS NOT NULL",
-        [workspaceId]
-      );
-      await audit(
-        s,
-        userId,
-        "workspace.delegation_frozen",
-        workspaceId,
-        workspaceId
-      );
-    }
+    s.onDenied?.(fresh => refreshActorWorkspaces(fresh, userId));
+    if (await freezeDelegation(s, userId, workspaceId)) workspace.authRevision++;
   }
   const member = await one<Member>(
     s,
@@ -461,24 +442,28 @@ export async function refreshActorWorkspaces(s: Sql, userId: number) {
   for (const w of workspaces) {
     const e = await entitlement(s, w.ownerUserId);
     if (e.tier === "enterprise" && w.entitlementKey === e.key) continue;
-    const changed = await s.run(
-      "UPDATE messaging_members SET status='suspended',revision=revision+1 WHERE workspaceId=? AND role<>'owner' AND status='active'",
-      [w.id]
-    );
-    if (changed.affectedRows) {
-      await s.run(
-        "UPDATE messaging_grants g JOIN messaging_scopes sc ON sc.id=g.scopeId SET g.active=0,g.version=g.version+1 WHERE sc.workspaceId=? AND g.active=1",
-        [w.id]
-      );
-      await s.run(
-        "UPDATE messaging_scopes SET assigneeMemberId=NULL,assignmentVersion=assignmentVersion+1 WHERE workspaceId=? AND assigneeMemberId IS NOT NULL",
-        [w.id]
-      );
-      await s.run(
-        "UPDATE messaging_workspaces SET authRevision=authRevision+1 WHERE id=?",
-        [w.id]
-      );
-      await audit(s, userId, "workspace.delegation_frozen", w.id, w.id);
-    }
+    await freezeDelegation(s, userId, w.id);
   }
+}
+
+async function freezeDelegation(s: Sql, userId: number, workspaceId: number) {
+  // Under S, all messaging rows are stable. Avoid even a no-op UPDATE for an
+  // already-frozen workspace; an actual suspension restarts the WHOLE callback
+  // under X before any write/user-lock upgrade can happen.
+  if (s.readOnly && !(await one(s,
+    "SELECT id FROM messaging_members WHERE workspaceId=? AND role<>'owner' AND status='active' LIMIT 1",
+    [workspaceId]))) return false;
+  const changed = await s.run(
+    "UPDATE messaging_members SET status='suspended',revision=revision+1 WHERE workspaceId=? AND role<>'owner' AND status='active'",
+    [workspaceId]);
+  if (!changed.affectedRows) return false;
+  await s.run(
+    "UPDATE messaging_grants g JOIN messaging_scopes sc ON sc.id=g.scopeId SET g.active=0,g.version=g.version+1 WHERE sc.workspaceId=? AND g.active=1",
+    [workspaceId]);
+  await s.run(
+    "UPDATE messaging_scopes SET assigneeMemberId=NULL,assignmentVersion=assignmentVersion+1 WHERE workspaceId=? AND assigneeMemberId IS NOT NULL",
+    [workspaceId]);
+  await s.run("UPDATE messaging_workspaces SET authRevision=authRevision+1 WHERE id=?", [workspaceId]);
+  await audit(s, userId, "workspace.delegation_frozen", workspaceId, workspaceId);
+  return true;
 }

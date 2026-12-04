@@ -1,0 +1,750 @@
+{
+  "date": "2026-12-04",
+  "baseCheckpoint": "551fb83a",
+  "publication": "not published; release blocked",
+  "productionEnterpriseBillingEnabled": false,
+  "sourceFilesSHA256": {
+    "server/billingConcurrency.test.ts": "aeacbd7c28ed2af29aed18b51610ef261eb8f35fd1552f53ab7fcc4e63987243",
+    "server/eduBillingLifecycle.test.ts": "1bf81efda7b14c3bb00e3faff13776c946e293ff249b65edb866c75740c78bfb",
+    "server/messaging/auth.ts": "a2ae94fc3d5f59098061811f0ffe6add5a477063850ca2732a0e18aa7b37d455",
+    "server/messaging/sql.integration.test.ts": "47411c45e0e19c153a380dec5762bd31b588b777979a2b872ec2fed8bb2dc471",
+    "server/messaging/store.test.ts": "97a7d62f25a5a8491fbe1f0c4de813393a6881da1301102f84ff00386658f47d",
+    "server/messaging/store.ts": "f3981d54cf46519fc3fc098c81d36248eec6375aa896500089bbaea51ba17a8b",
+    "server/messaging/workspaces.ts": "16a06059e3653738a8c47ca27c4850b3ad7d39500ee930e6370535b735bd6124",
+    "server/messagingSourcePrecedence.release.test.ts": "309657487b0b4f299249185054888cac3e1fad9585009221ebc90e71ec96a92f",
+    "server/routers.ts": "459f734d4ea635dc46d8f71f05b80d593e8e130e708283516a4c067617897af1",
+    "server/services/billingPlanChange.ts": "399849c792936e9f12c7ad67d8779adf6f548fd59140d11014e2ddc5143a749e",
+    "server/services/billingStore.ts": "7e6a0a920dcb97822c1a98bcf098554c3326fff31064665c77bf86c19ad31e88",
+    "server/services/eduBillingService.ts": "30f5943fc74bf84b30d264d0bd107ed5e065708d294c2a67bfdd1377f17065df",
+    "server/services/subscriptionLifecycleService.ts": "12fb00bd5cada2b9ece1feaac0311af9094adc1f710a1197915325d362e9387b",
+    "server/subscriptionEmails.test.ts": "e5be7055705652e6fd770f06ffbf60249ab4e91b18e37b2d287c62335b4b9424",
+    "server/subscriptionLifecycle.test.ts": "a4ddd6837dad6e72d7d5660777c790196c281e60cfecd4975474ed00510b3f18"
+  },
+  "controlledRegression": {
+    "filesPassed": 382,
+    "filesSkipped": 9,
+    "testsPassed": 4663,
+    "testsSkipped": 67,
+    "testsFailed": 0,
+    "dotenvLoaded": false,
+    "externalNetworkAllowed": false
+  },
+  "actualLocalSQL": {
+    "engine": "MariaDB 10.11.14",
+    "testsPassed": 16,
+    "temporaryStateRemoved": true
+  },
+  "finalBuild": {
+    "typescript": "passed",
+    "productionBuild": "passed",
+    "unchangedBundleBudgets": "passed",
+    "offlineDrizzleCheck": "passed with dummy loopback URL, no connection",
+    "shellSyntax": "passed",
+    "diffCheck": "passed",
+    "harnessCorrections": [
+      "Initial NODE_ENV=test artifact failed budgets; proper NODE_ENV=production passed without budget or frontend changes.",
+      "Offline Drizzle check needs a URL even without connecting."
+    ]
+  },
+  "capacity": {
+    "status": "completed",
+    "startedAt": "2026-12-04T06:28:16.149Z",
+    "stages": [
+      {
+        "activeViewers": 2,
+        "durationTargetMs": 17500,
+        "rpcCeiling": 250,
+        "expected": {
+          "polls": 28,
+          "snapshots": 4,
+          "reads": 8,
+          "writes": 2,
+          "total": 42
+        },
+        "instances": [
+          3101,
+          3102
+        ],
+        "status": "completed",
+        "elapsedMs": 17516.408105,
+        "rpcs": 42,
+        "reserved": 42,
+        "errorCount": 0,
+        "errorRate": 0,
+        "p50Ms": 78.40906100000029,
+        "p95Ms": 296.842498,
+        "p99Ms": 323.47481700000003,
+        "maxMs": 323.47481700000003,
+        "throughputRps": 2.39775185347567,
+        "expectedThroughputRps": 2.4,
+        "achievedVsExpected": 1,
+        "byKind": {
+          "public-poll": 14,
+          "private-poll": 14,
+          "public-read": 4,
+          "snapshot": 4,
+          "private-read": 4,
+          "occasional-write": 2
+        },
+        "byInstance": {
+          "3101": 21,
+          "3102": 21
+        },
+        "errors": []
+      },
+      {
+        "activeViewers": 5,
+        "durationTargetMs": 17500,
+        "rpcCeiling": 250,
+        "expected": {
+          "polls": 70,
+          "snapshots": 10,
+          "reads": 20,
+          "writes": 2,
+          "total": 102
+        },
+        "instances": [
+          3101,
+          3102
+        ],
+        "status": "completed",
+        "elapsedMs": 17531.497632000002,
+        "rpcs": 102,
+        "reserved": 102,
+        "errorCount": 0,
+        "errorRate": 0,
+        "p50Ms": 102.63087300000188,
+        "p95Ms": 327.602769000001,
+        "p99Ms": 450.61719000000085,
+        "maxMs": 457.7161669999987,
+        "throughputRps": 5.818099636497729,
+        "expectedThroughputRps": 5.828571428571428,
+        "achievedVsExpected": 1,
+        "byKind": {
+          "public-poll": 35,
+          "private-poll": 35,
+          "public-read": 12,
+          "private-read": 8,
+          "snapshot": 10,
+          "occasional-write": 2
+        },
+        "byInstance": {
+          "3101": 61,
+          "3102": 41
+        },
+        "errors": []
+      },
+      {
+        "activeViewers": 10,
+        "durationTargetMs": 17500,
+        "rpcCeiling": 250,
+        "expected": {
+          "polls": 140,
+          "snapshots": 20,
+          "reads": 40,
+          "writes": 2,
+          "total": 202
+        },
+        "instances": [
+          3101,
+          3102
+        ],
+        "status": "completed",
+        "elapsedMs": 17533.433402000002,
+        "rpcs": 202,
+        "reserved": 202,
+        "errorCount": 0,
+        "errorRate": 0,
+        "p50Ms": 157.38028499999928,
+        "p95Ms": 407.12895600000047,
+        "p99Ms": 466.18021100000624,
+        "maxMs": 558.8693899999998,
+        "throughputRps": 11.52084679415717,
+        "expectedThroughputRps": 11.542857142857143,
+        "achievedVsExpected": 1,
+        "byKind": {
+          "public-poll": 70,
+          "private-read": 20,
+          "private-poll": 70,
+          "public-read": 20,
+          "snapshot": 20,
+          "occasional-write": 2
+        },
+        "byInstance": {
+          "3101": 101,
+          "3102": 101
+        },
+        "errors": []
+      }
+    ],
+    "transport": "real authenticated HTTP across 3101/3102",
+    "caveats": [
+      "Multiple active viewers reuse the five actual signup accounts; viewers are browser-equivalent poll loops, not unique new users.",
+      "Bounded pilot against an isolated shared RDS schema; not a production capacity guarantee."
+    ],
+    "stopThresholds": {
+      "errorRate": 0.02,
+      "p95Ms": 2000,
+      "maxMs": 5000
+    },
+    "cadence": {
+      "foregroundPollMs": 2500,
+      "snapshotMs": 15000,
+      "readMs": 5000
+    },
+    "revocationUnderLoad": {
+      "status": "not-run",
+      "reason": "This pilot leaves production authorization state stable; real desktop/mobile revocation is measured by permissions harness."
+    },
+    "completedAt": "2026-12-04T06:29:10.988Z"
+  },
+  "permissions": {
+    "status": "passed",
+    "assertions": 26,
+    "genuineAccounts": 5,
+    "instances": 2,
+    "checks": [
+      {
+        "name": "A-genuine-enterprise-capability",
+        "status": "passed"
+      },
+      {
+        "name": "B-genuine-enterprise-capability",
+        "status": "passed"
+      },
+      {
+        "name": "E-professional-not-enterprise",
+        "status": "passed"
+      },
+      {
+        "name": "link-introduction-rejected",
+        "status": "passed"
+      },
+      {
+        "name": "sender-owner-cannot-decide-opposite-consent",
+        "status": "passed"
+      },
+      {
+        "name": "outsider-cannot-decide-opposite-consent",
+        "status": "passed"
+      },
+      {
+        "name": "no-conversation-before-consent",
+        "status": "passed"
+      },
+      {
+        "name": "hidden-request-owner-only-and-restorable",
+        "status": "passed"
+      },
+      {
+        "name": "three-concurrent-invites-respect-three-seat-bound",
+        "status": "passed"
+      },
+      {
+        "name": "C-invitation-exact-email-only",
+        "status": "passed"
+      },
+      {
+        "name": "D-invitation-exact-email-only",
+        "status": "passed"
+      },
+      {
+        "name": "history-sharing-requires-explicit-confirmation",
+        "status": "passed"
+      },
+      {
+        "name": "C-seat-alone-does-not-grant-thread",
+        "status": "passed"
+      },
+      {
+        "name": "D-seat-alone-does-not-grant-thread",
+        "status": "passed"
+      },
+      {
+        "name": "future-floor-hides-history",
+        "status": "passed"
+      },
+      {
+        "name": "new-public-message-visible-after-future-floor",
+        "status": "passed"
+      },
+      {
+        "name": "opposite-history-explicitly-visible",
+        "status": "passed"
+      },
+      {
+        "name": "owner-grant-CAS-reload",
+        "status": "passed"
+      },
+      {
+        "name": "B-cannot-manage-A-grants",
+        "status": "passed"
+      },
+      {
+        "name": "C-cannot-manage-A-grants",
+        "status": "passed"
+      },
+      {
+        "name": "D-cannot-manage-A-grants",
+        "status": "passed"
+      },
+      {
+        "name": "E-cannot-manage-A-grants",
+        "status": "passed"
+      },
+      {
+        "name": "two-opposite-private-scopes-isolated",
+        "status": "passed"
+      },
+      {
+        "name": "staff-without-assignment-permission-denied",
+        "status": "passed"
+      },
+      {
+        "name": "staff-cannot-revoke-members",
+        "status": "passed"
+      },
+      {
+        "name": "revoked-staff-all-private-and-send-routes-denied",
+        "status": "passed"
+      }
+    ],
+    "browser": {
+      "status": "passed",
+      "realBrowser": true,
+      "intercepts": false,
+      "revoked": true,
+      "checks": [
+        {
+          "name": "desktop-revocation-clears-DOM",
+          "status": "passed",
+          "visibilityMs": 1799.0970539976843,
+          "horizontalOverflow": false,
+          "pageErrorCount": 0
+        },
+        {
+          "name": "mobile-revocation-clears-DOM",
+          "status": "passed",
+          "visibilityMs": 1423.7938620499335,
+          "horizontalOverflow": false,
+          "pageErrorCount": 0
+        },
+        {
+          "name": "opposite-context-private-isolation",
+          "status": "passed"
+        }
+      ]
+    }
+  },
+  "hostedCheckout": [
+    {
+      "name": "D-actual-app-hosted-checkout-created-and-reused",
+      "status": "passed",
+      "evidence": {
+        "crossInstance": true,
+        "oneOpenSession": true,
+        "quantity": 1,
+        "interval": "year",
+        "plan": "enterprise",
+        "trialRequested": false
+      }
+    },
+    {
+      "name": "C-actual-app-hosted-checkout-created-and-reused",
+      "status": "passed",
+      "evidence": {
+        "crossInstance": true,
+        "oneOpenSession": true,
+        "quantity": 1,
+        "interval": "month",
+        "plan": "professional",
+        "trialRequested": true
+      }
+    },
+    {
+      "name": "D-3ds-cancelled-no-entitlement",
+      "status": "passed",
+      "evidence": {
+        "checkoutOpen": true,
+        "noActivePaidSubscription": true
+      }
+    },
+    {
+      "name": "D-3ds-failed-no-entitlement",
+      "status": "passed",
+      "evidence": {
+        "checkoutOpen": true,
+        "noActivePaidSubscription": true
+      }
+    },
+    {
+      "name": "D-hosted-checkout-3ds-challenge-recovery-paid-genuine-webhook-rds",
+      "status": "passed",
+      "evidence": {
+        "providerStatus": "active",
+        "paymentStatus": "paid",
+        "paidInvoice": true,
+        "amountPaid": 79000,
+        "oneSubscription": true,
+        "quantity": 1,
+        "genuineCompletedCheckoutEvent": true,
+        "genuineInvoicePaidEvent": true,
+        "bothAuthenticatedInstances": true,
+        "threeDS": {
+          "authentication_flow": "challenge",
+          "result": "authenticated",
+          "version": "2.1.0"
+        }
+      }
+    },
+    {
+      "name": "C-hosted-checkout-monthly-trial-genuine-webhook-rds",
+      "status": "passed",
+      "evidence": {
+        "providerStatus": "trialing",
+        "paymentStatus": "paid",
+        "paidInvoice": true,
+        "amountPaid": 0,
+        "oneSubscription": true,
+        "quantity": 1,
+        "genuineCompletedCheckoutEvent": true,
+        "genuineInvoicePaidEvent": true,
+        "bothAuthenticatedInstances": true
+      }
+    }
+  ],
+  "monthlyInitialBrowserReturn": "unverified; completed-session revisit is not success-redirect proof; no second payment submitted",
+  "billingConcurrency": [
+    {
+      "startedAt": "2026-12-04T06:29:23.668Z",
+      "account": "B",
+      "case": "cancel-pause",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "actual-http-provider-cross-instance-contention",
+          "status": "passed",
+          "outcomes": [
+            {
+              "rpc": "subscription.planChange.confirm",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365766981,
+              "end": 1796365767208
+            },
+            {
+              "rpc": "subscription.cancel",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365766982,
+              "end": 1796365767023
+            },
+            {
+              "rpc": "subscription.pause",
+              "ok": true,
+              "start": 1796365766983,
+              "end": 1796365768191
+            }
+          ],
+          "oneSubscription": true,
+          "quantity": 1,
+          "noExtraInvoice": true,
+          "priorPaidTierRetained": true,
+          "schedulePresent": false,
+          "completedInboxRows": 4
+        }
+      ],
+      "scope": "Real authenticated HTTP on two instances, actual TEST provider reads, isolated RDS read-only harness; no fabricated events",
+      "limits": [
+        "Finite concurrent requests do not prove deterministic in-flight overlap; see barrier-controlled unit cases.",
+        "This helper does not execute hosted UI, create EDU evidence, advance test clocks, replay webhooks or mutate provider directly."
+      ],
+      "finishedAt": "2026-12-04T06:29:30.366Z"
+    },
+    {
+      "startedAt": "2026-12-04T06:32:00.976Z",
+      "account": "B",
+      "case": "resume",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "actual-http-provider-cross-instance-contention",
+          "status": "passed",
+          "outcomes": [
+            {
+              "rpc": "subscription.planChange.confirm",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365925487,
+              "end": 1796365925935
+            },
+            {
+              "rpc": "subscription.resume",
+              "ok": true,
+              "start": 1796365925488,
+              "end": 1796365927009
+            }
+          ],
+          "oneSubscription": true,
+          "quantity": 1,
+          "noExtraInvoice": true,
+          "priorPaidTierRetained": true,
+          "schedulePresent": false,
+          "completedInboxRows": 6
+        }
+      ],
+      "scope": "Real authenticated HTTP on two instances, actual TEST provider reads, isolated RDS read-only harness; no fabricated events",
+      "limits": [
+        "Finite concurrent requests do not prove deterministic in-flight overlap; see barrier-controlled unit cases.",
+        "This helper does not execute hosted UI, create EDU evidence, advance test clocks, replay webhooks or mutate provider directly."
+      ],
+      "finishedAt": "2026-12-04T06:32:08.017Z"
+    },
+    {
+      "startedAt": "2026-12-04T06:32:09.902Z",
+      "account": "B",
+      "case": "reactivate",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "actual-http-provider-cross-instance-contention",
+          "status": "passed",
+          "outcomes": [
+            {
+              "rpc": "subscription.planChange.confirm",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365934245,
+              "end": 1796365934481
+            },
+            {
+              "rpc": "subscription.reactivate",
+              "ok": true,
+              "start": 1796365934246,
+              "end": 1796365935407
+            }
+          ],
+          "oneSubscription": true,
+          "quantity": 1,
+          "noExtraInvoice": true,
+          "priorPaidTierRetained": true,
+          "schedulePresent": false,
+          "completedInboxRows": 8
+        }
+      ],
+      "scope": "Real authenticated HTTP on two instances, actual TEST provider reads, isolated RDS read-only harness; no fabricated events",
+      "limits": [
+        "Finite concurrent requests do not prove deterministic in-flight overlap; see barrier-controlled unit cases.",
+        "This helper does not execute hosted UI, create EDU evidence, advance test clocks, replay webhooks or mutate provider directly."
+      ],
+      "finishedAt": "2026-12-04T06:32:16.436Z"
+    },
+    {
+      "startedAt": "2026-12-04T06:29:32.401Z",
+      "account": "E",
+      "case": "pending-legacy",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "actual-http-provider-cross-instance-contention",
+          "status": "passed",
+          "outcomes": [
+            {
+              "rpc": "subscription.cancel",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365773876,
+              "end": 1796365773921
+            },
+            {
+              "rpc": "subscription.pause",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365773878,
+              "end": 1796365773907
+            },
+            {
+              "rpc": "subscription.resume",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365773879,
+              "end": 1796365773910
+            },
+            {
+              "rpc": "subscription.reactivate",
+              "ok": false,
+              "code": "CONFLICT",
+              "start": 1796365773880,
+              "end": 1796365773949
+            }
+          ],
+          "oneSubscription": true,
+          "quantity": 1,
+          "noExtraInvoice": true,
+          "priorPaidTierRetained": true,
+          "schedulePresent": false,
+          "completedInboxRows": 5
+        }
+      ],
+      "scope": "Real authenticated HTTP on two instances, actual TEST provider reads, isolated RDS read-only harness; no fabricated events",
+      "limits": [
+        "Finite concurrent requests do not prove deterministic in-flight overlap; see barrier-controlled unit cases.",
+        "This helper does not execute hosted UI, create EDU evidence, advance test clocks, replay webhooks or mutate provider directly."
+      ],
+      "finishedAt": "2026-12-04T06:29:34.493Z"
+    }
+  ],
+  "booking": {
+    "status": "passed-available-HTTP-cases-with-explicit-unexecuted-gates",
+    "checks": [
+      {
+        "name": "A-fresh-auth-and-source-capabilities",
+        "status": "passed"
+      },
+      {
+        "name": "B-fresh-auth-and-source-capabilities",
+        "status": "passed"
+      },
+      {
+        "name": "C-fresh-auth-and-source-capabilities",
+        "status": "passed"
+      },
+      {
+        "name": "D-fresh-auth-and-source-capabilities",
+        "status": "passed"
+      },
+      {
+        "name": "E-fresh-auth-and-source-capabilities",
+        "status": "passed"
+      },
+      {
+        "name": "nonadmin-EDU-review-and-complimentary-management-boundaries",
+        "status": "passed"
+      },
+      {
+        "name": "genuine-booking-create-router-not-SQL",
+        "status": "passed"
+      },
+      {
+        "name": "cross-instance-duplicate-resolution-one-booking-conversation",
+        "status": "passed"
+      },
+      {
+        "name": "legacy-adapter-and-canonical-send-share-idempotent-history",
+        "status": "passed"
+      },
+      {
+        "name": "canonical-reply-appears-once-in-legacy-adapter-after-repeat-sync",
+        "status": "passed"
+      },
+      {
+        "name": "owner-read-permissions-legacy-bridge-and-no-cross-side-spoofing",
+        "status": "passed"
+      },
+      {
+        "name": "B-outsider-booking-history-read-write-denials",
+        "status": "passed"
+      },
+      {
+        "name": "C-outsider-booking-history-read-write-denials",
+        "status": "passed"
+      },
+      {
+        "name": "D-outsider-booking-history-read-write-denials",
+        "status": "passed"
+      },
+      {
+        "name": "messaging-does-not-confirm-booking-or-create-payment-authority",
+        "status": "passed"
+      }
+    ],
+    "initialLegacyRows": 0,
+    "historicalLegacyOnlyImportExecuted": false,
+    "realPersonConsentOrPersistedOnboardingCheckboxClaimed": false
+  },
+  "remainingGates": [
+    "Unfixed fail-closed irrelevant-grant audit over-invalidation of continuously paid/platform-owner Enterprise delegation. Passing characterization tests are not a fix.",
+    "Genuine owner/complimentary and reviewed approved-EDU source transitions/races require an authorized real operator; no QA privilege elevation or fabricated proof.",
+    "Paid immediate-upgrade versus legacy-operation race and paid-upgrade hosted-invoice 3DS not proven by zero-charge renewal races/new annual Checkout.",
+    "Monthly Checkout initial approved-origin return not observed.",
+    "Preexisting legacy-only importer/quarantine/large-batch historical migration not executed on managed RDS.",
+    "Deployed ingress/TRUST_PROXY, matching/signing overlap, delivery monitoring and moderation/retention policy remain release checks."
+  ],
+  "cleanup": {
+    "provider": {
+      "startedAt": "2026-12-04T06:32:53.212Z",
+      "scope": "Only journal-owned Stripe TEST resources; no LIVE or catalog price/product mutation",
+      "resources": [
+        {
+          "label": "A",
+          "kind": "test-clock",
+          "deleted": true
+        },
+        {
+          "label": "B",
+          "kind": "test-clock",
+          "deleted": true
+        },
+        {
+          "label": "E",
+          "kind": "test-clock",
+          "deleted": true
+        },
+        {
+          "label": "D",
+          "kind": "test-customer",
+          "deleted": true
+        },
+        {
+          "label": "C",
+          "kind": "test-customer",
+          "deleted": true
+        }
+      ],
+      "failures": [],
+      "ok": true,
+      "completedAt": "2026-12-04T06:32:57.761Z"
+    },
+    "disposableDatabase": {
+      "timestamp": "2026-12-04T06:33:22.598Z",
+      "schema": "ologywood_messaging_pilot_cba70ec32a",
+      "processesStopped": [
+        813053,
+        813075,
+        813076
+      ],
+      "schemaDeleted": true,
+      "userDeleted": true,
+      "privateFilesRemoved": [
+        ".rds-pilot-config.json",
+        "pilot/accounts.json",
+        "pilot/identities.json",
+        "pilot/transport-config.json",
+        "pilot/pids.json",
+        "pilot/config-secret-ready.json",
+        "pilot/signup-journal.json",
+        "pilot/booking-source-approved.json",
+        "pilot/checkout-C-private.html",
+        "pilot/checkout-C-private.json",
+        "pilot/checkout-D-private.html",
+        "pilot/checkout-D-private.json",
+        "pilot/mail-3201.json",
+        "pilot/mail-3202.json",
+        "billing-release-tests/concurrency-B-cancel-pause-private.json",
+        "billing-release-tests/concurrency-B-reactivate-private.json",
+        "billing-release-tests/concurrency-B-resume-private.json",
+        "pilot/.cache/",
+        "pilot/.config/",
+        "pilot/.local/",
+        "pilot/.vite-3101/",
+        "pilot/.vite-3102/",
+        "pilot/tsx-1000/"
+      ],
+      "runtimeFoundationTables": 33
+    },
+    "ownedQAEndpointDeleted": true,
+    "originalTestDestinationsRestored": true,
+    "liveMutationsInThisRetest": false,
+    "qaListenersAbsent": true
+  }
+}

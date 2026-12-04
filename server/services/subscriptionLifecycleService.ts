@@ -1,4 +1,5 @@
 import type Stripe from 'stripe';
+import { TRPCError } from '@trpc/server';
 import type { InsertUserSubscription, UserSubscription } from '../../drizzle/schema';
 import { catalogIdentity, singleBundle, validatePrice, type BillingScope } from './billingCatalog';
 import { paymentEvidence, type BillingProjection } from './billingPaymentEvidence';
@@ -184,13 +185,28 @@ export function assertSubscriptionCheckoutAllowed(billing: UserSubscription | nu
     : 'An existing subscription must be managed or reconciled before starting another checkout');
 }
 
-/** Legacy writes remain supported, but serialize and reject conflicting Stripe identity. */
+/** Run inside the owner lease, before any legacy Stripe mutation. Provider state
+ * is checked too: a missing local operation is not permission to replace a
+ * schedule or void a pending paid update.
+ */
+export async function assertLegacySubscriptionMutationAllowed(userId: number, subscriptionId: string, customerId: string | null, client: SubscriptionStripeClient): Promise<void> {
+  const subscription = await client.subscriptions.retrieve(subscriptionId);
+  if (subscription.id !== subscriptionId || userIdFromSubscription(subscription) !== userId
+    || !customerId || (typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id) !== customerId) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Billing ownership requires review.' });
+  singleBundle(subscription);
+  if (subscription.pending_update || subscription.schedule) throw new TRPCError({ code: 'CONFLICT', message: 'A pending payment or renewal schedule requires billing review before this operation.' });
+}
+
+/** Local-only grants/default inserts remain supported. Tracked Stripe state may
+ * only be written by the paid-evidence projector, never a legacy tier patch.
+ */
 export async function persistSubscriptionPatch(data: SubscriptionWrite, repository?: SubscriptionRepository, expectedStripeSubscriptionId?: string): Promise<void> {
   if (!Number.isSafeInteger(data.userId) || data.userId < 1) throw new Error('Invalid subscription user identity');
   const repo = repository ?? await defaultRepository();
-  await repo.withUserLock(data.userId, async tx => {
+  const work = () => repo.withUserLock(data.userId, async tx => {
     const current = await tx.getCurrent();
     if (expectedStripeSubscriptionId !== undefined && current?.stripeSubscriptionId !== expectedStripeSubscriptionId) throw new Error('Subscription identity changed before persistence');
+    if ((current?.stripeSubscriptionId || data.stripeSubscriptionId) && Object.keys(data).some(key => !['userId','updatedAt'].includes(key))) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Stripe billing writes require paid-evidence subscription synchronization.' });
     if (data.stripeSubscriptionId != null && data.stripeSubscriptionId !== current?.stripeSubscriptionId
       && !canReplaceBillingSubscription(current)) throw new Error('Cannot replace an existing Stripe subscription');
     if (data.stripeSubscriptionId === null && current?.stripeSubscriptionId && !canReplaceBillingSubscription(current)) throw new Error('Cannot clear an existing Stripe subscription');
@@ -198,4 +214,9 @@ export async function persistSubscriptionPatch(data: SubscriptionWrite, reposito
     if (data.tier !== undefined && !['free', 'starter', 'professional', 'enterprise'].includes(data.tier)) throw new Error('Invalid subscription tier');
     await tx.save(data, current?.stripeSubscriptionId ?? null, current != null);
   });
+  if (repository) await work(); // injected repository is an explicit test boundary
+  else {
+    const { withBillingOwnerMutation } = await import('./billingStore');
+    await withBillingOwnerMutation(data.userId, work);
+  }
 }

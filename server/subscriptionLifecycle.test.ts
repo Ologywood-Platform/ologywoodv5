@@ -212,10 +212,10 @@ describe('replacement and checkout policy', () => {
     expect(getSubscriptionCheckoutDecision(null, { tier: 'enterprise', status: 'active', isComplimentary: true, accessSource }, NOW)).toEqual({ allowed: false, reason: 'complimentary_access' });
   });
   it('legacy upsert preserves partial signature but rejects competing IDs and invalid enum values', async () => {
-    const fixture = memoryRepository();
+    const fixture = memoryRepository(billing({ stripeSubscriptionId: null, stripeCustomerId: null, stripePriceId: null }));
     await persistSubscriptionPatch({ userId: 7, status: 'paused' }, fixture.repository);
     expect(fixture.row()?.status).toBe('paused');
-    await expect(persistSubscriptionPatch({ userId: 7, stripeSubscriptionId: 'sub_other', status: 'active' }, fixture.repository)).rejects.toThrow(/replace/);
+    await expect(persistSubscriptionPatch({ userId: 7, stripeSubscriptionId: 'sub_other', status: 'active' }, fixture.repository)).rejects.toThrow(/paid-evidence/);
     await expect(persistSubscriptionPatch({ userId: 7, status: 'canceled' as never }, fixture.repository)).rejects.toThrow(/status/);
   });
   it('strict expected-identity legacy status writes never resurrect another terminated subscription', async () => {
@@ -242,11 +242,12 @@ describe('real repository contract with fully mocked mysql connection', () => {
   }
   it('locks user first, reads billing next, and compares Stripe identity before commit', async () => {
     const f = sqlFixture();
-    await persistSubscriptionPatch({ userId: 7, status: 'paused' }, f.repository);
+    const updatedAt = new Date('2026-12-04T06:00:00Z');
+    await persistSubscriptionPatch({ userId: 7, updatedAt }, f.repository);
     expect(f.statements[0]).toMatch(/users.*FOR UPDATE/);
     expect(f.statements[1]).toMatch(/user_subscriptions.*FOR UPDATE/);
     expect(f.statements[2]).toMatch(/stripeSubscriptionId <=> \?/);
-    expect(f.connection.execute.mock.calls[2]).toEqual([expect.any(String), [ 'paused', 7, 'sub_current' ]]);
+    expect(f.connection.execute.mock.calls[2]).toEqual([expect.any(String), [ updatedAt, 7, 'sub_current' ]]);
     expect(f.connection.commit).toHaveBeenCalledOnce();
     expect(f.connection.rollback).not.toHaveBeenCalled();
     expect(f.connection.release).toHaveBeenCalledOnce();

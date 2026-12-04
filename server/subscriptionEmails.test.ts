@@ -285,45 +285,45 @@ describe('tRPC Subscription Endpoints (routers.ts)', () => {
   describe('cancel endpoint - email integration', () => {
     it('imports getSubscriptionStatus for plan detection', () => {
       const cancelStart = src.indexOf('cancel: protectedProcedure');
-      const cancelBlock = src.substring(cancelStart, cancelStart + 2000);
+      const cancelBlock = src.substring(cancelStart, src.indexOf('// Reactivate subscription', cancelStart));
       expect(cancelBlock).toContain('getSubscriptionStatus');
     });
 
     it('imports SUBSCRIPTION_PRODUCTS for plan name lookup', () => {
       const cancelStart = src.indexOf('cancel: protectedProcedure');
-      const cancelBlock = src.substring(cancelStart, cancelStart + 2000);
+      const cancelBlock = src.substring(cancelStart, src.indexOf('// Reactivate subscription', cancelStart));
       expect(cancelBlock).toContain('SUBSCRIPTION_PRODUCTS');
     });
 
     it('determines plan name from priceAmount', () => {
       const cancelStart = src.indexOf('cancel: protectedProcedure');
-      const cancelBlock = src.substring(cancelStart, cancelStart + 2000);
+      const cancelBlock = src.substring(cancelStart, src.indexOf('// Reactivate subscription', cancelStart));
       expect(cancelBlock).toContain('status.priceAmount');
     });
 
     it('calls sendSubscriptionCanceledEmail', () => {
       const cancelStart = src.indexOf('cancel: protectedProcedure');
-      const cancelBlock = src.substring(cancelStart, cancelStart + 2000);
+      const cancelBlock = src.substring(cancelStart, src.indexOf('// Reactivate subscription', cancelStart));
       expect(cancelBlock).toContain('sendSubscriptionCanceledEmail');
     });
 
     it('sends email with planName and endDate', () => {
       const cancelStart = src.indexOf('cancel: protectedProcedure');
-      const cancelBlock = src.substring(cancelStart, cancelStart + 2000);
+      const cancelBlock = src.substring(cancelStart, src.indexOf('// Reactivate subscription', cancelStart));
       expect(cancelBlock).toContain('planName');
       expect(cancelBlock).toContain('endDate');
     });
 
     it('handles email sending errors gracefully with catch', () => {
       const cancelStart = src.indexOf('cancel: protectedProcedure');
-      const cancelBlock = src.substring(cancelStart, cancelStart + 2000);
+      const cancelBlock = src.substring(cancelStart, src.indexOf('// Reactivate subscription', cancelStart));
       expect(cancelBlock).toContain('.catch(err =>');
     });
 
     it('does not block the response on email failure', () => {
       // Email is fire-and-forget (no await on the catch chain)
       const cancelStart = src.indexOf('cancel: protectedProcedure');
-      const cancelBlock = src.substring(cancelStart, cancelStart + 2000);
+      const cancelBlock = src.substring(cancelStart, src.indexOf('// Reactivate subscription', cancelStart));
       expect(cancelBlock).toContain('email.sendSubscriptionCanceledEmail({');
       expect(cancelBlock).toContain("}).catch(");
     });
@@ -332,25 +332,25 @@ describe('tRPC Subscription Endpoints (routers.ts)', () => {
   describe('reactivate endpoint - email integration', () => {
     it('imports getSubscriptionStatus for plan detection', () => {
       const reactivateStart = src.indexOf('reactivate: paidSubscriptionProcedure');
-      const reactivateBlock = src.substring(reactivateStart, reactivateStart + 2000);
+      const reactivateBlock = src.substring(reactivateStart, src.indexOf('// Pause subscription', reactivateStart));
       expect(reactivateBlock).toContain('getSubscriptionStatus');
     });
 
     it('imports SUBSCRIPTION_PRODUCTS for plan name lookup', () => {
       const reactivateStart = src.indexOf('reactivate: paidSubscriptionProcedure');
-      const reactivateBlock = src.substring(reactivateStart, reactivateStart + 2000);
+      const reactivateBlock = src.substring(reactivateStart, src.indexOf('// Pause subscription', reactivateStart));
       expect(reactivateBlock).toContain('SUBSCRIPTION_PRODUCTS');
     });
 
     it('calls sendSubscriptionReactivatedEmail', () => {
       const reactivateStart = src.indexOf('reactivate: paidSubscriptionProcedure');
-      const reactivateBlock = src.substring(reactivateStart, reactivateStart + 2000);
+      const reactivateBlock = src.substring(reactivateStart, src.indexOf('// Pause subscription', reactivateStart));
       expect(reactivateBlock).toContain('sendSubscriptionReactivatedEmail');
     });
 
     it('sends email with planName, planPrice, and nextBillingDate', () => {
       const reactivateStart = src.indexOf('reactivate: paidSubscriptionProcedure');
-      const reactivateBlock = src.substring(reactivateStart, reactivateStart + 2000);
+      const reactivateBlock = src.substring(reactivateStart, src.indexOf('// Pause subscription', reactivateStart));
       expect(reactivateBlock).toContain('planName');
       expect(reactivateBlock).toContain('planPrice');
       expect(reactivateBlock).toContain('nextBillingDate');
@@ -358,7 +358,7 @@ describe('tRPC Subscription Endpoints (routers.ts)', () => {
 
     it('handles email sending errors gracefully with catch', () => {
       const reactivateStart = src.indexOf('reactivate: paidSubscriptionProcedure');
-      const reactivateBlock = src.substring(reactivateStart, reactivateStart + 2000);
+      const reactivateBlock = src.substring(reactivateStart, src.indexOf('// Pause subscription', reactivateStart));
       expect(reactivateBlock).toContain('.catch(err =>');
     });
   });

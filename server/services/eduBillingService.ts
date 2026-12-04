@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
-import { validatePrice } from "./billingCatalog";
+import { singleBundle, validatePrice } from "./billingCatalog";
+import { withBillingOwnerMutation, type BillingStore } from "./billingStore";
 import { createHash } from "node:crypto";
 import { SUBSCRIPTION_PRODUCTS } from "../../shared/products";
 
@@ -117,6 +118,7 @@ export interface EduSubscription {
     end: number | null;
   }>;
   unsupportedDiscounts: boolean;
+  unsupportedBillingChanges?: boolean;
 }
 export interface EduBillingStripe {
   mode: EduBillingMode;
@@ -365,7 +367,7 @@ export async function prepareEduDiscountCheckout(
 ): Promise<PrepareEduDiscountCheckoutResult> {
   const deps = injectedDeps ?? (await defaultEduBillingDependencies());
   if (input.plan !== "starter" && input.plan !== "professional")
-    return { status: "not_applicable", reason: "unsupported_plan" };
+    block("unsupported_plan");
   return deps.repository.withUserLock<PrepareEduDiscountCheckoutResult>(
     input.userId,
     async tx => {
@@ -647,6 +649,8 @@ export async function reconcileEduBillingLifecycle(
       !ownedMetadata(sub.metadata, v, deps.stripe.mode, activationRevision)
     )
       block("subscription_provenance_mismatch");
+    if (sub.unsupportedBillingChanges)
+      block("pending_or_special_subscription_requires_review");
     if (sub.unsupportedDiscounts)
       block("unexpanded_or_item_level_discounts_require_review");
     let edu = sub.discounts.find(d => d.coupon?.id === v.stripeCouponId);
@@ -976,6 +980,7 @@ export function createEduStripeGateway(
       const s = await client.subscriptions.retrieve(subscriptionId, {
         expand: ["discounts.source.coupon", "items.data.discounts"],
       });
+      singleBundle(s);
       return {
         id: s.id,
         livemode: s.livemode,
@@ -985,6 +990,8 @@ export function createEduStripeGateway(
         productIds: s.items.data
           .map(item => id(item.price.product))
           .filter((p): p is string => !!p),
+        unsupportedBillingChanges: !!(s.pending_update || s.schedule || s.pause_collection
+          || s.billing_mode?.type !== 'classic' || s.collection_method !== 'charge_automatically'),
         unsupportedDiscounts:
           s.items.has_more ||
           s.discounts.some(d => typeof d === "string") ||
@@ -1048,7 +1055,8 @@ export interface EduSqlPool {
 /** Called only at supported runtime entry points. Schema readiness is checked by
  * the parent EDU schema bootstrap; missing columns fail closed, not fake success. */
 export async function createSqlEduBillingRepository(
-  injectedPool?: EduSqlPool
+  injectedPool?: EduSqlPool,
+  ownerStore?: BillingStore
 ): Promise<EduBillingRepository> {
   let pool = injectedPool;
   if (!pool) {
@@ -1062,6 +1070,9 @@ export async function createSqlEduBillingRepository(
   await ensureEduBillingSchema(database);
   return {
     async withUserLock(userId, work) {
+      // Acquire/reuse the owner lease BEFORE an EDU row lock. Checkout may
+      // already hold its user row: never acquire a second user-row transaction.
+      return withBillingOwnerMutation(userId, async () => {
       const conn = await database.getConnection();
       try {
         await conn.beginTransaction();
@@ -1117,6 +1128,7 @@ export async function createSqlEduBillingRepository(
       } finally {
         conn.release();
       }
+      }, ownerStore);
     },
     async listUserIds(limit, afterUserId, mode) {
       const [rows] = await database.execute(

@@ -235,12 +235,12 @@ describe("EDU billing lifecycle — mocked adapters only", () => {
   });
   it("excludes Enterprise and refuses EDU/referral stacking before issuing any coupon", async () => {
     const f = fixture();
-    expect(
-      await prepareEduDiscountCheckout(
+    await expect(
+      prepareEduDiscountCheckout(
         { ...f.input, plan: "enterprise" },
         f.deps
       )
-    ).toEqual({ status: "not_applicable", reason: "unsupported_plan" });
+    ).rejects.toMatchObject({ reason: "unsupported_plan" });
     await expect(
       prepareEduDiscountCheckout({ ...f.input, useCredits: true }, f.deps)
     ).rejects.toMatchObject({ reason: "edu_cannot_stack_referral_credits" });
@@ -528,6 +528,14 @@ describe("EDU billing lifecycle — mocked adapters only", () => {
     ).rejects.toMatchObject({
       reason: "unexpanded_or_item_level_discounts_require_review",
     });
+    expect(f.deps.stripe.setDiscounts).not.toHaveBeenCalled();
+  });
+  it("does not renew or remove an EDU discount while provider billing has a pending change or schedule", async () => {
+    const f = fixture();
+    const sub = await f.activate();
+    sub.unsupportedBillingChanges = true;
+    f.setNow("2027-01-01T00:00:00Z");
+    await expect(reconcileEduBillingLifecycle({ userId: 42 }, f.deps)).rejects.toMatchObject({ reason: "pending_or_special_subscription_requires_review" });
     expect(f.deps.stripe.setDiscounts).not.toHaveBeenCalled();
   });
   it("recovers completed checkout activation after subscription sync without a nested row lock", async () => {
