@@ -1,3 +1,4 @@
+import { deferredStripe } from '../services/deferredStripe';
 import { getDefaultStripeApiKey } from '../services/stripeWebhookMode';
 /**
  * Booking Checkout Route — handles deposit and final payment for bookings.
@@ -20,9 +21,9 @@ import { eq, and } from 'drizzle-orm';
 import { positiveRouteId } from './routeInput';
 import { trustedCheckoutOrigin } from '../services/trustedOrigin';
 
-const stripe = new Stripe(getDefaultStripeApiKey(), {
+const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: '2025-12-15.clover',
-});
+}));
 
 const PLATFORM_FEE_PERCENT = 1; // 1% platform fee
 

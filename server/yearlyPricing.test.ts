@@ -45,11 +45,14 @@ describe('Yearly Pricing - Stripe Service', () => {
   });
 
   it('should resolve yearly lookup key when interval is year', () => {
-    expect(content).toContain("interval === 'year' ? product.yearlyLookupKey : product.lookupKey");
+    expect(content).toContain("resolveApprovedPrice(stripe, planSlug as PaidPlan, interval)");
+    expect(readFile('server/services/billingCatalog.ts')).toContain("yearlyLookupKey");
   });
 
   it('should resolve yearly amount when interval is year', () => {
-    expect(content).toContain("interval === 'year' ? product.priceYearly : product.priceMonthly");
+    expect(content).toContain("line_items: [{ price: priceId, quantity: 1 }]");
+    expect(content).not.toContain("price_data:");
+    expect(readFile('server/services/billingCatalog.ts')).toContain("unit_amount");
   });
 
   it('should include interval in subscription metadata', () => {

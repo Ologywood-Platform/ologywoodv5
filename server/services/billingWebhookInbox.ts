@@ -67,9 +67,9 @@ export async function processPlatformBillingEvent(event: Stripe.Event, client: S
   if (claim === 'done') return true;
   if (claim === 'busy') throw new Error('Billing event is processing; retry required');
   try {
-    await project({ stripeClient: client, subscriptionId, userId: Number(subscription.metadata.userId), expectedCustomerId: refId(subscription.customer)!, expectedScope: scope,
+    const result = await project({ stripeClient: client, subscriptionId, userId: Number(subscription.metadata.userId), expectedCustomerId: refId(subscription.customer)!, expectedScope: scope,
       allowReplacement: !!checkout });
-    if (checkout?.metadata?.eduVerificationId) {
+    if (result.synced && checkout?.metadata?.eduVerificationId) {
       const { recordEduSubscriptionActivation, defaultEduBillingDependencies } = await import('./eduBillingService');
       const deps = await defaultEduBillingDependencies(scope.mode);
       await recordEduSubscriptionActivation({ userId: Number(subscription.metadata.userId), checkoutSessionId: checkout.id, subscriptionId }, deps);

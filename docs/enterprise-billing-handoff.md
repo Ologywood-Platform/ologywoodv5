@@ -1,14 +1,16 @@
 # Enterprise billing implementation handoff
 
+> **Current status — 2026-12-04:** Historical billing-stage handoff; later parent integration applied and verified all five billing tables together with the 28 messaging tables. Do **not** replay the DDL. The controlled full suite passes (4,580 tests), nine production-service cases pass on disposable local MariaDB, and 15 synthetic Stripe TEST-provider checks pass, including paid same-item upgrade, consent replay, renewal schedule application, and decline preservation. These provider checks inject memory-only app persistence; they are not provider-plus-managed-database/webhook end-to-end tests. The TEST endpoint is on Clover but is missing new event subscriptions; endpoint configuration was not changed. Production `ENTERPRISE_BILLING_ENABLED` remains unset. Frontend fixture QA now covers desktop/mobile and persisted grants. See `messaging-readiness-2026-12-04.md` for current results and remaining launch gates. No LIVE charges, catalog mutations, emails, or publication occurred.
+
 ## Status and safety boundary
 
 Implemented locally on December 4, 2026. This is **not a production billing launch**. No Stripe/provider API calls, payments, emails, database migrations/db-push, deployment, key/price changes, or Git commits were performed during this implementation. All behavioral tests use mocked provider and persistence dependencies. Existing unrelated frontend work remains uncommitted and intact.
 
 Enterprise remains **$79/month or $790/year**, **one subscription item at quantity 1**, for **three total application seats (owner + two teammates)**. There is no seat SKU, quantity-three charge, or invitation-driven billing mutation. The six existing canonical lookup keys are the only supported catalog identity; neither amount nor metadata can infer a tier. Missing, inactive, wrong-currency/amount/interval/product prices fail closed; Checkout no longer creates products or prices.
 
-## Required migration — NOT APPLIED
+## Migration — applied by parent after this stage
 
-Review and apply `drizzle/manual/20261204_enterprise_billing.sql` separately. It is CREATE-only and declares five new tables: `billing_owner_locks`, `billing_quotes`, `billing_operations`, `billing_projections`, `billing_event_inbox`. Matching declarations are in `drizzle/schema-billing.ts`, re-exported by `drizzle/schema.ts`. The projector, messaging authorization preflight, and platform subscription webhooks now depend on these tables; deploy code only after the additive DDL is reviewed/applied. No automatic migration/schema repair is added.
+`drizzle/manual/20261204_enterprise_billing.sql` was subsequently reviewed, applied through managed SQL, and verified via `information_schema`. It is CREATE-only and declares five new tables: `billing_owner_locks`, `billing_quotes`, `billing_operations`, `billing_projections`, `billing_event_inbox`. Matching declarations are in `drizzle/schema-billing.ts`, re-exported by `drizzle/schema.ts`. The projector, messaging authorization preflight, and platform subscription webhooks depend on these tables. No automatic migration/schema repair is added. Do not rerun this migration against the already-provisioned managed database.
 
 The new tables hold UTC epoch milliseconds, durable quote fingerprints/expiration, server-resolved immutable account/mode/provider identity, recoverable operation intent, observed subscription state, verified invoice coverage, authorization loss generation, and inbox acceptance/leases/attempts/completion. They do not store credentials, raw webhook payloads, card data, client secrets, or hosted payment URLs.
 

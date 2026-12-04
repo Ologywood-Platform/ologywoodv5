@@ -38,10 +38,11 @@ describe('Venue security boundaries', () => {
     const source = read('./routers/venue.ts');
     expect(source).toContain('const venuePhotoId = z.string().trim().min(1).max(100)');
     expect(source).toContain('Duplicate photo IDs are not allowed');
-    expect(source).toContain('preferredDate: calendarDate.optional()');
+    expect(source.replace(/\s+/g, '')).toContain('preferredDate:calendarDate.optional()');
     expect(source).toContain('const publicCalendarUrl = httpUrl.refine');
     expect(source).toContain('Calendar URL must point to a public host');
-    expect(source).toContain('escapeHtml(input.message)');
+    expect(source).toContain('createRequest(ctx.user.id');
+    expect(source).toContain("recipient:{profileType:'venue',profileId:input.venueId}");
   });
 
   it('uses encoded random verification tokens and does not log raw exceptions', () => {

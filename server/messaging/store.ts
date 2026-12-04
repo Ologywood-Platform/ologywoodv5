@@ -103,7 +103,10 @@ export async function transaction<T>(work: (s: Sql) => Promise<T>): Promise<T> {
       await connection.beginTransaction();
       const s = adapter(connection, 0);
       await s.run(
-        "INSERT IGNORE INTO messaging_locks (principal) VALUES ('security-v1')"
+        // Duplicate INSERT IGNORE obtains a shared lock, then concurrent callers
+        // deadlock upgrading it at SELECT FOR UPDATE. An upsert acquires the same
+        // single global mutex exclusively up front (proven by isolated SQL races).
+        "INSERT INTO messaging_locks (principal) VALUES ('security-v1') ON DUPLICATE KEY UPDATE principal=VALUES(principal)"
       );
       await s.rows(
         "SELECT principal FROM messaging_locks WHERE principal='security-v1' FOR UPDATE"

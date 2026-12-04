@@ -1,3 +1,4 @@
+import { deferredStripe } from '../services/deferredStripe';
 import { getDefaultStripeApiKey } from '../services/stripeWebhookMode';
 /**
  * Promote Router — AI Ad Assistant + Boost My Event
@@ -14,9 +15,9 @@ import { eq, desc } from "drizzle-orm";
 import Stripe from "stripe";
 import { paymentIntentWithoutRedirects } from '../services/stripePaymentIntentConfig';
 
-const stripe = new Stripe(getDefaultStripeApiKey(), {
+const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: "2025-12-15.clover",
-});
+}));
 
 // Helper: artist-only guard
 const artistProcedure = protectedProcedure.use(async ({ ctx, next }) => {

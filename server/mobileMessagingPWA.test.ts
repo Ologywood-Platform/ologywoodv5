@@ -4,140 +4,40 @@ import * as path from 'path';
 
 // ─── Mobile Messaging Page Tests ───
 
-describe('Mobile Messaging Page', () => {
-  const messagesPath = path.join(__dirname, '../client/src/pages/Messages.tsx');
-  const messagesContent = fs.readFileSync(messagesPath, 'utf-8');
-
-  describe('Mobile slide-in/slide-out navigation', () => {
-    it('should have mobileShowChat state for toggling views', () => {
-      expect(messagesContent).toContain('mobileShowChat');
-      expect(messagesContent).toContain('setMobileShowChat');
-    });
-
-    it('should have slide transition classes for mobile conversation list', () => {
-      expect(messagesContent).toContain('-translate-x-full');
-      expect(messagesContent).toContain('translate-x-0');
-    });
-
-    it('should have slide transition classes for mobile chat panel', () => {
-      expect(messagesContent).toContain('translate-x-full');
-    });
-
-    it('should use CSS transition for smooth animation', () => {
-      expect(messagesContent).toContain('transition-transform');
-      expect(messagesContent).toContain('duration-300');
-      expect(messagesContent).toContain('ease-in-out');
-    });
-
-    it('should set mobileShowChat to true when selecting a conversation', () => {
-      expect(messagesContent).toContain('setMobileShowChat(true)');
-    });
-
-    it('should have a back button handler to return to conversation list', () => {
-      expect(messagesContent).toContain('handleBackToList');
-      expect(messagesContent).toContain('setMobileShowChat(false)');
-    });
+describe('Canonical mobile messaging page', () => {
+  const read = (file: string) => fs.readFileSync(path.join(__dirname, '../client/src/', file), 'utf8');
+  const inbox = read('pages/Messages.tsx'), thread = read('components/messaging/ThreadScreen.tsx');
+  const shell = read('components/messaging/MessagingShell.tsx'), css = read('components/messaging/messaging.css');
+  it('navigates canonical threads rather than retaining a duplicate mobile-only chat', () => {
+    expect(inbox).toContain('threadUrl'); expect(thread).toContain('← Inbox');
+    expect(inbox).not.toContain('mobileShowChat'); expect(inbox).not.toContain('getMyArtistBookings');
   });
-
-  describe('Mobile-only back button', () => {
-    it('should have a back button visible only on mobile (sm:hidden)', () => {
-      expect(messagesContent).toContain('sm:hidden');
-      expect(messagesContent).toContain('Back to conversations');
-    });
-
-    it('should use ChevronLeft icon for back navigation', () => {
-      expect(messagesContent).toContain('ChevronLeft');
-    });
+  it('uses the same scoped inbox on desktop and mobile with canonical unreads', () => {
+    expect(inbox).toContain('msg-grid'); expect(inbox).toContain('t.unreadCount');
+    expect(inbox).toContain('t.lastMessage?.body'); expect(inbox).toContain('A clearer next step starts here');
+    expect(css).toContain('grid-template-columns: 1fr'); expect(css).toContain('@media (min-width: 900px)');
   });
-
-  describe('Desktop two-column layout preserved', () => {
-    it('should have a desktop grid layout with 3 columns', () => {
-      expect(messagesContent).toContain('sm:grid');
-      expect(messagesContent).toContain('sm:grid-cols-3');
-    });
-
-    it('should hide desktop layout on mobile', () => {
-      expect(messagesContent).toContain('hidden sm:grid');
-    });
-
-    it('should show mobile layout only on small screens', () => {
-      expect(messagesContent).toContain('sm:hidden');
-    });
-
-    it('should have conversation list in col-span-1 on desktop', () => {
-      expect(messagesContent).toContain('col-span-1');
-    });
-
-    it('should have chat panel in col-span-2 on desktop', () => {
-      expect(messagesContent).toContain('col-span-2');
-    });
+  it('has a mobile team drawer and separate public/team accessible regions', () => {
+    expect(thread).toContain('Sheet'); expect(thread).toContain('Public conversation');
+    expect(thread).toContain('Conversation details and team'); expect(thread).toContain('setPanel');
   });
-
-  describe('Conversation list component', () => {
-    it('should have a search input for filtering conversations', () => {
-      expect(messagesContent).toContain('Search conversations');
-    });
-
-    it('should display participant avatar with initial', () => {
-      expect(messagesContent).toContain('charAt(0).toUpperCase()');
-    });
-
-    it('should show unread badge on conversations', () => {
-      expect(messagesContent).toContain('unreadCount');
-    });
-
-    it('should highlight selected conversation', () => {
-      expect(messagesContent).toContain('bg-primary/5');
-    });
-
-    it('should show empty state when no conversations', () => {
-      expect(messagesContent).toContain('No conversations found');
-    });
+  it('renders plain text bubbles with distinct own-message styling and scrolling', () => {
+    expect(thread).toContain('msg-bubble'); expect(read('components/messaging/PublicMessage.tsx')).toContain('msg-bubble-own');
+    expect(thread).toContain('scrollIntoView'); expect(css).toContain('overflow-wrap: anywhere');
+    expect(css).toContain('white-space: pre-wrap'); expect(thread).not.toContain('dangerouslySetInnerHTML');
   });
-
-  describe('Chat panel component', () => {
-    it('should have message bubbles with different styles for own vs others', () => {
-      expect(messagesContent).toContain('bg-primary text-primary-foreground');
-      expect(messagesContent).toContain('bg-muted');
-    });
-
-    it('should have rounded message bubbles', () => {
-      expect(messagesContent).toContain('rounded-2xl');
-      expect(messagesContent).toContain('rounded-br-md');
-      expect(messagesContent).toContain('rounded-bl-md');
-    });
-
-    it('should auto-scroll to bottom of messages', () => {
-      expect(messagesContent).toContain('messagesEndRef');
-      expect(messagesContent).toContain('scrollIntoView');
-    });
-
-    it('should have touch-friendly input sizing on mobile', () => {
-      expect(messagesContent).toContain('h-11 sm:h-10');
-    });
-
-    it('should have safe area bottom padding for iOS', () => {
-      expect(messagesContent).toContain('safe-area-bottom');
-    });
-
-    it('should support Enter key to send messages', () => {
-      expect(messagesContent).toContain('onKeyDown');
-      expect(messagesContent).toContain("e.key === \"Enter\"");
-    });
+  it('provides touch-sized buttons and bounds horizontal overflow', () => {
+    expect(css).toContain('min-height: 44px'); expect(css).toContain('overflow-x: hidden');
+    expect(thread).toContain('min-w-0'); expect(css).toContain('max-width: 100%');
   });
-
-  describe('Responsive header', () => {
-    it('should have a sticky header', () => {
-      expect(messagesContent).toContain('sticky top-0');
-    });
-
-    it('should have responsive text sizing', () => {
-      expect(messagesContent).toContain('text-lg sm:text-2xl');
-    });
-
-    it('should show unread badge in header', () => {
-      expect(messagesContent).toContain('Unread');
-    });
+  it('provides explicit inbox/team navigation and respects reduced motion', () => {
+    expect(shell).toContain('Messaging navigation'); expect(shell).toContain('Team setup');
+    expect(css).toContain('prefers-reduced-motion: reduce'); expect(css).toContain('transition: none !important');
+  });
+  it('keeps public send and internal-note transport distinct', () => {
+    const team = read('components/messaging/TeamPanel.tsx');
+    expect(thread).toContain('public-draft'); expect(team).toContain('internal-note-draft');
+    expect(team).not.toContain('messages.send'); expect(team).toContain('Only your team can see this');
   });
 });
 

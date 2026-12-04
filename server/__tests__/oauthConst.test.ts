@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-describe("OAuth Configuration for Custom Domain", () => {
+describe.runIf(process.env.VALIDATE_MANUS_OAUTH_CONFIGURATION === '1')("OAuth Configuration for Custom Domain", () => {
   it("should have VITE_OAUTH_REDIRECT_BASE_URL pointing to manus.space", () => {
     const oauthRedirectBase = process.env.VITE_OAUTH_REDIRECT_BASE_URL;
     expect(oauthRedirectBase).toBeDefined();

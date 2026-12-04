@@ -15,7 +15,6 @@ import { AccountSettings } from '@/components/AccountSettings';
 import { EventStatusManager } from '@/components/EventStatusManager';
 import { FansSection } from '@/components/FansSection';
 import { SubscriptionManagement } from '@/components/SubscriptionManagement';
-import { SponsorManagement } from '@/components/SponsorManagement';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { CalendarSync } from '@/components/CalendarSync';
 import { GoogleCalendarSync } from '@/components/GoogleCalendarSync';
@@ -28,6 +27,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 const BookingCalendar = lazy(() => import('@/components/BookingCalendar'));
 const DashboardAnalyticsCards = lazy(() => import('@/components/DashboardAnalyticsCards'));
 const RevenueTrendsPanel = lazy(() => import('@/components/RevenueTrendsPanel'));
+const SponsorManagement = lazy(() => import('@/components/SponsorManagement').then(m => ({ default: m.SponsorManagement })));
 
 function DashboardPanelFallback({ className = 'h-28' }: { className?: string }) {
   return <div className={`animate-pulse rounded-xl bg-muted/60 ${className}`} aria-hidden="true" />;
@@ -819,7 +819,7 @@ export function ArtistDashboardV3() {
 
             {/* Sponsor Management (Enterprise tier) */}
             <div id="sponsor-management">
-              <SponsorManagement />
+              <Suspense fallback={<DashboardPanelFallback />}><SponsorManagement /></Suspense>
             </div>
 
             {/* Referral Section */}

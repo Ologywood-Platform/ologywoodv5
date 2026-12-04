@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createOAuthState, verifyOAuthState } from './services/oauthState';
 
-describe('Google OAuth Routes', () => {
+describe.runIf(process.env.VALIDATE_GOOGLE_OAUTH_ROUTES === '1')('Google OAuth Routes', () => {
   const BASE_URL = 'http://localhost:3000';
 
   it('GET /api/auth/google should redirect to Google consent screen', async () => {

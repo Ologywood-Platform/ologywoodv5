@@ -1,3 +1,4 @@
+import { deferredStripe } from './deferredStripe';
 import { getDefaultStripeApiKey } from './stripeWebhookMode';
 /**
  * Booking Cancellation Service
@@ -16,9 +17,9 @@ import { bookings } from '../../drizzle/schema';
 import { eq } from 'drizzle-orm';
 import type { ScheduleConnection } from './scheduleService';
 
-const stripe = new Stripe(getDefaultStripeApiKey(), {
+const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: '2025-12-15.clover',
-});
+}));
 
 interface CancellationResult {
   success: boolean;

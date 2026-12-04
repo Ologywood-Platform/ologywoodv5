@@ -5,6 +5,8 @@ const templateRoot = path.resolve(import.meta.dirname);
 
 export default defineConfig({
   root: templateRoot,
+  // Regression runs must use explicit fixture env only, never local/live .env files.
+  envDir: false,
   resolve: {
     alias: {
       "@": path.resolve(templateRoot, "client", "src"),
@@ -14,6 +16,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    setupFiles: ["server/testSupport/controlledNetwork.ts"],
     include: ["server/**/*.test.ts", "server/**/*.spec.ts"],
   },
 });

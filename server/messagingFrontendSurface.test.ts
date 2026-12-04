@@ -116,6 +116,18 @@ describe("real messaging frontend surface regressions (node, no DOM simulation)"
     expect(share).toContain(normalize("workspace.setGrant.mutate"));
     expect(share).toContain(normalize("expectedVersion:version"));
     expect(share).toContain(normalize("canRead:readAccess,canSend:readAccess&&send,canNote:readAccess&&note,canAssign:readAccess&&assign"));
+    expect(share).toContain(normalize("workspace.grants.get.query"));
+    expect(share).toContain(normalize("!grants.isFetching"));
+    expect(share).toContain(normalize("reviewed === grants.data"));
+    expect(share).toContain(normalize("existing?.version ?? 0"));
+    expect(share).toContain(normalize("existing.active && existing.canRead"));
+    expect(share).toContain(normalize("existing?.visibleFromPublicSeq ?? grants.data?.visibleFromPublicSeq"));
+    expect(share).toContain(normalize("onReview={refresh}"));
+    expect(share).toContain(normalize("void grants.refetch()"));
+    expect(share).not.toContain(normalize("versions.current"));
+    const css = component("messaging.css");
+    expect(css).toContain(normalize("background: #0c0d18"));
+    expect(css).toContain(normalize("color: #f1f5f9"));
   });
   it("uses exact signed-in invite fragment capture and explicit copy rotation", () => {
     const invite = page("MessagingInvite.tsx");

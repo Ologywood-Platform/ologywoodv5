@@ -1,5 +1,7 @@
 # Messaging backend handoff
 
+> **Current status — 2026-12-04:** This is the historical foundation-stage handoff. The parent subsequently reviewed, applied, and verified all 28 messaging tables plus five billing tables in the managed database; do **not** replay either migration. Frontend/billing integration, the persisted owner-only grant snapshot, full controlled regression, nine actual local SQL cases, 15 Stripe TEST-provider checks, and desktop/mobile fixture UI checks are now complete. Renewal-stable authorization generation supersedes the conservative period-hash behavior below. Production billing remains gated and nothing was published. See `messaging-readiness-2026-12-04.md`, `messaging-integration-validation.md`, and `messaging-frontend-handoff.md` for current evidence and unresolved gates. Unqualified “not applied/not tested/remaining” statements below describe the original foundation stage, not current completion.
+
 Implemented in `/home/ubuntu/ologywood`, December 4, 2026. **Backend foundation, not a completed/released product.** No migration was applied, no live data was inserted, no email or Stripe call was made, and nothing was published or committed.
 
 ## Deployment prerequisite and migration

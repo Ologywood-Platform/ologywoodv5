@@ -1,3 +1,4 @@
+import { deferredStripe } from '../services/deferredStripe';
 import { getDefaultStripeApiKey } from '../services/stripeWebhookMode';
 /**
  * Release Checkout Route — Express endpoint for creating Stripe Checkout sessions
@@ -15,9 +16,9 @@ import { positiveRouteId } from './routeInput';
 import { trustedCheckoutOrigin } from '../services/trustedOrigin';
 import { createPurchaseFanEmailOptInMetadata } from '../services/purchaseFanEmailService';
 
-const stripe = new Stripe(getDefaultStripeApiKey(), {
+const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: "2025-12-15.clover",
-});
+}));
 
 const router = Router();
 

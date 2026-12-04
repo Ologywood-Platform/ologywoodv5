@@ -1,5 +1,7 @@
 .messaging-shell {
   color-scheme: dark;
+  background: #0c0d18;
+  color: #f1f5f9;
 }
 .messaging-shell .msg-card {
   border: 1px solid rgb(255 255 255 / 0.1);

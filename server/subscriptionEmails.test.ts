@@ -376,6 +376,7 @@ describe('Stripe getSubscriptionStatus (stripe.ts)', () => {
   });
 
   it('extracts price item from subscription data', () => {
-    expect(src).toContain("subData.items?.data?.[0]?.price");
+    expect(src).toContain("const item = singleBundle(subscription)");
+    expect(src).toContain("const priceItem = item.price");
   });
 });

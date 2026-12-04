@@ -1,4 +1,5 @@
--- Additive billing foundation. REVIEW/APPLY SEPARATELY; this task did not run DDL.
+-- Additive billing foundation. APPLIED/VERIFIED IN MANAGED DB 2026-12-04.
+-- Do not replay in the provisioned managed DB. Parent reviewed/applied the DDL.
 -- Provider IDs and mode/account provenance are immutable on quotes/operations.
 CREATE TABLE IF NOT EXISTS billing_owner_locks (
  userId INT NOT NULL PRIMARY KEY, token VARCHAR(64) NULL, expiresAt BIGINT NOT NULL DEFAULT 0

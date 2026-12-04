@@ -1,3 +1,4 @@
+import { deferredStripe } from '../services/deferredStripe';
 import { getDefaultStripeApiKey } from '../services/stripeWebhookMode';
 /**
  * Tip Router - Stripe-powered tipping for artists
@@ -12,9 +13,9 @@ import { eq } from 'drizzle-orm';
 import Stripe from 'stripe';
 import { paymentIntentWithoutRedirects } from '../services/stripePaymentIntentConfig';
 
-const stripe = new Stripe(getDefaultStripeApiKey(), {
+const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: '2025-12-15.clover',
-});
+}));
 
 const artistProfileId = z.number().int().safe().positive();
 const tipAmount = z.number().int().min(100).max(50000);

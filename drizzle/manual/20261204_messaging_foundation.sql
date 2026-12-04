@@ -1,5 +1,6 @@
--- ADDITIVE MESSAGING FOUNDATION. GENERATED OFFLINE; NOT APPLIED.
--- Run in reviewed statement batches using the managed SQL tool. No legacy data
+-- ADDITIVE MESSAGING FOUNDATION. APPLIED/VERIFIED IN MANAGED DB 2026-12-04.
+-- Do not replay in the provisioned managed DB. Generated offline and reviewed.
+-- Applied in reviewed statement batches using the managed SQL tool. No legacy data
 -- is modified. No foreign keys: service validates references under a DB mutex.
 -- This file is deliberately outside the historical drizzle migration journal.
 -- MySQL 8 / TiDB: ordinary CREATE TABLE/INDEX, nullable UNIQUE (no partial indexes).

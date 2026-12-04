@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-describe('Spotify OAuth Configuration', () => {
+describe.runIf(process.env.VALIDATE_SPOTIFY_OAUTH_CONFIGURATION === '1')('Spotify OAuth Configuration', () => {
   it('should have SPOTIFY_CLIENT_ID configured', () => {
     const clientId = process.env.SPOTIFY_CLIENT_ID;
     expect(clientId).toBeDefined();

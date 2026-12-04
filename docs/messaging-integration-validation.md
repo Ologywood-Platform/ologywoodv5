@@ -1,0 +1,97 @@
+# Messaging integration validation
+
+> Parent completion note: all 33 additive tables were subsequently verified installed in the managed database; synthetic Stripe TEST-provider validation passed 15 checks; final desktop/mobile fixture-only UI validation passed 169 intercepted API calls with zero JavaScript errors, including exact grant CAS/history consent/reload recovery. These are separate evidence layers, not a managed end-to-end production test. See `messaging-readiness-2026-12-04.md` for current rollout gates. No deployment or LIVE provider writes occurred.
+
+Validated 2026-12-04 against checkpoint `e96dc17c` plus the uncommitted integration changes. This document describes this integration stage only; provider validation, managed-DDL application, deployment configuration, and consolidated frontend handoff are separate parent-stage work.
+
+## Completed integration
+
+`messaging.workspace.grants.get({ workspaceId, scopeId })` now returns an owner-only snapshot through the normal protected, no-store messaging transaction. The service calls fresh `scopeAccess`, requires the workspace owner, and only then reads the scope's exact visibility floor, current public sequence, and same-workspace grant records. It explicitly projects `grantId`, `memberId`, `version`, `active`, `visibleFromPublicSeq`, and the four read/send/note/assign capabilities. No note bodies, private events, member emails, or opponent-side data are returned. The owner can inspect the snapshot after downgrade, but `canManage: false` disables edits and production mutation authorization still rejects them.
+
+`ShareThread.tsx` now discovers the existing scope after reload and fetches real grants and members. Selecting a member recovers the server's actual version and capabilities. A completed snapshot proving the grant absent is the only reason to use creation version zero. Saving is disabled while either snapshot is fetching, when authorization has failed, before the displayed snapshot has been reviewed by the component, after downgrade, and while a write is pending. A new context/revocation epoch remounts the editor; errors clear the selection and capability choices. Revoked records load as revoked and are not automatically reactivated.
+
+New access defaults to the current public sequence plus one, explicitly labeled future-only. Keeping an existing floor is an explicit opt-in; granting a floor at or before the current public sequence additionally requires an explicit confirmation. Revoke preserves the recovered record's floor and uses its exact CAS version. No conflict path guesses a version or automatically retries an overwrite. Successful saves refetch members and grants. Conflict review clears the selection and fetches a new server snapshot for a new owner decision. Equal-data refetches are handled by the query's update timestamp rather than leaving the editor permanently locked.
+
+Mock security tests cover safe DTO equality, scope/workspace mismatch, staff/counterpart-owner rejection, fresh-membership rejection, stale-version conflict, and missing history consent without writes. Frontend contract tests cover recovery, non-guessing, fetching guards, explicit confirmation, and scoped contrast. Existing legacy-message and mobile/PWA source contracts were moved to the canonical adapters/components rather than preserving assertions for removed implementation code. Their participant, template ownership, bounded input, recipient-only read, canonical cursor, unread identity, responsive drawer, plain-text, and public/private separation checks remain enforced. Existing behavioral authorization tests and actual SQL tests remain the stronger security proof; source contracts are not a substitute for them.
+
+## Controlled regression safety
+
+Vitest now has `envDir: false`: it must not import local/live dotenv files. `scripts/test-controlled.sh` starts `pnpm test` under `env -i` with only PATH, HOME, NODE_ENV=test, and `CONTROLLED_TEST_NO_EXTERNAL=1`. DATABASE_URL and all live/provider secrets and external-validation opt-in flags are absent. The explicit test setup rejects external fetch/HTTP(S) requests; localhost fixture servers and test-owned transport mocks remain supported. Stripe and SendGrid write paths are mocked or not configured; their actual configuration suites remain opt-in. Google/Spotify route/configuration and Manus OAuth deployment-configuration suites now also require explicit validation flags. No live provider credentials are supplied to any regression test.
+
+The first exploratory full run exposed Vite's implicit dotenv loading and was stopped. Subsequent clean runs exposed old unguarded OAuth configuration suites and stale implementation/source assertions. These were fixed at the suite boundary, not by supplying production credentials. The final network-denied full run passes without any blocked-external-network error. Expected fixture failure logs such as webhook retry errors or mock SendGrid network failures are assertions of fail-closed behavior, not real delivery attempts.
+
+Several newly strict Stripe constructors previously threw during import of unrelated routers when no billing credential existed. Eight optional router/route/service clients now use `deferredStripe`: construction is deferred until first provider property use, with the exact existing mode-aware key selector, SDK options, Connect routing, and fees preserved. No placeholder/fallback credential is introduced; actual provider use still fails closed without configuration. Unit tests cover deferred construction, fail-closed first use, one-time creation, and SDK method context.
+
+A real billing composition regression was also fixed: the durable inbox records EDU activation only when the subscription projector reports `synced: true`. The composed regression now exercises the production inbox with only persistence/provider calls mocked, preserving receipt delivery, stale-subscription rejection, EDU ordering, and financial-failure retry assertions.
+
+## Actual isolated SQL, not a copied algorithm
+
+Minimal MariaDB core/client tools were installed in the sandbox; no operating-system database service was enabled. `scripts/test-messaging-sql.sh` creates a temporary data directory, starts a finite loopback-only MariaDB process on an ephemeral port, waits for a successful SQL readiness probe, and creates a new restricted user and `ologywood_messaging_test_*` schema. It applies the two reviewed manual DDL files only in that empty disposable schema, plus the few required legacy fixtures. It never sources dotenv, uses application DATABASE_URL, calls db push, or connects to the managed database.
+
+`MESSAGING_SQL_TEST_OPT_IN=1` and `MESSAGING_SQL_TEST_URL` are both required by the fixture guard. It rejects a populated application DATABASE_URL, non-loopback hosts, non-MySQL schemes, URL options/fragments, root/empty users, and any schema without the required disposable prefix. The suite additionally refuses a nonempty schema. Only the DB provider is mocked: `getPool` returns the isolated pool. Production messaging transactions, SQL adapter, authorization, grant CAS, notes/events, operation receipts, billing owner leases, and webhook inbox SQL execute unchanged. The shell's EXIT/INT/TERM trap stops the temporary process and deletes the entire user/schema/data directory. Cleanup was verified after each run; no MariaDB process remains.
+
+Nine actual-SQL tests passed on MariaDB 10.11.14:
+
+| Check | Observed assertion |
+| --- | --- |
+| Concurrent invitations at the third-seat boundary | Exactly one additional reservation succeeds; fourth seat conflicts. |
+| Identical idempotency replay | Both results equal; one invitation and one operation receipt; changed payload conflicts. |
+| Duplicate request acceptance | One winner, one conflict, one thread and one introduction; winning replay identical. |
+| Assignment CAS | Exactly one winner and one increment to assignment version. |
+| Edit submitted before grant revoke | Revoke succeeds; subsequent note edit/read/private poll denied. |
+| Revoke submitted before edit | Edit is denied or commits only before revoke; all subsequent reads denied. |
+| Private/public separation in both races | Counterpart private poll denied; public sequence/revision unchanged; private events have no body payload; grant DTO has no note. |
+| Two concurrent billing owner leases | Only one work callback enters; lease is cleared afterwards. |
+| Same-event webhook leases | One claim, one busy duplicate, completed replay reports done. |
+
+The note race is one parameterized test with two cases; the bounded polling probe below is the ninth test. These tests validate database-level concurrency for the services above. They do not claim full managed deployment, distributed HTTP load, or a provider-plus-app-database end-to-end billing test.
+
+### Proven lock acquisition defect and narrow fix
+
+The initial SQL load probe failed with repeated `ER_LOCK_DEADLOCK` at the global `SELECT ... FOR UPDATE`. Test-only driver diagnostics proved `INSERT IGNORE` on the existing lock row acquired shared locks, followed by concurrent upgrades to exclusive locks. Bounded retries could be exhausted even by four readers. The bootstrap is now `INSERT ... ON DUPLICATE KEY UPDATE principal=VALUES(principal)`, taking the *same* global mutex exclusively at the outset; `SELECT ... FOR UPDATE`, transaction ordering, and authorization remain intact. Mock transaction assertions prevent reintroduction of the shared-lock bootstrap. Diagnostic wrappers were removed and the suite was repeated using the unwrapped production transaction.
+
+No granular lock redesign or throughput optimization was attempted. Ordered-lock redesign remains separate, proof-driven work.
+
+### Small bounded latency observation
+
+The cleaned repeated run used 16 samples at concurrency four; each sample performed a private poll and public-message read. On the shared sandbox it observed p50 **107.85 ms**, p95/max **191.50 ms**. A deliberately held 100 ms global transaction delayed another poll **125.24 ms**. A quieter earlier run observed p50 60.21 ms and p95/max 81.42 ms. These are local latency/serialization observations, **not a throughput promise or production capacity benchmark**. The global authorization mutex serializes reads and polls and is a known bottleneck. No latency thresholds were relaxed to manufacture a pass; the probe requires the deliberately blocked poll to demonstrate contention.
+
+## Reproduction and results
+
+Run from `/home/ubuntu/ologywood`:
+
+```sh
+# Full suite: allowlisted environment, no dotenv, no live/provider writes.
+bash scripts/test-controlled.sh
+
+# Disposable actual-SQL service races; requires MariaDB core tools.
+bash scripts/test-messaging-sql.sh
+
+# Other checks without inherited provider/database variables.
+env -i PATH="$PATH" HOME="$HOME" NODE_ENV=test pnpm check
+env -i PATH="$PATH" HOME="$HOME" NODE_ENV=production pnpm build
+env -i PATH="$PATH" HOME="$HOME" pnpm check:bundle
+bash -n scripts/test-controlled.sh scripts/test-messaging-sql.sh
+git diff --check
+```
+
+Final full-suite result: **380 test files passed, 9 skipped; 4,580 tests passed, 60 skipped; 0 failed**. The network-denied repeat completed in 72.24 seconds; the immediately preceding secrets-free full run also passed, in 77.06 seconds. Skips are explicit provider/deployment configuration suites and the isolated-SQL suite's nine cases, which are independently executed by the guarded runner.
+
+`pnpm check`, production build, shell syntax, and diff whitespace checks pass. Existing Vite large-chunk and pnpm configuration warnings remain nonfatal. The scoped messaging dark background/foreground rules were confirmed in the built CSS. The new billing UI initially pushed the artist dashboard above its unchanged 240,000-byte budget; lazy-loading the optional SponsorManagement panel restored it without raising budgets or changing billing behavior:
+
+| Bundle | Bytes | Existing budget |
+| --- | ---: | ---: |
+| Application shell | 580,213 | 600,000 |
+| Homepage | 49,337 | 60,000 |
+| Artist dashboard | 228,997 | 240,000 |
+| Venue dashboard | 142,116 | 160,000 |
+
+Detailed final logs are stored outside the repository in `/home/ubuntu/ologywood-messaging-design/integration-validation/`: `full-controlled.log`, `full-secrets-free.log`, `sql.log`, `check.log`, `build.log`, `bundle.log`, and `focused.log`. No credentials are intentionally printed in these logs. Earlier failed/diagnostic runs remain under `/tmp/ologywood-integration-*.log` as applicable; the failure and fixes are summarized above.
+
+## Remaining gates and scope boundaries
+
+The parent separately owns managed reviewed-table installation, test-provider results, fixture-only browser QA, deployment mode and feature flags, provider/webhook endpoint configuration, and the consolidated readiness/handoff report. This stage neither publishes nor commits, performs no managed migrations, and sends no live emails or Stripe writes. The isolated MariaDB engine is not proof of every TiDB/managed-engine behavior; run the same guarded harness against a suitable disposable local compatible engine if engine-specific validation is required. Real managed rollback/replay, multiple application instances, and production-scale contention need a separate safe staging gate. The global mutex remains deliberately conservative. No persistent service or background validation job should remain on handoff.
+
+### Final network-denied SQL confirmation
+
+After enabling the same external-network deny guard in the SQL runner itself, the complete nine-case production-service SQL suite passed again (2.43 seconds total). This quieter final run observed p50 60.96 ms, p95/max 80.20 ms, and 108.76 ms behind the intentionally held 100 ms mutex. Its separate log is `integration-validation/sql-network-denied.log`; the earlier loaded-sandbox observation remains in `sql.log`. Both have explicit successful teardown. Final process inspection found no `mariadbd`, Vitest, or SQL-runner process, and `git diff --check` passed. No Git commit was created.

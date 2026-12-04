@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-describe('Google OAuth Configuration', () => {
+describe.runIf(process.env.VALIDATE_GOOGLE_OAUTH_CONFIGURATION === '1')('Google OAuth Configuration', () => {
   it('should have GOOGLE_CLIENT_ID configured', () => {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     expect(clientId).toBeDefined();

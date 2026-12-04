@@ -595,6 +595,34 @@ export async function shareThread(
     }
   );
 }
+/** Owner-only recovery snapshot. Never return raw rows, private notes, or the other side. */
+export async function grantsGet(
+  s: Sql,
+  userId: number,
+  input: { workspaceId: number; scopeId: number }
+) {
+  const a = await scopeAccess(s, userId, input, "read");
+  if (!a.isOwner) fail("NOT_FOUND");
+  const thread = found(await one<ThreadSeq>(s,
+    "SELECT publicSeq FROM messaging_threads WHERE id=?", [a.side.threadId]));
+  const rows = await s.rows<Grant>(
+    "SELECT g.id,g.memberId,g.version,g.active,g.visibleFromSeq,g.canRead,g.canSend,g.canNote,g.canAssign FROM messaging_grants g JOIN messaging_members m ON m.id=g.memberId AND m.workspaceId=? WHERE g.scopeId=? ORDER BY g.memberId",
+    [input.workspaceId, input.scopeId]
+  );
+  return {
+    workspaceId: a.workspace.id,
+    scopeId: a.scope.id,
+    visibleFromPublicSeq: a.scope.visibleFromSeq,
+    publicSeq: thread.publicSeq,
+    canManage: a.enterprise,
+    items: rows.map(g => ({
+      grantId: g.id, memberId: g.memberId, version: g.version,
+      active: !!g.active, visibleFromPublicSeq: g.visibleFromSeq,
+      canRead: !!g.canRead, canSend: !!g.canSend,
+      canNote: !!g.canNote, canAssign: !!g.canAssign,
+    })),
+  };
+}
 export async function setGrant(
   s: Sql,
   userId: number,

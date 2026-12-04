@@ -4,6 +4,10 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), commit: vi.fn(), capture: vi.fn(), sendEmail: vi.fn(), listSessions: vi.fn(), retrieveSubscription: vi.fn(),
   synchronize: vi.fn(), eduDependencies: vi.fn(), eduActivation: vi.fn(),
 }));
+vi.mock('./services/billingStore', () => ({
+  billingRun: vi.fn(async () => ({ affectedRows: 1 })),
+  billingRows: vi.fn(async () => []),
+}));
 vi.mock('./db', () => ({ getDb: mocks.getDb, getPurchaseBySessionId: mocks.getPurchase, getReleaseById: mocks.getRelease,
   getArtistProfileById: mocks.getArtist, getUserById: mocks.getUser }));
 vi.mock('./email', () => ({ sendEmail: mocks.sendEmail }));
@@ -11,7 +15,7 @@ vi.mock('./services/purchaseFanEmailService', () => ({ capturePurchaseFanEmailOp
 vi.mock('./services/stripeWebhookMode', () => ({
   verifyStripeWebhookEvent: mocks.verify,
   getDefaultStripeApiKey: () => 'sk_test_fixture',
-  getStripeClientForWebhookMode: () => ({ checkout: { sessions: { list: mocks.listSessions } }, subscriptions: { retrieve: mocks.retrieveSubscription } }),
+  getStripeClientForWebhookMode: () => ({ checkout: { sessions: { list: mocks.listSessions } }, subscriptions: { retrieve: mocks.retrieveSubscription }, accounts: { retrieve: async () => ({ id: 'acct_fixture' }) } }),
 }));
 vi.mock('./services/releasePurchaseFulfillmentService', async importOriginal => ({
   ...(await importOriginal<any>()), commitReleasePurchase: mocks.commit,
@@ -29,7 +33,7 @@ function response() {
   res.status.mockReturnValue(res); return res;
 }
 async function deliver(type: string, object: any) {
-  mocks.verify.mockReturnValue({ event: { id: 'evt_fixture', type, data: { object } }, mode: 'test' });
+  mocks.verify.mockReturnValue({ event: { id: 'evt_fixture', type, livemode: false, data: { object } }, mode: 'test' });
   const res = response();
   await handleStripeWebhook({ headers: { 'stripe-signature': 'fixture' }, body: Buffer.from('fixture') } as any, res);
   return res;
@@ -65,6 +69,7 @@ beforeEach(() => {
   mocks.capture.mockResolvedValue({ captured: false });
   mocks.sendEmail.mockResolvedValue(true);
   mocks.listSessions.mockResolvedValue({ data: [music] });
+  mocks.retrieveSubscription.mockImplementation(async (id: string) => ({ id, customer: 'cus_fixture', livemode: false, status: 'active', metadata: { userId: '8' }, items: { data: [] } }));
   mocks.eduDependencies.mockResolvedValue({ fixture: 'test-mode-dependencies' });
   mocks.eduActivation.mockResolvedValue({ status: 'recorded' });
   mocks.synchronize.mockResolvedValue({ synced: true, subscription: { id: 'sub_fixture', status: 'active', metadata: { userId: '8' }, items: { data: [] } }, state: { userId: 8, status: 'active', tier: 'starter' } });

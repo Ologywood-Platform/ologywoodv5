@@ -1,84 +1,69 @@
-import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
-const routerSource = readFileSync(resolve(process.cwd(), 'server/routers.ts'), 'utf8');
-const dbSource = readFileSync(resolve(process.cwd(), 'server/db.ts'), 'utf8');
-
-describe('booking message authorization', () => {
-  it('restricts ordinary messages to the other booking participant', () => {
-    const sendBlock = routerSource.slice(
-      routerSource.indexOf('    // Send message'),
-      routerSource.indexOf('    // Send rider template as a message'),
-    );
-
-    expect(sendBlock).toContain('const allowedRecipientIds = [');
-    expect(sendBlock).toContain('const bookingVenueProfile = isArtistParty ? await db.getVenueProfileById(booking.venueId) : null;');
-    expect(sendBlock).toContain('const bookingArtistProfile = isVenueParty ? await db.getArtistProfileById(booking.artistId) : null;');
-    expect(sendBlock).toContain('bookingVenueProfile?.userId');
-    expect(sendBlock).toContain('bookingArtistProfile?.userId');
-    expect(sendBlock).toContain("Messages can only be sent to the other booking participant");
-    expect(sendBlock).toContain('allowedRecipientIds.includes(input.receiverId)');
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+const legacy = readFileSync("server/routers/legacyMessaging.ts", "utf8");
+const threads = readFileSync("server/messaging/threads.ts", "utf8");
+const auth = readFileSync("server/messaging/auth.ts", "utf8");
+const compact = (s: string) => s.replace(/\s+/g, "");
+describe("booking message authorization (canonical compatibility adapter)", () => {
+  it("resolves actual booking participants and rejects arbitrary recipient IDs for text and riders", () => {
+    expect(
+      (
+        compact(legacy).match(
+          /if\(input.receiverId!==other.ownerUserId\)fail\("NOT_FOUND"\)/g
+        ) ?? []
+      ).length
+    ).toBe(2);
+    expect(legacy).toContain("side.id<>?");
+    expect(threads).toContain("bookingParticipants");
+    expect(threads).toContain("artistUserId");
+    expect(threads).toContain("venueUserId");
+    expect(legacy).not.toContain("receiverId: z.number()"); // Shared safe-positive identifier schema instead.
+    expect(legacy).toContain("const id = z.number().int().safe().positive()");
   });
-
-  it('applies the same recipient check to rider messages', () => {
-    const riderBlock = routerSource.slice(
-      routerSource.indexOf('    // Send rider template as a message'),
-      routerSource.indexOf('    // Mark message as read'),
+  it("takes rider contents from the owned server template, never client metadata", () => {
+    expect(legacy).toContain("await shareRider(s, ctx.user.id");
+    expect(threads).toContain("riderTemplateId");
+    expect(threads).toContain(
+      "rider_templates r WHERE r.id=? AND r.artistId=?"
     );
-
-    expect(riderBlock).toContain('allowedRecipientIds.includes(input.receiverId)');
-    expect(riderBlock).toContain('Messages can only be sent to the other booking participant');
+    expect(threads).not.toContain("input.riderTemplateData");
   });
-
-  it('only lets the recipient mark one message as read', () => {
-    const readBlock = routerSource.slice(
-      routerSource.indexOf('    // Mark message as read'),
-      routerSource.indexOf('    // Mark all messages in a booking as read'),
+  it("only lets the authenticated recipient mark a message as read", () => {
+    expect(legacy).toContain("WHERE id=? AND recipientId=?");
+    expect(legacy).toContain("[input.id, ctx.user.id]");
+    expect(legacy).toContain(
+      "Individual legacy read does not advance a canonical cursor past unseen rows"
     );
-
-    expect(readBlock).toContain('db.getMessageById(input.id)');
-    expect(readBlock).toContain('message.recipientId !== ctx.user.id');
-    expect(readBlock).toContain('Only the message recipient can mark it as read');
+    expect(legacy).toContain(
+      "m.recipientId=? AND m.isRead=0 ORDER BY cm.publicSeq LIMIT 1"
+    );
   });
-
-  it('scopes bulk read updates to the authenticated recipient', () => {
-    const routerReadBlock = routerSource.slice(
-      routerSource.indexOf('    // Mark all messages in a booking as read'),
-      routerSource.indexOf('    // Get unread message count for a specific booking'),
+  it("party-scopes bulk reads and canonical cursors to the authenticated side", () => {
+    const block = legacy.slice(
+      legacy.indexOf("markBookingAsRead:"),
+      legacy.indexOf("getUnreadCount:")
     );
-    const dbReadBlock = dbSource.slice(
-      dbSource.indexOf('export async function markMessagesAsRead'),
-      dbSource.indexOf('export async function getTotalUnreadMessageCount'),
-    );
-
-    expect(routerReadBlock).toContain('db.getBookingById(input.bookingId)');
-    expect(routerReadBlock).toContain('db.markMessagesAsRead(input.bookingId, ctx.user.id)');
-    expect(dbReadBlock).toContain('recipientUserId?: number');
-    expect(dbReadBlock).toContain('messages.recipientId');
+    expect(block).toContain("resolveBooking(s, ctx.user.id");
+    expect(block).toContain("await markRead(s, ctx.user.id");
+    expect(block).toContain("sideId: resolved.sideId");
+    expect(auth).toContain("mailbox.ownerUserId !== userId");
   });
-
-  it('rejects malformed identifiers and unbounded rider names at the procedure boundary', () => {
-    const messageBlock = routerSource.slice(
-      routerSource.indexOf('  message: router({'),
-      routerSource.indexOf('  // Subscription Management'),
+  it("bounds input and does not allow client-supplied canonical side authority", () => {
+    expect(legacy).toContain("messageText: z.string().trim().min(1).max(5000)");
+    expect(legacy).toContain("riderTemplateName: z.string().max(255)");
+    expect(legacy).toContain(
+      "const booking = z.object({ bookingId: id }).strict()"
     );
-    expect(messageBlock).not.toContain('z.number().int().positive()');
-    expect(messageBlock).toContain('getForBooking: protectedProcedure');
-    expect(messageBlock).toContain('bookingId: bookingIdInput');
-    expect(messageBlock).toContain('receiverId: z.number().int().safe().positive()');
-    expect(messageBlock).toContain('riderTemplateName: legacyRiderTemplateName');
-    expect(messageBlock).toContain('riderTemplateData: legacyRiderTemplateData');
-    expect(messageBlock).toContain("message: z.string().trim().min(1).max(5_000)");
+    expect(legacy).not.toContain("sideId: input.sideId");
   });
-
-  it('party-scopes unread-count reads', () => {
-    const unreadBlock = routerSource.slice(
-      routerSource.indexOf('    // Get unread message count for a specific booking'),
-      routerSource.indexOf('    // Get total unread message count for current user'),
+  it("party-scopes unread totals and excludes malformed legacy counterpart identities", () => {
+    expect(legacy).toContain(
+      "WHERE bookingId=? AND recipientId=? AND isRead=0"
     );
-    expect(unreadBlock).toContain('db.getBookingById(input.bookingId)');
-    expect(unreadBlock).toContain("code: 'FORBIDDEN'");
-    expect(unreadBlock).toContain('db.getUnreadMessageCountByBooking(input.bookingId, ctx.user.id)');
+    expect(legacy).toContain("[input.bookingId, ctx.user.id]");
+    expect(legacy).toContain("b.bookingSource<>'client_booking'");
+    expect(legacy).toContain(
+      "(m.senderId=a.userId AND m.recipientId=v.userId) OR (m.senderId=v.userId AND m.recipientId=a.userId)"
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { deferredStripe } from '../services/deferredStripe';
 import { getDefaultStripeApiKey } from '../services/stripeWebhookMode';
 /**
  * Stripe Connect Router — handles artist Stripe Connect account management.
@@ -14,9 +15,9 @@ import { eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { trustedCheckoutOrigin } from '../services/trustedOrigin';
 
-const stripe = new Stripe(getDefaultStripeApiKey(), {
+const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: '2025-12-15.clover',
-});
+}));
 
 const artistConnectProcedure = protectedProcedure.use(async ({ ctx, next }) => {
   if (ctx.user.role !== 'artist' && ctx.user.role !== 'admin') {

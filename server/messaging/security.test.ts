@@ -7,7 +7,7 @@ import {
   scopeAccess,
   sideAccess,
 } from "./auth";
-import { assignmentSet, invitationValid, shareThread } from "./workspaces";
+import { assignmentSet, grantsGet, invitationValid, setGrant, shareThread } from "./workspaces";
 import { mayEdit, noteDTO, listNotes, changeNote } from "./notes";
 import { resolveRecipient } from "./requests";
 import { decodeCursor, encodeCursor, eventPoll } from "./events";
@@ -208,6 +208,34 @@ describe("canonical identities and participant authorization", () => {
   });
 });
 describe("two Enterprise organizations on opposite thread sides", () => {
+  it("returns only exact owner-side grant recovery fields and boolean capabilities", async () => {
+    const { s, reads } = teams();
+    const result = await grantsGet(s, 1, { workspaceId: 10, scopeId: 100 });
+    expect(result).toEqual({ workspaceId: 10, scopeId: 100, visibleFromPublicSeq: 8,
+      publicSeq: 20, canManage: true, items: [{ grantId: 8, memberId: 100,
+        version: 1, active: true, visibleFromPublicSeq: 9, canRead: true,
+        canSend: true, canNote: true, canAssign: true }] });
+    expect(reads.some(r => /messaging_notes|messaging_note_revisions|messaging_events/.test(r.query))).toBe(false);
+    expect(reads.some(r => r.query.includes("m.workspaceId=? WHERE g.scopeId=?") && r.values[0] === 10 && r.values[1] === 100)).toBe(true);
+  });
+  it("rejects staff, counterpart owners, mismatched scope and missing fresh membership", async () => {
+    for (const [userId, workspaceId, scopeId] of [[3, 10, 100], [2, 10, 100], [1, 10, 200]]) {
+      const { s } = teams();
+      await expect(grantsGet(s, userId, { workspaceId, scopeId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    const { s } = teams(); const original = s.rows.bind(s);
+    s.rows = async <T>(q: string, v: unknown[] = []) => q.includes("FROM messaging_members") ? [] : original<T>(q, v);
+    await expect(grantsGet(s, 1, { workspaceId: 10, scopeId: 100 })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+  it("never blindly overwrites a recovered grant version or omits history consent", async () => {
+    const { s, writes } = teams();
+    const input = { workspaceId: 10, scopeId: 100, memberId: 103, visibleFromPublicSeq: 9,
+      confirmHistorySharing: true, canRead: true, canSend: false, canNote: false,
+      canAssign: false, active: true, expectedVersion: 0, idempotencyKey: "grant-conflict" };
+    await expect(setGrant(s, 1, input)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(setGrant(s, 1, { ...input, expectedVersion: 1, confirmHistorySharing: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(writes.some(w => w.query.startsWith("UPDATE messaging_grants"))).toBe(false);
+  });
   it("keeps scope identities separate even when the same user belongs to both", async () => {
     const { s } = teams();
     const a = await scopeAccess(

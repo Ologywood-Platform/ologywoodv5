@@ -48,6 +48,8 @@ describe("durable transaction boundary (mock driver only, NOT concurrency integr
       return "saved";
     });
     expect(result).toBe("saved");
+    expect(c.log.some(q => q.includes("ON DUPLICATE KEY UPDATE principal=VALUES(principal)"))).toBe(true);
+    expect(c.log.some(q => q.includes("INSERT IGNORE INTO messaging_locks"))).toBe(false);
     expect(c.log.findIndex(q => q.includes("FOR UPDATE"))).toBeLessThan(
       c.log.indexOf("SERVICE_WRITE")
     );

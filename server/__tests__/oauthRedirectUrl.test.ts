@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-describe('OAuth Redirect Base URL Configuration', () => {
+describe.runIf(process.env.VALIDATE_MANUS_OAUTH_CONFIGURATION === '1')('OAuth Redirect Base URL Configuration', () => {
   it('should have VITE_OAUTH_REDIRECT_BASE_URL set', () => {
     const redirectBaseUrl = process.env.VITE_OAUTH_REDIRECT_BASE_URL;
     expect(redirectBaseUrl).toBeDefined();

@@ -1,3 +1,4 @@
+import { deferredStripe } from '../services/deferredStripe';
 import { getDefaultStripeApiKey } from '../services/stripeWebhookMode';
 /**
  * Release Router — White Label Release feature
@@ -32,9 +33,9 @@ import { captureCheckoutFanEmailBestEffort } from "../services/purchaseFulfillme
 import { commitReleasePurchase } from "../services/releasePurchaseFulfillmentService";
 import { getStripeClientForWebhookMode } from "../services/stripeWebhookMode";
 
-const stripe = new Stripe(getDefaultStripeApiKey(), {
+const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: "2025-12-15.clover",
-});
+}));
 
 function parsePositiveMetadataId(value: string | undefined): number | null {
   if (!value || !/^[1-9]\d*$/.test(value)) return null;

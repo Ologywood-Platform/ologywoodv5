@@ -440,6 +440,15 @@ export const messagingRouter = router({
           workspaces.shareThread(s, ctx.user.id, input)
         )
       ),
+    grants: router({
+      get: p
+        .input(z.object(scope).strict())
+        .query(({ ctx, input }) =>
+          authorizedTransaction(ctx.user.id, s =>
+            workspaces.grantsGet(s, ctx.user.id, input)
+          )
+        ),
+    }),
     setGrant: p
       .input(
         z
