@@ -214,7 +214,7 @@ export default function EventDetail() {
           <CardHeader>
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1">
-                <CardTitle className="text-3xl mb-2">{event.eventTitle}</CardTitle>
+                <h1 data-slot="card-title" className="leading-none font-semibold text-3xl mb-2">{event.eventTitle}</h1>
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge variant="outline">{formatEventTypeLabel(event.eventType)}</Badge>
                   <Badge className={getStatusColor(event.status)}>
