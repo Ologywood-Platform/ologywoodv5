@@ -2,7 +2,7 @@ import { createElement, Fragment, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  SEO_HOME_DESCRIPTION, SEO_HOME_TITLE, SEO_ORIGIN, canonicalSeoPath,
+  SEO_HOME_DESCRIPTION, SEO_HOME_KEYWORDS, SEO_HOME_KEYWORD_PHRASES, SEO_HOME_TITLE, SEO_ORIGIN, canonicalSeoPath,
   getStaticSeo, isPrivateSeoPath, isPublicSeoPath, profileSeoPath, seoDescription,
 } from '../shared/seo';
 import { PROFESSIONAL_GUIDES } from '../shared/professionalGuides';
@@ -137,6 +137,43 @@ describe('shared SEO runtime contract', () => {
 });
 
 describe('mounted route and page metadata effects', () => {
+  it('retains one authoritative ten-phrase homepage tag across hydration and stale page config', async () => {
+    expect(SEO_HOME_KEYWORD_PHRASES).toHaveLength(10);
+    expect(new Set(SEO_HOME_KEYWORD_PHRASES).size).toBe(10);
+    expect(pageMetaTags.home.keywords).toBe(SEO_HOME_KEYWORDS);
+    for (let i = 0; i < 3; i++) {
+      const tag = head.createElement('meta'); tag.setAttribute('name', 'keywords');
+      tag.setAttribute('content', i === 0 ? SEO_HOME_KEYWORDS : 'stale keyword'); head.head.appendChild(tag);
+    }
+    await render(pageMetaTags.home);
+    expect(head.querySelectorAll('meta[name="keywords"]')).toHaveLength(1);
+    expect(content('keywords')).toBe(SEO_HOME_KEYWORDS);
+    setMetaTags({ title: 'Stale title', description: 'Stale copy', keywords: 'unrelated keywords' });
+    expect(content('keywords')).toBe(SEO_HOME_KEYWORDS);
+    expect(head.title).toBe(SEO_HOME_TITLE);
+    expect(content('description')).toBe(SEO_HOME_DESCRIPTION);
+    expect(canonical()).toBe(SEO_ORIGIN + '/');
+  });
+  it('does not carry homepage keywords into unrelated static or protected routes', async () => {
+    await render(pageMetaTags.home);
+    navigate('/pricing'); await render(pageMetaTags.home);
+    expect(content('keywords')).toBeUndefined();
+    navigate('/'); await render(pageMetaTags.home);
+    expect(content('keywords')).toBe(SEO_HOME_KEYWORDS);
+    navigate('/messages'); await render();
+    expect(content('keywords')).toBeUndefined();
+    expect(content('robots')).toBe('noindex, nofollow');
+    navigate('/'); await render(pageMetaTags.home);
+    navigate('/seo-audit-missing-page'); await render();
+    expect(content('keywords')).toBeUndefined();
+  });
+  it('keeps explicitly loaded public profile keywords but omits noindex keyword metadata', async () => {
+    navigate('/artist/adonis'); await render(pageMetaTags.artistProfile('Adonis', 11));
+    expect(content('keywords')).toContain('Adonis');
+    expect(content('keywords')).not.toBe(SEO_HOME_KEYWORDS);
+    setMetaTags({ ...pageMetaTags.artistProfile('Adonis', 11), noindex: true });
+    expect(content('keywords')).toBeUndefined();
+  });
   it('deduplicates existing canonical/description tags, pins canonical origin and preserves CDN images', () => {
     navigate('/artist/11');
     for (let i = 0; i < 3; i++) {

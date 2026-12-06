@@ -4,9 +4,10 @@ import request from 'supertest';
 import fs from 'node:fs';
 import { resolvePublicSeo } from './services/publicSeo';
 import type { PublicSeoRepository } from './services/publicSeoData';
-import { composePublicSeoHtml } from './services/publicSeoHtml';
+import { composePublicSeoHtml, escapeSeoHtml } from './services/publicSeoHtml';
 import { ogTagMiddleware } from './middleware/ogTags';
 import { publicSeoAlias, sendPublicSeoPage } from './_core/vite';
+import { SEO_HOME_KEYWORDS, SEO_HOME_DESCRIPTION, SEO_HOME_TITLE } from '../shared/seo';
 
 vi.mock('./db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
 const fixture = (): PublicSeoRepository => ({
@@ -33,6 +34,32 @@ function app(repo = fixture()) {
 }
 
 describe('SEO release raw HTTP contract (offline fixtures)', () => {
+  it.each(['Mozilla/5.0', 'Googlebot', 'bingbot'])('includes one homepage keyword tag in initial HTML for %s', async ua => {
+    const res = await request(app()).get('/').set('User-Agent', ua);
+    expect(res.status).toBe(200);
+    expect(res.text.match(/<meta name="keywords"/g)).toHaveLength(1);
+    expect(res.text).toContain(`<meta name="keywords" content="${SEO_HOME_KEYWORDS}"`);
+    expect(res.text).toContain(`<title>${escapeSeoHtml(SEO_HOME_TITLE)}</title>`);
+    expect(res.text).toContain(`name="description" content="${SEO_HOME_DESCRIPTION}"`);
+    expect(res.text).toContain('href="https://www.ologywood.com/"');
+  });
+  it('preserves keywords in retryable source-error HTML without indexing private pages', async () => {
+    const repo = fixture(); vi.mocked(repo.artists).mockRejectedValueOnce(new Error('Source unavailable'));
+    const res = await request(app(repo)).get('/');
+    expect(res.status).toBe(503); expect(res.headers['retry-after']).toBe('60');
+    expect(res.text).toContain(`name="keywords" content="${SEO_HOME_KEYWORDS}"`);
+    const privatePage = await request(app()).get('/messages');
+    expect(privatePage.text).toContain('noindex, nofollow');
+    expect(privatePage.text).not.toContain('name="keywords"');
+  });
+  it('escapes authored keyword text and omits blank/noindex keyword tags', () => {
+    const head = { title: 'Creator page', description: SEO_HOME_DESCRIPTION, keywords: '\"><script>bad()</script>' };
+    const html = composePublicSeoHtml(template, head);
+    expect(html).toContain('name="keywords" content="&quot;&gt;&lt;script&gt;');
+    expect(html).not.toContain('<script>bad()');
+    expect(composePublicSeoHtml(template, { ...head, keywords: '   ' })).not.toContain('name="keywords"');
+    expect(composePublicSeoHtml(template, { ...head, noindex: true })).not.toContain('name="keywords"');
+  });
   it('serves the same substantive body, links and canonical to ordinary/search/social UAs', async () => {
     const server = app();
     const responses = await Promise.all(['Mozilla/5.0', 'Googlebot', 'bingbot', 'facebookexternalhit', 'Twitterbot'].map(ua => request(server).get('/artist/adonis').set('User-Agent', ua)));

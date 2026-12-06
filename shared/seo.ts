@@ -6,6 +6,13 @@ export const SEO_ORIGIN = 'https://www.ologywood.com';
 export const SEO_DEFAULT_IMAGE = 'https://www.ologywood.com/manus-storage/ologywood-platform-og-2026-10-10_b5a657bf.png';
 export const SEO_HOME_TITLE = 'Book Independent Artists & Live Talent | OlogyWood';
 export const SEO_HOME_DESCRIPTION = 'Discover independent artists, book live talent, manage riders and contracts, and sell music, tickets and merch with OlogyWood.';
+/** Concise homepage topics for audit compatibility, not a search-ranking factor. */
+export const SEO_HOME_KEYWORD_PHRASES = [
+  'book independent artists', 'live talent discovery', 'venue booking management',
+  'artist booking contracts', 'technical riders', 'sell music directly to fans',
+  'event ticketing', 'creator merchandise sales', 'fan club memberships', 'paid virtual sessions',
+] as const;
+export const SEO_HOME_KEYWORDS = SEO_HOME_KEYWORD_PHRASES.join(', ');
 
 function plainText(value: string | null | undefined): string {
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
@@ -94,9 +101,9 @@ export function canonicalSeoPath(path: string, search?: string): string {
   return pathname;
 }
 
-export type StaticSeo = { title: string; description: string; path: string; image?: string };
-const STATIC_SEO: Record<string, { title: string; description: string; image?: string }> = {
-  '/': { title: SEO_HOME_TITLE, description: SEO_HOME_DESCRIPTION },
+export type StaticSeo = { title: string; description: string; path: string; image?: string; keywords?: string };
+const STATIC_SEO: Record<string, Omit<StaticSeo, 'path'>> = {
+  '/': { title: SEO_HOME_TITLE, description: SEO_HOME_DESCRIPTION, keywords: SEO_HOME_KEYWORDS },
   '/discover': { title: 'Discover Talent and Opportunities | OlogyWood', description: 'Discover artists, venues, events, and creative opportunities on OlogyWood.' },
   '/experiences': { title: 'Creative Experiences | OlogyWood', description: 'Explore live and digital experiences from independent creators on OlogyWood.' },
   '/shop': { title: 'Creator Shop | OlogyWood', description: 'Shop music, merch, books, and digital releases directly from independent creators on OlogyWood.' },

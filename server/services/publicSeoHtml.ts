@@ -34,6 +34,7 @@ export function publicSeoHeadTags(head: PublicSeoHead): string {
     `<meta name="twitter:image:alt" content="${imageAlt}" />`,
     `<meta name="twitter:site" content="@ologywood" />`,
   ];
+  if (!head.noindex && head.keywords?.trim()) tags.push(`<meta name="keywords" content="${escape(head.keywords.trim())}" />`);
   if (head.productPriceAmount && /^\d+\.\d{2}$/.test(head.productPriceAmount) && /^[A-Z]{3}$/.test(head.productPriceCurrency || '')) tags.push(`<meta property="product:price:amount" content="${escape(head.productPriceAmount)}" />`, `<meta property="product:price:currency" content="${escape(head.productPriceCurrency!)}" />`);
   if (canonical) tags.push(`<link rel="canonical" href="${canonical}" />`, `<meta property="og:url" content="${canonical}" />`, `<meta name="twitter:url" content="${canonical}" />`);
   if (head.jsonLd) tags.push(jsonLdToScriptTag(head.jsonLd));

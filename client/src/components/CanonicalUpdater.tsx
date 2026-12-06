@@ -15,6 +15,7 @@ export function CanonicalUpdater() {
       setMetaTags({ title: entry.title, description: entry.description, canonical: entry.path, ogImage: entry.image });
     } else {
       updateCanonicalTag(path);
+      document.querySelectorAll('meta[name="keywords"]').forEach(tag => tag.remove());
     }
   }, [path]);
 

@@ -34,6 +34,13 @@ describe('homepage SEO accessibility', () => {
     expect(pageMetaTags.home.ogUrl).toBe(`${SEO_ORIGIN}/`);
   });
 
+  it('uses natural booking and creator-commerce wording in the existing hero paragraph', () => {
+    expect(homeSource).toContain('Book independent artists and live talent, or grow your audience');
+    expect(homeSource).toContain('through bookings and direct-to-fan sales.');
+    expect(homeSource).toContain('Your Next Opportunity.');
+    expect(homeSource).toContain('Explore Talent');
+    expect(homeSource).not.toContain('keyword-density');
+  });
   it('provides descriptive alt text for every homepage image', () => {
     expect(homeSource).toContain('alt="Singer performing on stage beside an athlete and filmmaker representing OlogyWood creators"');
     expect(homeSource).toContain('alt={`${category.title}: ${category.description}`}');

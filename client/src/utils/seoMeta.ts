@@ -77,7 +77,8 @@ export function setMetaTags(config: MetaTagsConfig) {
   updateMetaTag('og:description', seoDescription(entry?.description || config.ogDescription || description));
   updateMetaTag('twitter:title', entry?.title || config.twitterTitle || title);
   updateMetaTag('twitter:description', seoDescription(entry?.description || config.twitterDescription || description));
-  if (config.keywords) updateMetaTag('keywords', config.keywords);
+  const keywords = entry ? entry.keywords : config.keywords;
+  if (!config.noindex && !isPrivateSeoPath(current) && isPublicSeoPath(current) && keywords?.trim()) updateMetaTag('keywords', keywords.trim());
   else document.querySelectorAll('meta[name="keywords"]').forEach(tag => tag.remove());
   const image = config.ogImage || entry?.image || DEFAULT_OG_IMAGE;
   updateMetaTag('og:type', config.ogType || 'website');
@@ -96,7 +97,7 @@ export function setMetaTags(config: MetaTagsConfig) {
 
 function staticMeta(path: string): MetaTagsConfig {
   const entry = getStaticSeo(path)!;
-  return { title: entry.title, description: entry.description, ogUrl: SEO_ORIGIN + entry.path, ogImage: entry.image };
+  return { title: entry.title, description: entry.description, keywords: entry.keywords, ogUrl: SEO_ORIGIN + entry.path, ogImage: entry.image };
 }
 
 export const pageMetaTags = {

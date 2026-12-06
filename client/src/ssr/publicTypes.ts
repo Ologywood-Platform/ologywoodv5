@@ -1,6 +1,7 @@
 export type PublicSeoHead = {
   title: string;
   description: string;
+  keywords?: string;
   path?: string;
   image?: string;
   imageAlt?: string;

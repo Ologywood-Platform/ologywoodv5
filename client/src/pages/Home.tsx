@@ -333,8 +333,8 @@ export default function Home() {
               <span>Your Next Opportunity.</span>
             </h1>
             <p className="home-hero-description">
-              Get discovered, book opportunities, grow your audience,
-              <br className="hidden sm:block" /> and earn from what you create.
+              Book independent artists and live talent, or grow your audience
+              <br className="hidden sm:block" /> through bookings and direct-to-fan sales.
             </p>
             <div className="home-hero-actions">
               <Link href="/browse" className="home-button home-button-primary">

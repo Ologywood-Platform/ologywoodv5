@@ -124,6 +124,6 @@ export async function resolvePublicSeo(url: string, repository: PublicSeoReposit
     return missing();
   } catch (error) {
     console.error('[SEO] Public source unavailable:', error instanceof Error ? error.name : 'UnknownError');
-    return { status: 503, head: { title: staticMeta?.title || 'Temporarily unavailable | OlogyWood', description: staticMeta?.description || 'This page is temporarily unavailable. Please try again shortly.', path: canonical, image: staticMeta?.image || SEO_DEFAULT_IMAGE }, seeds: [], render: false };
+    return { status: 503, head: { title: staticMeta?.title || 'Temporarily unavailable | OlogyWood', description: staticMeta?.description || 'This page is temporarily unavailable. Please try again shortly.', keywords: staticMeta?.keywords, path: canonical, image: staticMeta?.image || SEO_DEFAULT_IMAGE }, seeds: [], render: false };
   }
 }
