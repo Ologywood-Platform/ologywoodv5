@@ -141,7 +141,11 @@ describe('Blog SEO Integration', () => {
     expect(pageMetaTags.blog).toBeDefined();
     expect(pageMetaTags.blog.title).toContain('Blog');
     expect(pageMetaTags.blog.description).toBeTruthy();
-    expect(pageMetaTags.blog.keywords).toBeTruthy();
+    const { getStaticSeo, SEO_ORIGIN } = await import('../shared/seo');
+    expect(pageMetaTags.blog.description).toBe(getStaticSeo('/blog')!.description);
+    expect(pageMetaTags.blog.ogUrl).toBe(SEO_ORIGIN + '/blog');
+    expect(pageMetaTags.blog.description.length).toBeGreaterThanOrEqual(50);
+    expect(pageMetaTags.blog.description.length).toBeLessThanOrEqual(160);
   });
 });
 

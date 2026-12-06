@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Link, useSearch } from 'wouter';
+import { PROFESSIONAL_GUIDES, TOOLBELT_GUIDE_SLUGS } from '@shared/professionalGuides';
 import { messagingHelpArticles } from '@shared/messagingHelp';
 import { ChevronDown, Search, Mail, MessageCircle, Phone } from 'lucide-react';
 import SiteHeader from '@/components/SiteHeader';
@@ -45,6 +47,12 @@ const faqItems: FAQItem[] = [
     category: 'Getting Started',
     question: 'How do I set up my artist profile?',
     answer: 'After selecting the Artist role, complete the onboarding form with your bio, genres, location, and pricing. Upload a professional profile photo. Then visit Edit Profile from your Dashboard to add social links, tip links (Cash App, Venmo, etc.), and media. Set your availability calendar so venues can see when you are free.',
+  },
+  {
+    id: 'public-profile-discovery',
+    category: 'Getting Started',
+    question: 'How can people find my public profile, and when will it appear in search engines?',
+    answer: 'People can explore public talent profiles in Browse and listed venue profiles in the venue directory without first submitting a search. Use the search and filters to narrow the results, open your public profile, and share that page link. Keep your public name, specialty, location, bio and media accurate; confirm the saved page displays what you intend to share. Public event and Creator Shop item links lead to their own detail pages, while drafts and private account tools are not public promotion pages. Search engines decide when to crawl, index and refresh a page, and may take time to show changes or choose not to index a page. Being public, appearing in a directory or being included in a sitemap does not guarantee indexing, a particular ranking, traffic or bookings. A new or changed profile may be available through its direct link before a search engine updates its results.',
   },
   {
     id: 'profile-photos-and-sections',
@@ -927,6 +935,7 @@ const EDU_HELP_CATEGORY = 'EDU & Professional Toolbelt';
 const isEduHelpArticle = (item: FAQItem) => item.id.startsWith('edu-') || item.category === 'Professional Toolbelt' || item.id === 'payment-edu';
 
 export default function Help() {
+  const search = useSearch();
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -937,7 +946,7 @@ export default function Help() {
   }, []);
 
   useEffect(() => {
-    const article = getRequestedHelpArticle(window.location.search);
+    const article = getRequestedHelpArticle(search);
     if (!article) return;
     setSelectedCategory(article.category);
     setExpandedId(article.id);
@@ -947,7 +956,7 @@ export default function Help() {
       element?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [search]);
 
   const categories = ['All', EDU_HELP_CATEGORY, ...new Set(faqItems.map(item => item.category))];
   
@@ -994,6 +1003,12 @@ export default function Help() {
           )}
         </div>
       </div>
+
+      <section className="max-w-4xl mx-auto px-4 mb-8" aria-labelledby="public-guide-title">
+        <h2 id="public-guide-title" className="text-xl font-semibold mb-3">Professional Toolbelt guides</h2>
+        <p className="text-sm text-gray-600 mb-4">Read the expanded music-rights guides on their own public pages. Existing Help links and the browser-only learning checklist remain available below.</p>
+        <ul className="grid gap-3 sm:grid-cols-3">{PROFESSIONAL_GUIDES.map(guide => <li key={guide.slug} className="rounded-lg border bg-white p-4"><Link href={`/guides/${guide.slug}`} className="font-semibold text-purple-700 underline">{guide.title}</Link><p className="mt-2 text-sm text-gray-600">{guide.description}</p></li>)}</ul>
+      </section>
 
       {/* Category Filter */}
       <div className="max-w-4xl mx-auto px-4 mb-8">
@@ -1046,6 +1061,8 @@ export default function Help() {
                 {expandedId === item.id && (
                   <div id={`${item.id}-answer`} className="px-6 py-4 border-t border-gray-200 bg-gray-50">
                     <p className="text-gray-700 leading-relaxed">{item.answer}</p>
+                    {TOOLBELT_GUIDE_SLUGS[item.id] && <p className="mt-4"><Link href={`/guides/${TOOLBELT_GUIDE_SLUGS[item.id]}`} className="font-semibold text-purple-700 underline underline-offset-2">Read the expanded standalone guide</Link></p>}
+                    {item.id === 'public-profile-discovery' && <p className="mt-4 flex flex-wrap gap-4 text-sm"><Link href="/browse" className="text-purple-700 underline">Talent directory</Link><Link href="/venues" className="text-purple-700 underline">Venue directory</Link></p>}
                     {item.category === 'Professional Toolbelt' && item.reviewed && <p className="mt-4 text-xs font-medium uppercase tracking-wide text-gray-500">Last reviewed: {item.reviewed}</p>}
                     {item.category === 'Professional Toolbelt' && item.sources && (
                       <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">

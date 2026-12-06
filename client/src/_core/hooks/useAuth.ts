@@ -55,10 +55,6 @@ export function useAuth(options?: UseAuthOptions) {
   }, [logoutMutation, utils, queryClient]);
 
   const state = useMemo(() => {
-    localStorage.setItem(
-      "manus-runtime-user-info",
-      JSON.stringify(meQuery.data)
-    );
     return {
       user: privacy.locked || privacy.viewerId !== meQuery.data?.id ? null : meQuery.data ?? null,
       loading: meQuery.isLoading || logoutMutation.isPending,
@@ -74,6 +70,19 @@ export function useAuth(options?: UseAuthOptions) {
     logoutMutation.error,
     logoutMutation.isPending,
   ]);
+
+  useEffect(() => {
+    try {
+      // Never repersist a stale viewer while logout/account-switch is locked.
+      if (state.user) {
+        localStorage.setItem("manus-runtime-user-info", JSON.stringify(state.user));
+      } else {
+        localStorage.removeItem("manus-runtime-user-info");
+      }
+    } catch {
+      // Browser persistence is optional; auth and privacy use query/session state.
+    }
+  }, [state.user]);
 
   useEffect(() => {
     if (!redirectOnUnauthenticated) return;

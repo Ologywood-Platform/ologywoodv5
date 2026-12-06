@@ -1,5 +1,6 @@
 import { toSlug } from '@/lib/slugify';
-import { useState, useEffect, useRef } from "react";
+import { ARTIST_FILTER_KEYS, discoveryPath, readArtistFilters, readPage, readTalentType, readText, type ArtistDiscoveryFilters } from '@shared/discoveryParams';
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -39,21 +40,19 @@ export default function Browse() {
   }, []);
 
   const searchParams = useSearch();
-  const initialQuery = new URLSearchParams(searchParams).get('q') || '';
-  const [searchQuery, setSearchQuery] = useState(initialQuery);
-  const [filters, setFilters] = useState<{
-    location?: string;
-    state?: string;
-    region?: string;
-    minFee?: number;
-    maxFee?: number;
-    availableFrom?: string;
-    availableTo?: string;
-    touringOnly?: boolean;
-    crmOnly?: boolean;
-  }>({});
-  const [hasAppliedFilters, setHasAppliedFilters] = useState(false);
-  const [artistPage, setArtistPage] = useState(1);
+  const params = new URLSearchParams(searchParams);
+  // Preserve typing spaces in controlled fields; trim only when matching/querying.
+  const searchQuery = (params.get('q') ?? params.get('search') ?? '').slice(0, 200);
+  const filters = useMemo(() => readArtistFilters(new URLSearchParams(searchParams)), [searchParams]);
+  const hasAppliedFilters = Object.keys(filters).length > 0;
+  const requestedPage = readPage(params.get('page'));
+  const setSearchQuery = (value: string) => navigate(discoveryPath('/browse', searchParams, { q: value, search: undefined, page: 1 }), { replace: true });
+  const setFilters = (value: ArtistDiscoveryFilters | ((previous: ArtistDiscoveryFilters) => ArtistDiscoveryFilters)) => {
+    const next = typeof value === 'function' ? value(filters) : value;
+    const updates = Object.fromEntries(ARTIST_FILTER_KEYS.map(key => [key, next[key]]));
+    navigate(discoveryPath('/browse', searchParams, { ...updates, page: 1 }));
+  };
+  const updateParam = (key: string, value: string) => navigate(discoveryPath('/browse', searchParams, { [key]: value, page: 1 }));
   const artistPageSize = 12;
   
   // Collapsible filters state
@@ -71,16 +70,19 @@ export default function Browse() {
   });
   
   // Tab state for Artists/Events/Venues - read from URL ?tab= param
-  const initialTab = new URLSearchParams(searchParams).get('tab') as 'artists' | 'events' | 'venues' | null;
-  const [activeTab, setActiveTab] = useState<'artists' | 'events' | 'venues'>(initialTab && ['artists', 'events', 'venues'].includes(initialTab) ? initialTab : 'artists');
+  const tab = params.get('tab');
+  const activeTab = tab === 'venues' || tab === 'events' ? tab : 'artists';
+  const setActiveTab = (value: string) => updateParam('tab', value);
 
-  // Talent type filter for Browse
-  const [talentTypeFilter, setTalentTypeFilter] = useState<string>('all');
+  const talentTypeFilter = readTalentType(params);
+  const setTalentTypeFilter = (value: string) => updateParam('talentType', value === 'all' ? '' : value);
 
-  // Venue filter state
-  const [venueLocation, setVenueLocation] = useState('');
-  const [venueType, setVenueType] = useState('');
-  const [venueCapacityRange, setVenueCapacityRange] = useState('');
+  const venueLocation = (params.get('venueLocation') || '').slice(0, 200);
+  const venueType = readText(params, 'venueType');
+  const venueCapacityRange = ['small', 'medium', 'large', 'xlarge'].includes(params.get('venueCapacity') || '') ? params.get('venueCapacity')! : '';
+  const setVenueLocation = (value: string) => updateParam('venueLocation', value);
+  const setVenueType = (value: string) => updateParam('venueType', value);
+  const setVenueCapacityRange = (value: string) => updateParam('venueCapacity', value);
   const [showVenueFilters, setShowVenueFilters] = useState(false);
 
   // Parse capacity range into min/max
@@ -97,7 +99,7 @@ export default function Browse() {
   const capacityFilter = getCapacityFilter();
 
   // Fetch venues for the venues tab
-  const { data: venuesList, isLoading: venuesLoading } = trpc.venue.search.useQuery(
+  const { data: venuesList, isLoading: venuesLoading, isError: venuesError, refetch: refetchVenues } = trpc.venue.search.useQuery(
     {
       searchQuery: searchQuery || undefined,
       location: venueLocation || undefined,
@@ -106,16 +108,15 @@ export default function Browse() {
       maxCapacity: capacityFilter.maxCapacity,
       limit: 50,
     },
-    { enabled: activeTab === 'venues' && !!(searchQuery || venueLocation || venueType || venueCapacityRange) }
+    { enabled: activeTab === 'venues' }
   );
 
-  const [venueSort, setVenueSort] = useState<'newest' | 'capacity_desc' | 'capacity_asc' | 'alphabetical' | 'alphabetical_desc'>('newest');
+  const venueSort = readText(params, 'venueSort') || 'newest';
+  const setVenueSort = (value: string) => updateParam('venueSort', value);
 
   const hasVenueFilters = venueType || venueCapacityRange;
-  const hasVenueSearched = !!(searchQuery || venueLocation || venueType || venueCapacityRange);
   const clearVenueFilters = () => {
-    setVenueType('');
-    setVenueCapacityRange('');
+    navigate(discoveryPath('/browse', searchParams, { venueType: undefined, venueCapacity: undefined, page: 1 }));
   };
 
   // Venue type icon mapping
@@ -148,7 +149,7 @@ export default function Browse() {
   // Sort venues
   const sortedVenues = (() => {
     if (!venuesList) return [];
-    const venues = [...(venuesList as any[])];
+    const venues = (venuesList as any[]).filter(venue => venue.isListed !== false && venue.isListed !== 0);
     switch (venueSort) {
       case 'capacity_desc':
         return venues.sort((a, b) => (b.capacity || 0) - (a.capacity || 0));
@@ -251,7 +252,9 @@ export default function Browse() {
     });
   };
 
-  const { data: artists, isLoading: artistsLoading, refetch: refetchArtists } = trpc.artist.search.useQuery(filters, { enabled: hasAppliedFilters || searchQuery.length > 0 });
+  // These two filters are client-side only; the public RPC rejects unknown keys.
+  const { touringOnly, crmOnly, ...artistQueryFilters } = filters;
+  const { data: artists, isLoading: artistsLoading, isError: artistsError, refetch: refetchArtists } = trpc.artist.search.useQuery(artistQueryFilters);
 
   // Fetch touring status for all artists to show badges
   const artistIds = artists?.map(a => a.id) || [];
@@ -312,14 +315,16 @@ export default function Browse() {
   });
 
   const artistTotalPages = Math.max(1, Math.ceil((filteredArtists?.length || 0) / artistPageSize));
+  const artistPage = artistsLoading ? requestedPage : Math.min(requestedPage, artistTotalPages);
+  const artistPageHref = (page: number) => discoveryPath('/browse', searchParams, { page });
+  useEffect(() => {
+    if (artists && !artistsLoading && requestedPage > artistTotalPages) navigate(artistPageHref(artistTotalPages), { replace: true });
+  }, [artists, artistsLoading, requestedPage, artistTotalPages, searchParams, navigate]);
   const paginatedArtists = filteredArtists?.slice(
     (artistPage - 1) * artistPageSize,
     artistPage * artistPageSize,
   );
 
-  useEffect(() => {
-    setArtistPage(1);
-  }, [searchQuery, talentTypeFilter, filters]);
 
   // Auto-scroll to no-results message when search yields zero results
   useEffect(() => {
@@ -366,9 +371,7 @@ export default function Browse() {
   };
 
   const handleResetAll = () => {
-    setSearchQuery('');
-    setFilters({});
-    setHasAppliedFilters(false);
+    navigate(discoveryPath('/browse', searchParams, { ...Object.fromEntries(ARTIST_FILTER_KEYS.map(key => [key, undefined])), q: undefined, search: undefined, talentType: undefined, page: 1 }));
     // Keep the filter panel open so user can select new criteria (UX fix)
     setShowFilters(true);
   };
@@ -380,6 +383,11 @@ export default function Browse() {
       <PullIndicator />
 
       <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-8">
+        <h1 className="text-2xl sm:text-3xl font-bold mb-2">Discover talent, venues and events</h1>
+        <p className="text-sm text-muted-foreground mb-4">Explore public profiles, then refine by location, specialty or availability. Confirm event and booking details with the creator or venue.</p>
+        <nav aria-label="Public directories" className="flex flex-wrap gap-4 text-sm text-primary mb-5">
+          <Link href="/browse">Talent directory</Link><Link href="/venues">Venue directory</Link><Link href="/events">Upcoming events</Link>
+        </nav>
         {/* Tabs for Artists/Events/Venues - at the top */}
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'artists' | 'events' | 'venues')} className="w-full">
           <TabsList className="grid w-full grid-cols-3 max-w-sm mb-4 sm:mb-6">
@@ -464,9 +472,8 @@ export default function Browse() {
           <TabsContent value="artists" className="mt-0">
             {/* Collapsible Filters */}
             {showFilters && (
-              <SearchFilters filterType="artists" talentType={talentTypeFilter} onFilterChange={(newFilters) => {
+              <SearchFilters filterType="artists" talentType={talentTypeFilter} appliedValues={filters} onFilterChange={(newFilters) => {
                 setFilters(newFilters);
-                setHasAppliedFilters(true);
                 // Keep filter panel open so user can refine (UX consistency)
                 // Scroll to results count so user sees "X artists found" first
                 setTimeout(() => {
@@ -530,7 +537,7 @@ export default function Browse() {
             )}
 
             {/* Results Count */}
-            {(hasAppliedFilters || searchQuery.length > 0) && filteredArtists && filteredArtists.length > 0 && (
+            {filteredArtists && filteredArtists.length > 0 && (
               <div ref={resultsRef} className="mb-4 scroll-mt-4">
                 <p className="text-sm text-muted-foreground">
                   Showing <strong>{filteredArtists.length}</strong> profile{filteredArtists.length !== 1 ? "s" : ""}
@@ -558,7 +565,7 @@ export default function Browse() {
             )}
 
             {/* Artists Grid */}
-            {!artistsLoading && (hasAppliedFilters || searchQuery.length > 0) && filteredArtists && filteredArtists.length > 0 && (
+            {!artistsLoading && filteredArtists && filteredArtists.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
                 {paginatedArtists?.map(artist => (
                   <Link key={artist.id} href={`/artist/${toSlug(artist.artistName || '')}`}>
@@ -679,41 +686,17 @@ export default function Browse() {
               </div>
             )}
 
-            {!artistsLoading && (hasAppliedFilters || searchQuery.length > 0) && artistTotalPages > 1 && (
+            {!artistsLoading && artistTotalPages > 1 && (
               <nav className="flex items-center justify-center gap-3 mt-6" aria-label="Artist results pagination">
-                <Button type="button" variant="outline" size="sm" onClick={() => setArtistPage(page => Math.max(1, page - 1))} disabled={artistPage === 1}>
-                  Previous
-                </Button>
+                {artistPage > 1 ? <Button variant="outline" size="sm" asChild><Link rel="prev" href={artistPageHref(artistPage - 1)}>Previous</Link></Button> : <span aria-disabled="true" className="text-sm text-muted-foreground">Previous</span>}
                 <span className="text-sm text-muted-foreground" aria-live="polite">Page {artistPage} of {artistTotalPages}</span>
-                <Button type="button" variant="outline" size="sm" onClick={() => setArtistPage(page => Math.min(artistTotalPages, page + 1))} disabled={artistPage === artistTotalPages}>
-                  Next
-                </Button>
+                {artistPage < artistTotalPages ? <Button variant="outline" size="sm" asChild><Link rel="next" href={artistPageHref(artistPage + 1)}>Next</Link></Button> : <span aria-disabled="true" className="text-sm text-muted-foreground">Next</span>}
               </nav>
             )}
 
-            {/* Initial State - No search/filter applied yet */}
-            {!hasAppliedFilters && searchQuery.length === 0 && (
-              <div className="text-center py-16">
-                <Search className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-                <h3 className="text-lg font-semibold text-foreground mb-2">
-                  {talentTypeFilter === 'all' ? 'Search for Talent' : `Search for ${getTalentTypePluralLabel(talentTypeFilter)}`}
-                </h3>
-                <p className="text-muted-foreground text-sm max-w-md mx-auto">
-                  {talentTypeFilter === 'artist' || talentTypeFilter === 'all'
-                    ? 'Use the search bar above or open Filters to find talent by genre, location, availability, and more.'
-                    : talentTypeFilter === 'visual_artist'
-                    ? 'Use the search bar above or open Filters to find visual artists by discipline, location, availability, and more.'
-                    : talentTypeFilter === 'author_writer'
-                    ? 'Use the search bar above or open Filters to find authors and writers by genre, location, availability, and more.'
-                    : talentTypeFilter === 'athlete'
-                    ? 'Use the search bar above or open Filters to find athletes by sport, location, and availability.'
-                    : `Use the search bar above or open Filters to find ${getTalentTypePluralLabel(talentTypeFilter).toLowerCase()} by location, availability, and more.`
-                  }
-                </p>
-              </div>
-            )}
+            {artistsError && <p role="alert" className="py-8 text-center">Profiles could not be loaded. <button onClick={() => refetchArtists()} className="underline">Try again</button>.</p>}
             {/* No Results */}
-            {(hasAppliedFilters || searchQuery.length > 0) && !artistsLoading && filteredArtists && filteredArtists.length === 0 && (
+            {!artistsError && !artistsLoading && filteredArtists && filteredArtists.length === 0 && (
               <div ref={noResultsRef} className="text-center py-16">
                 <Music className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-50" />
                 <h3 className="text-lg font-semibold text-foreground mb-2">No Artists Found</h3>
@@ -877,18 +860,8 @@ export default function Browse() {
               </div>
             )}
 
-            {/* Initial State - No search/filter applied yet */}
-            {!hasVenueSearched && (
-              <div className="text-center py-16">
-                <Search className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-                <h3 className="text-lg font-semibold text-foreground mb-2">Search for Venues</h3>
-                <p className="text-muted-foreground text-sm max-w-md mx-auto">
-                  Use the search bar above or filters to find venues by name, location, type, or capacity.
-                </p>
-              </div>
-            )}
-
-            {hasVenueSearched && !venuesLoading && sortedVenues.length > 0 && (
+            {venuesError && <p role="alert" className="py-8 text-center">Venues could not be loaded. <button onClick={() => refetchVenues()} className="underline">Try again</button>.</p>}
+            {!venuesError && !venuesLoading && sortedVenues.length > 0 && (
               <>
                 <div className="mb-4">
                   <p className="text-sm text-muted-foreground">
@@ -912,7 +885,7 @@ export default function Browse() {
               </>
             )}
 
-            {hasVenueSearched && !venuesLoading && sortedVenues.length === 0 && (
+            {!venuesError && !venuesLoading && sortedVenues.length === 0 && (
               <div className="text-center py-16">
                 <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-50" />
                 <h3 className="text-lg font-semibold text-foreground mb-2">No Venues Found</h3>
@@ -926,10 +899,9 @@ export default function Browse() {
           <TabsContent value="events" className="mt-0">
             <div className="text-center py-16">
               <Calendar className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-              <h3 className="text-lg font-semibold text-foreground mb-2">No Events Available</h3>
-              <p className="text-muted-foreground text-sm max-w-md mx-auto">
-                Sorry, there are no events scheduled at this time. Check back soon for upcoming performances and shows.
-              </p>
+              <h2 className="text-lg font-semibold text-foreground mb-2">Explore upcoming events</h2>
+              <p className="text-muted-foreground text-sm max-w-md mx-auto mb-4">See published events, dates, locations and ticket details in the public event directory.</p>
+              <Button asChild><Link href="/events">Browse events</Link></Button>
             </div>
           </TabsContent>
         </Tabs>

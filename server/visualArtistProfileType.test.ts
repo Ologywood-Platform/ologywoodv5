@@ -64,7 +64,8 @@ describe('Visual Artist profile type', () => {
     const portfolio = read('client/src/components/VideoPortfolioManager.tsx');
 
     expect(browse).toContain('TALENT_TYPE_OPTIONS.map');
-    expect(browse).toContain("talentTypeFilter === 'visual_artist'");
+    expect(browse).toContain("(artist as any).talentType === 'visual_artist'");
+    expect(browse).toContain('artistTalentType !== talentTypeFilter');
     expect(filters).toContain("talentType === 'visual_artist'");
     expect(filters).toContain('VISUAL_ART_DISCIPLINES');
     expect(profile).toContain('getTalentTypeLabel');

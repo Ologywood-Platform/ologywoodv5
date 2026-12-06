@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { eventSearchPattern, normalizeEventSearchQuery } from '../shared/eventSearch';
+import { readArtistFilters } from '../shared/discoveryParams';
 import { discoveryMatchScore } from './routers/discoverySearch';
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
@@ -60,8 +61,8 @@ describe('event artist-name search', () => {
     const browse = source('client/src/pages/Browse.tsx');
     const router = source('server/routers.ts');
     expect(browse).toContain("name.startsWith(q)");
-    expect(browse).toContain("state?: string");
-    expect(browse).toContain("region?: string");
+    expect(browse).toContain('readArtistFilters');
+    expect(readArtistFilters(new URLSearchParams('state=NY&region=northeast&verifiedOnly=1'))).toEqual({ state: 'NY', region: 'northeast', verifiedOnly: true });
     expect(browse).toContain("filters.state");
     expect(browse).toContain("filters.region");
     expect(router).toContain("verifiedOnly: z.boolean().optional()");

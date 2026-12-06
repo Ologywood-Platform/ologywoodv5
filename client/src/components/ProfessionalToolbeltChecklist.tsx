@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
+import { TOOLBELT_GUIDE_SLUGS } from "@shared/professionalGuides";
 
 const STORAGE_KEY = "ologywood-professional-toolbelt-progress-v2";
 
@@ -75,7 +76,7 @@ export default function ProfessionalToolbeltChecklist() {
           <div key={item.id} className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 hover:bg-purple-50">
             <input id={`toolbelt-check-${item.id}`} type="checkbox" checked={Boolean(completed[item.id])} onChange={() => toggle(item.id)} className="mt-1 h-4 w-4 accent-purple-600" />
             <label htmlFor={`toolbelt-check-${item.id}`} className="flex-1 cursor-pointer text-sm leading-6 text-gray-700">{item.label}</label>
-            <Link href={`/help?article=${item.guide}`} className="shrink-0 text-xs font-semibold text-purple-700 underline underline-offset-2 hover:text-purple-900">Guide</Link>
+            <Link href={TOOLBELT_GUIDE_SLUGS[item.guide] ? `/guides/${TOOLBELT_GUIDE_SLUGS[item.guide]}` : `/help?article=${item.guide}`} className="shrink-0 text-xs font-semibold text-purple-700 underline underline-offset-2 hover:text-purple-900">Guide</Link>
           </div>
         ))}
       </div>

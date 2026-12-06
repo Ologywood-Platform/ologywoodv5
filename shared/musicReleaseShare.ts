@@ -1,3 +1,5 @@
+import { seoDescription } from './seo';
+
 export const MUSIC_RELEASE_PUBLIC_ORIGIN = 'https://www.ologywood.com';
 export function musicReleasePath(title: string, id: number): string {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid music release ID');
@@ -13,6 +15,11 @@ export type MusicShareDetails = { id: number; title: string; artistName: string;
 export function musicReleasePrice(details: Pick<MusicShareDetails, 'priceInCents' | 'currency' | 'allowPayWhatYouWant'>): string {
   const currency = /^[A-Za-z]{3}$/.test(details.currency || '') ? details.currency!.toUpperCase() : 'USD';
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(details.priceInCents / 100) + (details.allowPayWhatYouWant ? ' or more' : '');
+}
+export function musicReleaseSeoDescription(details: MusicShareDetails): string {
+  const fallback = `Preview ${details.title} by ${details.artistName} and support independent music directly on OlogyWood.`;
+  const price = Number.isSafeInteger(details.priceInCents) && details.priceInCents >= 0 ? `${musicReleasePrice(details)}. ` : '';
+  return seoDescription(`${price}${details.description || fallback}`, fallback);
 }
 export function musicReleaseShareDetails(item: MusicShareDetails) {
   const url = MUSIC_RELEASE_PUBLIC_ORIGIN + musicReleasePath(item.title, item.id);

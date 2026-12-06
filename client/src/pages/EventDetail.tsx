@@ -62,9 +62,11 @@ export default function EventDetail() {
   // Set SEO meta tags for the event
   useEffect(() => {
     if (event) {
-      setMetaTags(pageMetaTags.eventDetail(event.eventTitle, resolvedEventId, undefined, event.description || undefined));
+      setMetaTags(pageMetaTags.eventDetail(event.eventTitle, resolvedEventId, event.coverImageUrl || undefined, event.description || undefined, event.location));
+    } else if (!isLoading) {
+      setMetaTags({ title: 'Event not found | OlogyWood', description: 'This event is unavailable. Explore other live events, performances, and experiences on OlogyWood.', noindex: true });
     }
-  }, [event, eventId]);
+  }, [event, isLoading, idParam, resolvedEventId]);
 
   const handleSaveEvent = async () => {
     if (!isAuthenticated) {

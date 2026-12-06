@@ -24,6 +24,28 @@ import { setMetaTags, pageMetaTags } from '@/utils/seoMeta';
 import { toSlug } from '@/lib/slugify';
 import { dateOnlyTimestamp, formatDateOnly } from '@shared/dateOnly';
 
+// Legacy rows may contain plain text; current rows store a day-keyed schedule.
+// Render only validated scalar values, never JSON objects as React children.
+export function publicOperatingHours(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
+  const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  return days.flatMap(day => {
+    const entry = (value as Record<string, unknown>)[day];
+    if (!entry || typeof entry !== 'object') return [];
+    const { closed, open, close } = entry as Record<string, unknown>;
+    const label = day.slice(0, 3).replace(/^./, char => char.toUpperCase());
+    if (closed === true) return [`${label}: Closed`];
+    const time = (input: unknown) => {
+      if (typeof input !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input)) return null;
+      const hour = Number(input.slice(0, 2));
+      return `${hour % 12 || 12}:${input.slice(3)} ${hour >= 12 ? 'PM' : 'AM'}`;
+    };
+    const start = time(open), end = time(close);
+    return start && end ? [`${label}: ${start} - ${end}`] : [];
+  }).join('\n');
+}
+
 export default function VenueProfile() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
@@ -41,6 +63,7 @@ export default function VenueProfile() {
   const venueProfile = isNumericId ? venueById : venueBySlug;
   const isLoading = isNumericId ? loadingById : loadingBySlug;
   const resolvedVenueId = venueProfile?.id || venueId;
+  const operatingHoursText = publicOperatingHours(venueProfile?.operatingHours);
 
   const { data: venueReviews } = trpc.venueReview.getByVenue.useQuery({ venueId: resolvedVenueId }, { enabled: resolvedVenueId > 0 });
   const { data: averageRating } = trpc.venueReview.getAverageRating.useQuery({ venueId: resolvedVenueId }, { enabled: resolvedVenueId > 0 });
@@ -57,9 +80,11 @@ export default function VenueProfile() {
   // Set SEO meta tags when venue data loads
   useEffect(() => {
     if (venueProfile) {
-      setMetaTags(pageMetaTags.venueProfile(venueProfile.organizationName || 'Venue', resolvedVenueId));
+      setMetaTags({ ...pageMetaTags.venueProfile(venueProfile.organizationName || 'Venue', resolvedVenueId, venueProfile.profilePhotoUrl || undefined, venueProfile.bio, venueProfile.location), noindex: venueProfile.isListed === false });
+    } else if (!isLoading) {
+      setMetaTags({ title: 'Venue not found | OlogyWood', description: 'This venue profile is unavailable. Browse venues and discover other event spaces on OlogyWood.', noindex: true });
     }
-  }, [venueProfile, venueId]);
+  }, [venueProfile, isLoading, id]);
 
   const [respondingTo, setRespondingTo] = useState<number | null>(null);
   const [responseText, setResponseText] = useState('');
@@ -299,12 +324,12 @@ export default function VenueProfile() {
                     </div>
                   </div>
                 )}
-                {(venueProfile as any)?.operatingHours && (
+                {operatingHoursText && (
                   <div className="flex items-center gap-3">
                     <Clock className="h-5 w-5 text-primary" />
                     <div>
                       <p className="text-sm font-semibold">Operating Hours</p>
-                      <p className="text-sm text-muted-foreground">{(venueProfile as any).operatingHours}</p>
+                      <p className="text-sm text-muted-foreground whitespace-pre-line">{operatingHoursText}</p>
                     </div>
                   </div>
                 )}

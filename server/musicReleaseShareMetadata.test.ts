@@ -24,7 +24,9 @@ vi.mock('./services/musicReleasePublicService', () => ({
 }));
 
 import ogImageProxyRouter from './middleware/ogImageProxy';
-import { ogTagMiddleware } from './middleware/ogTags';
+import { seoRepository, seoRequest, htmlMeta } from './testSupport/seoPipeline';
+import { musicReleasePrice } from '../shared/musicReleaseShare';
+vi.mock('./db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
 
 const release = {
   id: 42,
@@ -45,79 +47,64 @@ const release = {
   totalSales: 9,
 };
 
-function response() {
-  const res: any = { statusCode: 200, body: '' };
-  res.status = vi.fn((code: number) => { res.statusCode = code; return res; });
-  res.set = vi.fn(() => res);
-  res.send = vi.fn((body: string) => { res.body = body; return res; });
-  return res;
-}
-
-function crawlerRequest(path: string, method = 'GET'): any {
-  return {
-    path,
-    method,
-    headers: { 'user-agent': 'facebookexternalhit/1.1' },
-    // Deliberately hostile values must not influence release canonical metadata.
-    get: (name: string) => name.toLowerCase() === 'host' ? 'attacker.invalid' : '',
-  };
-}
-
 describe('public music single crawler metadata', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.env.BASE_URL = 'https://attacker.invalid';
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+  beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('BASE_URL', 'https://attacker.invalid'); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   it('uses the numeric ID to canonicalize an old slug and escapes all public metadata', async () => {
-    mocks.getPublicMusicSingle.mockResolvedValue(release);
-    const res = response();
-
-    await ogTagMiddleware()(crawlerRequest('/music/old-stale-title-42'), res, vi.fn());
-
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toContain('https://www.ologywood.com/music/current-title-more-42');
-    expect(res.body).toContain('https://www.ologywood.com/api/og-image/music/42');
-    expect(res.body).not.toContain('attacker.invalid');
-    expect(res.body).toContain('Current &lt;Title&gt; &amp; More');
-    expect(res.body).toContain('A &lt;Artist&gt; &amp; Co');
-    expect(res.body).toContain('Description with &lt;markup&gt; &amp; quotes &quot;here&quot;.');
-    expect(res.body).toContain('$2.99 or more');
-    expect(res.body).not.toContain('signed.example.test');
-    expect(res.body).not.toMatch(/<audio\b/i);
-    expect(res.body).not.toContain('audioFileKey');
-    expect(res.body).not.toContain('previewFileKey');
+    // Public DTO: covers are represented by the public proxy, not a signed storage URL.
+    const publicRelease = { ...release, coverArtUrl: '/api/og-image/music/42' };
+    const repo = seoRepository({ music: vi.fn().mockResolvedValue(publicRelease) });
+    const res = await seoRequest('/music/old-stale-title-42', repo);
+    expect(repo.music).toHaveBeenCalledWith(42);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('https://www.ologywood.com/music/current-title-more-42');
+    expect(res.text).toContain('https://www.ologywood.com/api/og-image/music/42');
+    expect(res.text).not.toContain('attacker.invalid');
+    expect(res.text).toContain('Current &lt;Title&gt; &amp; More');
+    expect(res.text).toContain('A &lt;Artist&gt; &amp; Co');
+    const description = htmlMeta(res.text, 'og:description')!;
+    expect(description).toContain('Description with &amp; quotes &quot;here&quot;.');
+    const plainDescription = description.replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    expect(plainDescription.length).toBeGreaterThanOrEqual(50);
+    expect(plainDescription.length).toBeLessThanOrEqual(160);
+    expect(description).not.toContain('&lt;markup&gt;');
+    expect(res.text).not.toContain('<markup>');
+    const recording = [...res.text.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+      .map(match => JSON.parse(match[1])).find(data => data['@type'] === 'MusicRecording');
+    expect(recording?.offers).toEqual(expect.objectContaining({ price: '2.99', priceCurrency: 'USD' }));
+    expect(musicReleasePrice(release)).toBe('$2.99 or more');
+    expect(res.text).toContain('$2.99 or more');
+    expect(res.text).not.toContain('signed.example.test');
+    expect(res.text).not.toMatch(/<audio\b/i);
+    expect(res.text).not.toContain('audioFileKey');
+    expect(res.text).not.toContain('previewFileKey');
   });
 
   it('serves generic 404 responses for malformed, missing, and private release identifiers', async () => {
-    const malformed = response();
-    await ogTagMiddleware()(crawlerRequest('/music/0'), malformed, vi.fn());
-    expect(malformed.statusCode).toBe(404);
-    expect(malformed.body).toBe('Not found');
-    expect(mocks.getPublicMusicSingle).not.toHaveBeenCalled();
-
-    mocks.getPublicMusicSingle.mockResolvedValue(null);
-    const missing = response();
-    await ogTagMiddleware()(crawlerRequest('/music/no-longer-public-42'), missing, vi.fn());
-    expect(missing.statusCode).toBe(404);
-    expect(missing.body).toBe('Not found');
-    expect(missing.body).not.toContain('draft');
+    const repo = seoRepository();
+    const malformed = await seoRequest('/music/0', repo);
+    expect(malformed.status).toBe(404);
+    expect(malformed.headers['x-robots-tag']).toContain('noindex');
+    expect(repo.music).not.toHaveBeenCalled();
+    const missing = await seoRequest('/music/no-longer-public-42', repo);
+    expect(missing.status).toBe(404);
+    expect(missing.text).toContain('Page not found');
+    expect(missing.text).not.toContain('draft');
+    expect(missing.text).not.toContain('rel="canonical"');
   });
 
   it('fails closed with 503 for a source outage but does not intercept non-GET/HEAD methods', async () => {
-    mocks.getPublicMusicSingle.mockRejectedValue(new mocks.Unavailable());
-    const outage = response();
-    await ogTagMiddleware()(crawlerRequest('/music/title-42'), outage, vi.fn());
-    expect(outage.statusCode).toBe(503);
-    expect(outage.body).toBe('Service unavailable');
-
-    const next = vi.fn();
-    await ogTagMiddleware()(crawlerRequest('/music/title-42', 'POST'), response(), next);
-    expect(next).toHaveBeenCalledOnce();
+    const repo = seoRepository({ music: vi.fn().mockRejectedValue(new mocks.Unavailable()) });
+    const outage = await seoRequest('/music/title-42', repo);
+    expect(outage.status).toBe(503);
+    expect(outage.headers['retry-after']).toBe('60');
+    expect(outage.text).not.toContain('noindex');
+    expect(outage.text).not.toContain('audioFileKey');
+    vi.mocked(repo.music).mockClear();
+    const post = await seoRequest('/music/title-42', repo, 'facebookexternalhit', 'POST');
+    expect(post.text).toBe('normal app route');
+    expect(repo.music).not.toHaveBeenCalled();
   });
 });
 

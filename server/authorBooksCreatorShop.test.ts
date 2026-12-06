@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('./db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
+import { seoHtml, seoRepository, htmlMeta } from './testSupport/seoPipeline';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -136,12 +138,12 @@ describe('Secure Creator Shop book commerce', () => {
     expect(orders).toContain("inArray(merchOrders.paymentStatus, ['paid', 'refunded'])");
   });
 
-  it('shows books as a first-class Creator Shop category and buyer download', () => {
+  it('shows books as a first-class Creator Shop category and buyer download', async () => {
     const manager = read('client/src/components/MerchManager.tsx');
     const item = read('client/src/pages/MerchItem.tsx');
     const display = read('client/src/components/MerchDisplay.tsx');
     const orders = read('client/src/pages/MerchOrders.tsx');
-    const social = read('server/middleware/ogTags.ts');
+    const social = await seoHtml('/merch/creator-book-42', seoRepository({ merch: vi.fn().mockResolvedValue({ id: 42, title: 'Creator Book', sellerName: 'OlogyWood Creator', productCategory: 'book', bookFormat: 'ebook', description: 'A creator-owned book sold directly to independent readers and fans.' }) }));
 
     expect(manager).toContain('Creator Shop');
     expect(manager).toContain('Paperback, hardcover, or securely delivered eBook.');
@@ -149,9 +151,9 @@ describe('Secure Creator Shop book commerce', () => {
     expect(item).toContain('OlogyWood processes payment and provides purchase-authorized access');
     expect(display).toContain('Books & Creator Shop');
     expect(orders).toContain('Download eBook');
-    expect(social).toContain("const sellerName = seller?.name || 'OlogyWood Creator'");
-    expect(social).toContain('Cover of ${item.title} by ${sellerName}');
-    expect(social).not.toContain('ebookFileKey');
+    expect(htmlMeta(social.html, 'og:title')).toContain('OlogyWood Creator');
+    expect(htmlMeta(social.html, 'og:image:alt')).toBe('Cover of Creator Book by OlogyWood Creator');
+    expect(social.html).not.toContain('ebookFileKey');
   });
 
   it('supports explicit preorder status without coupling it to inventory', () => {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'wouter';
 import { ArrowLeft, BookOpen, Download, ExternalLink, FileText, ImageIcon, MapPin, Package, Share2, ShoppingCart, Truck } from 'lucide-react';
 import SiteHeader from '@/components/SiteHeader';
@@ -9,6 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { trpc } from '@/lib/trpc';
+import { setMetaTags } from '@/utils/seoMeta';
+import { SEO_ORIGIN, seoDescription } from '@shared/seo';
+import { merchUrl } from '@/lib/slugify';
 
 function formatExpectedDate(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -31,6 +34,20 @@ export default function MerchItem() {
     { itemId },
     { enabled: itemId > 0 },
   );
+
+  useEffect(() => {
+    if (item) {
+      setMetaTags({
+        title: `${item.title} | ${item.sellerName} | OlogyWood`,
+        description: seoDescription(item.description, `Shop ${item.title} by ${item.sellerName} on OlogyWood. ${item.priceDisplay || ''}`),
+        canonical: SEO_ORIGIN + merchUrl(item.title, item.id),
+        ogImage: item.imageUrls?.[0] || undefined,
+        ogType: 'product',
+      });
+    } else if (!isLoading || itemId <= 0) {
+      setMetaTags({ title: 'Product not found | OlogyWood', description: 'This Creator Shop product is unavailable. Discover other independent creators and products on OlogyWood.', noindex: true });
+    }
+  }, [item, isLoading, itemId, slug]);
 
   if (isLoading) {
     return <><SiteHeader /><main className="min-h-[620px] flex items-center justify-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-purple-200 border-t-purple-700" /></main></>;

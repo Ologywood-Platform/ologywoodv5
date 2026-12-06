@@ -587,7 +587,7 @@ export const appRouter = router({
       }),
     
     getProfileBySlug: publicProcedure
-      .input(z.object({ slug: z.string().trim().min(1).max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i, 'Invalid artist slug') }).strict())
+      .input(z.object({ slug: z.string().trim().min(1).max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*-?$/i, 'Invalid artist slug') }).strict())
       .query(async ({ input }) => {
         const database = await db.getDb();
         if (!database) return null;
@@ -597,8 +597,8 @@ export const appRouter = router({
           .from(artistProfiles);
         const slug = input.slug.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
         const found = allArtists.find(a => {
-          const aSlug = a.artistName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-          return aSlug === slug;
+          const aSlug = a.artistName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').substring(0, 60);
+          return aSlug.replace(/-+$/, '') === slug;
         });
         if (!found) return null;
         return (await db.getArtistProfileById(found.id)) ?? null;

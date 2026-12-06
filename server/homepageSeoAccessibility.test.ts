@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { SEO_HOME_DESCRIPTION, SEO_HOME_TITLE, SEO_ORIGIN, getStaticSeo } from '../shared/seo';
+import { pageMetaTags } from '../client/src/utils/seoMeta';
 
-const seoSource = readFileSync(resolve(process.cwd(), 'client/src/utils/seoMeta.ts'), 'utf8');
 const homeSource = readFileSync(resolve(process.cwd(), 'client/src/pages/Home.tsx'), 'utf8');
 const homeCssSource = readFileSync(resolve(process.cwd(), 'client/src/pages/Home.css'), 'utf8');
 const auditedPageSources = [
@@ -15,17 +16,22 @@ const auditedPageSources = [
   'client/src/pages/VenueDashboard.tsx',
 ].map(file => ({ file, source: readFileSync(resolve(process.cwd(), file), 'utf8') }));
 
-function extractHomeDescription() {
-  const match = seoSource.match(/home:\s*\{[\s\S]*?description:\s*'([^']+)'/);
-  if (!match?.[1]) throw new Error('Homepage SEO description was not found');
-  return match[1];
-}
-
 describe('homepage SEO accessibility', () => {
-  it('keeps the homepage description between 50 and 160 characters', () => {
-    const description = extractHomeDescription();
+  it('uses the approved shared homepage metadata with bounded title and description', () => {
+    const shared = getStaticSeo('/');
+    expect(shared).not.toBeNull();
+    expect(SEO_HOME_TITLE).toBe('Book Independent Artists & Live Talent | OlogyWood');
+    expect(SEO_HOME_DESCRIPTION).toBe('Discover independent artists, book live talent, manage riders and contracts, and sell music, tickets and merch with OlogyWood.');
+    expect(pageMetaTags.home.title).toBe(shared!.title);
+    expect(pageMetaTags.home.title).toBe(SEO_HOME_TITLE);
+    expect(pageMetaTags.home.title.length).toBeGreaterThanOrEqual(30);
+    expect(pageMetaTags.home.title.length).toBeLessThanOrEqual(60);
+    expect(pageMetaTags.home.description).toBe(shared!.description);
+    const description = pageMetaTags.home.description;
+    expect(description).toBe(SEO_HOME_DESCRIPTION);
     expect(description.length).toBeGreaterThanOrEqual(50);
     expect(description.length).toBeLessThanOrEqual(160);
+    expect(pageMetaTags.home.ogUrl).toBe(`${SEO_ORIGIN}/`);
   });
 
   it('provides descriptive alt text for every homepage image', () => {

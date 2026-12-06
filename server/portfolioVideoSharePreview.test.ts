@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('./db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
+import { seoHtml, seoRepository, htmlMeta } from './testSupport/seoPipeline';
 import {
   portfolioVideoDescription,
   portfolioVideoPath,
@@ -23,7 +25,7 @@ describe('portfolio video share URLs', () => {
 });
 
 describe('portfolio video social preview integration', () => {
-  const middleware = projectFile('server/middleware/ogTags.ts');
+  const repositorySource = projectFile('server/services/publicSeoData.ts');
   const imageProxy = projectFile('server/middleware/ogImageProxy.ts');
   const router = projectFile('server/routers.ts');
   const app = projectFile('client/src/App.tsx');
@@ -32,12 +34,14 @@ describe('portfolio video social preview integration', () => {
   const shareButton = projectFile('client/src/components/ShareVideoButton.tsx');
   const onboarding = projectFile('client/src/components/OnboardingTour.tsx');
 
-  it('serves active-only crawler metadata with the persisted thumbnail proxy', () => {
-    expect(middleware).toContain('portfolioVideoMatch');
-    expect(middleware).toContain("eq(videoPortfolio.status, 'active')");
-    expect(middleware).toContain("getOgImageUrl(video.thumbnailUrl, 'portfolio-video'");
-    expect(middleware).toContain("type: 'video.other'");
-    expect(middleware).toContain('Thumbnail for ${video.title} by ${video.artistName}');
+  it('serves active-only crawler metadata with the persisted thumbnail proxy', async () => {
+    const { status, html } = await seoHtml('/portfolio-video/old-title-2', seoRepository({ video: vi.fn().mockResolvedValue({ id: 2, title: 'Video test', artistName: 'Adonis', category: 'highlights', thumbnailUrl: 'https://cdn.example.com/thumbnail.jpg' }) }));
+    expect(status).toBe(200);
+    expect(repositorySource).toContain("eq(videoPortfolio.status, 'active')");
+    expect(htmlMeta(html, 'og:image')).toBe('https://www.ologywood.com/api/og-image/portfolio-video/2');
+    expect(htmlMeta(html, 'og:type')).toBe('video.other');
+    expect(htmlMeta(html, 'og:image:alt')).toBe('Thumbnail for Video test by Adonis');
+    expect((await seoHtml('/portfolio-video/private-999', seoRepository())).status).toBe(404);
   });
 
   it('converts active video thumbnails to 1200x630 JPEG and keeps a branded fallback', () => {
@@ -59,7 +63,7 @@ describe('portfolio video social preview integration', () => {
   });
 
   it('uses video-specific links for profile, social, email, text, and device sharing', () => {
-    expect(profile).toContain('portfolioVideoUrl(window.location.origin, activeVideo.title, activeVideo.id)');
+    expect(profile).toContain('portfolioVideoUrl(SEO_ORIGIN, activeVideo.title, activeVideo.id)');
     expect(profile).not.toContain('?clip=${encodeURIComponent(activeVideo.title)}');
     expect(shareButton).toContain('portfolioVideoUrl(window.location.origin, videoTitle, videoId)');
     expect(shareButton).toContain("case 'email'");

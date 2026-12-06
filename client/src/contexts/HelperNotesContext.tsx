@@ -11,14 +11,27 @@ const HelperNotesContext = createContext<HelperNotesContextType>({
 });
 
 export function HelperNotesProvider({ children }: { children: ReactNode }) {
-  const [showHelperNotes, setShowHelperNotes] = useState(() => {
-    const stored = localStorage.getItem('ologywood_helper_notes');
-    return stored === null ? true : stored === 'true';
-  });
+  const [showHelperNotes, setShowHelperNotes] = useState(true);
+  const [preferenceLoaded, setPreferenceLoaded] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('ologywood_helper_notes', String(showHelperNotes));
-  }, [showHelperNotes]);
+    try {
+      const stored = localStorage.getItem('ologywood_helper_notes');
+      if (stored !== null) setShowHelperNotes(stored === 'true');
+    } catch {
+      // Keep the deterministic default when storage is unavailable.
+    }
+    setPreferenceLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!preferenceLoaded) return;
+    try {
+      localStorage.setItem('ologywood_helper_notes', String(showHelperNotes));
+    } catch {
+      // The preference remains usable without browser persistence.
+    }
+  }, [showHelperNotes, preferenceLoaded]);
 
   const toggleHelperNotes = () => setShowHelperNotes((prev) => !prev);
 

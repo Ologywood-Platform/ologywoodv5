@@ -1,88 +1,53 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
+import { describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ getDb: vi.fn() }));
 vi.mock('./db', () => ({ getDb: mocks.getDb }));
-import { ogTagMiddleware } from './middleware/ogTags';
-
-const title = 'Your Talent. Your Platform. Your Next Opportunity.';
-const image = 'https://www.ologywood.com/manus-storage/ologywood-platform-og-2026-10-10_b5a657bf.png';
-const source = (name: string) => readFileSync(resolve(import.meta.dirname, '..', name), 'utf8');
-
-async function request(path: string, userAgent: string) {
-  let html = '';
-  const next = vi.fn();
-  const response: any = {
-    status: vi.fn().mockReturnThis(),
-    set: vi.fn().mockReturnThis(),
-    send: vi.fn((value: string) => { html = value; }),
-  };
-  await ogTagMiddleware()({ path, headers: { 'user-agent': userAgent }, get: () => 'www.ologywood.com' } as any, response, next);
-  return { html, next, response };
-}
-
-function dbRows(rows: unknown[]) {
-  const query: any = {};
-  for (const key of ['select', 'from', 'where']) query[key] = vi.fn(() => query);
-  query.limit = vi.fn(async () => rows);
-  return query;
-}
-
-beforeEach(() => vi.clearAllMocks());
+import { seoHtml, seoRepository, seoRequest, htmlMeta } from './testSupport/seoPipeline';
+import { SEO_DEFAULT_IMAGE, SEO_HOME_TITLE, SEO_HOME_DESCRIPTION, getStaticSeo } from '../shared/seo';
+import { pageMetaTags } from '../client/src/utils/seoMeta';
 
 describe('Homepage-aligned platform sharing', () => {
-  for (const bot of ['facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'WhatsApp', 'Discordbot', 'iMessageLinkPreview']) {
-    it(`serves current large-image metadata to ${bot} without database work`, async () => {
-      const { html, next, response } = await request('/', bot);
-      expect(response.status).toHaveBeenCalledWith(200);
-      expect(html).toContain(`<meta property="og:title" content="${title}"`);
-      expect(html).toContain(`<meta property="og:image" content="${image}"`);
-      expect(html).toContain(`<meta property="og:image:secure_url" content="${image}"`);
-      expect(html).toContain(`<meta name="twitter:image" content="${image}"`);
-      expect(html).toContain('content="summary_large_image"');
-      expect(html).toContain('og:image:width" content="1200"');
-      expect(html).toContain('og:image:height" content="630"');
-      expect(html).toContain('Your Next Opportunity.');
-      expect(html).toContain('Creators own their audience.');
-      expect(next).not.toHaveBeenCalled();
-      expect(mocks.getDb).not.toHaveBeenCalled();
-    });
-  }
-
-  it('leaves ordinary homepage requests on the SPA route', async () => {
-    const { next, html } = await request('/', 'Mozilla/5.0');
-    expect(next).toHaveBeenCalledOnce();
-    expect(html).toBe('');
+  it.each(['facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'WhatsApp', 'Discordbot', 'iMessageLinkPreview'])('serves shared large-image metadata to %s using only repository fixtures', async bot => {
+    const repo = seoRepository();
+    const response = await seoRequest('/', repo, bot);
+    expect(response.status).toBe(200);
+    expect(htmlMeta(response.text, 'og:title')).toBe(SEO_HOME_TITLE.replace('&', '&amp;'));
+    expect(htmlMeta(response.text, 'og:description')).toBe(SEO_HOME_DESCRIPTION);
+    for (const tag of ['og:image', 'og:image:secure_url', 'twitter:image']) expect(htmlMeta(response.text, tag)).toBe(SEO_DEFAULT_IMAGE);
+    expect(htmlMeta(response.text, 'twitter:card')).toBe('summary_large_image');
+    expect(htmlMeta(response.text, 'og:image:width')).toBe('1200');
+    expect(htmlMeta(response.text, 'og:image:height')).toBe('630');
+    expect(repo.artists).toHaveBeenCalledOnce();
+    expect(repo.venues).toHaveBeenCalledOnce();
+    expect(mocks.getDb).not.toHaveBeenCalled();
   });
-
-  it('aligns static browser and all global fallback images with the versioned artwork', () => {
-    const files = ['client/index.html', 'client/src/utils/seoMeta.ts', 'client/src/hooks/useMetaTags.ts', 'server/middleware/ogTags.ts', 'server/middleware/ogMetaInjection.ts', 'server/middleware/ogImageProxy.ts', 'server/routes/ogPage.ts', 'server/_core/vite.ts'];
-    for (const file of files) {
-      expect(source(file), file).toContain(image);
-      expect(source(file), file).not.toContain('ologywood-social-preview-2026_af1c0d6d.png');
-    }
-    for (const file of ['client/index.html', 'client/src/utils/seoMeta.ts', 'client/src/hooks/useMetaTags.ts', 'server/middleware/ogTags.ts', 'server/routes/ogPage.ts']) {
-      expect(source(file), file).toContain(title);
-      expect(source(file), file).not.toContain('Build Your Brand. Grow Your Fans. Create More Opportunities.');
-    }
+  it('gives ordinary browsers the same substantive HTML and metadata as social crawlers', async () => {
+    const human = await seoRequest('/', seoRepository(), 'Mozilla/5.0');
+    const bot = await seoRequest('/', seoRepository(), 'Twitterbot');
+    expect(human.status).toBe(200);
+    expect(human.text).toBe(bot.text);
+    expect(human.text).toContain('<main>');
   });
-
+  it('aligns the shared static resolver, client preset and composed browser shell with versioned artwork', async () => {
+    expect(SEO_DEFAULT_IMAGE).toBe('https://www.ologywood.com/manus-storage/ologywood-platform-og-2026-10-10_b5a657bf.png');
+    expect(pageMetaTags.home.ogImage).toBe(SEO_DEFAULT_IMAGE);
+    expect(getStaticSeo('/')!.image).toBe(SEO_DEFAULT_IMAGE);
+    const { html } = await seoHtml('/');
+    expect(htmlMeta(html, 'og:image')).toBe(SEO_DEFAULT_IMAGE);
+    expect(htmlMeta(html, 'twitter:image')).toBe(SEO_DEFAULT_IMAGE);
+    expect(html).not.toContain('ologywood-social-preview-2026_af1c0d6d.png');
+  });
   it('preserves artist-specific photo and title instead of replacing them with the platform card', async () => {
-    mocks.getDb.mockResolvedValue(dbRows([{ id: 11, artistName: 'Example Artist', bio: 'Artist biography', genre: [], profilePhotoUrl: 'https://example.com/artist.png' }]));
-    const { html } = await request('/artist/11', 'Twitterbot');
-    expect(html).toContain('Example Artist | Book on Ologywood');
-    expect(html).toContain('/api/og-image/artist/11');
-    expect(html).not.toContain(image);
-    expect(html).not.toContain(title);
+    const response = await seoRequest('/artist/11', seoRepository({ artist: vi.fn().mockResolvedValue({ id: 11, artistName: 'Example Artist', bio: 'Artist biography', profilePhotoUrl: 'https://example.com/artist.png' }) }));
+    expect(htmlMeta(response.text, 'og:title')).toContain('Example Artist');
+    expect(htmlMeta(response.text, 'og:image')).toBe('https://www.ologywood.com/api/og-image/artist/11');
+    expect(htmlMeta(response.text, 'og:image')).not.toBe(SEO_DEFAULT_IMAGE);
+    expect(htmlMeta(response.text, 'og:title')).not.toBe(SEO_HOME_TITLE);
   });
-
   it('preserves venue-specific photo and title instead of replacing them with the platform card', async () => {
-    mocks.getDb.mockResolvedValue(dbRows([{ id: 4, organizationName: 'Example Venue', bio: 'Venue description', profilePhotoUrl: 'https://example.com/venue.png' }]));
-    const { html } = await request('/venue/4', 'LinkedInBot');
-    expect(html).toContain('Example Venue | Ologywood');
-    expect(html).toContain('/api/og-image/venue/4');
-    expect(html).not.toContain(image);
-    expect(html).not.toContain(title);
+    const response = await seoRequest('/venue/4', seoRepository({ venue: vi.fn().mockResolvedValue({ id: 4, organizationName: 'Example Venue', bio: 'Venue description', isListed: true, profilePhotoUrl: 'https://example.com/venue.png' }) }));
+    expect(htmlMeta(response.text, 'og:title')).toContain('Example Venue');
+    expect(htmlMeta(response.text, 'og:image')).toBe('https://www.ologywood.com/api/og-image/venue/4');
+    expect(htmlMeta(response.text, 'og:image')).not.toBe(SEO_DEFAULT_IMAGE);
+    expect(htmlMeta(response.text, 'og:title')).not.toBe(SEO_HOME_TITLE);
   });
 });

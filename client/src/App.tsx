@@ -74,6 +74,7 @@ const ArtistEarnings = lazy(() => import("./pages/ArtistEarnings"));
 const EarningsBreakdown = lazy(() => import("./pages/EarningsBreakdown"));
 const VenueInvoiceDashboard = lazy(() => import("./pages/VenueInvoiceDashboard"));
 const Help = lazy(() => import("./pages/Help"));
+const ProfessionalGuide = lazy(() => import("./pages/ProfessionalGuide"));
 const Following = lazy(() => import("./pages/Following"));
 const AdminPayouts = lazy(() => import("./pages/AdminPayouts"));
 const ArtistTaxReporting = lazy(() => import("./pages/ArtistTaxReporting"));
@@ -248,6 +249,7 @@ function Router() {
           <Route path="/earnings-dashboard">{() => <Redirect to="/earnings" />}</Route>
           <Route path="/venue-invoices" component={VenueInvoiceDashboard} />
           <Route path="/help" component={Help} />
+          <Route path="/guides/:slug" component={ProfessionalGuide} />
           <Route path="/admin" component={AdminDashboard} />
           <Route path="/admin/payouts" component={AdminPayouts} />
           <Route path="/admin/edu" component={EduAdmin} />

@@ -64,7 +64,7 @@ describe('Compact profile sections and complete photo gallery', () => {
     expect(profile).toContain('key={release.id}');
     expect(profile).toContain('data={releases.map((r: any) => buildMusicRecordingJsonLd');
     expect(profile).toContain('src={activeVideo.url}');
-    expect(profile).toContain('portfolioVideoUrl(window.location.origin, activeVideo.title, activeVideo.id)');
+    expect(profile).toContain('portfolioVideoUrl(SEO_ORIGIN, activeVideo.title, activeVideo.id)');
     expect(profile).toContain('<ContentReleasesDisplay artistProfileId={artist.id} />');
     expect(profile).not.toContain('release.reorder');
   });

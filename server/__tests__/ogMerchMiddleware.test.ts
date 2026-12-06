@@ -1,111 +1,32 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('../db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
+import { seoRepository, seoRequest, htmlMeta } from '../testSupport/seoPipeline';
 
-const { getDbMock } = vi.hoisted(() => ({
-  getDbMock: vi.fn(),
-}));
-
-vi.mock('../db', () => ({
-  getDb: getDbMock,
-}));
-
-import { ogTagMiddleware } from '../middleware/ogTags';
-
-function createResponse() {
-  const response: any = {
-    statusCode: 200,
-    body: '',
-    contentType: '',
-  };
-  response.status = vi.fn((code: number) => {
-    response.statusCode = code;
-    return response;
-  });
-  response.set = vi.fn((name: string, value: string) => {
-    if (name.toLowerCase() === 'content-type') response.contentType = value;
-    return response;
-  });
-  response.send = vi.fn((body: string) => {
-    response.body = body;
-    return response;
-  });
-  return response;
-}
-
-function createRequest(path: string): any {
-  return {
-    path,
-    protocol: 'https',
-    headers: {
-      'user-agent': 'facebookexternalhit/1.1',
-    },
-    get: (name: string) => {
-      if (name.toLowerCase() === 'user-agent') return 'facebookexternalhit/1.1';
-      if (name.toLowerCase() === 'host') return 'www.ologywood.com';
-      return '';
-    },
-  };
-}
-
-function createSelectChain(result: any[]) {
-  return {
-    from: vi.fn(() => ({
-      where: vi.fn(() => ({
-        limit: vi.fn(async () => result),
-      })),
-    })),
-  };
-}
-
-describe('merch product Open Graph middleware', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.env.BASE_URL = 'https://www.ologywood.com';
-  });
-
+describe('merch product Open Graph public SEO pipeline', () => {
   it('renders product image, creator, canonical URL, and native USD price metadata', async () => {
-    const product = {
-      id: 42,
-      userId: 7,
-      userType: 'artist',
-      title: 'Tour Hoodie',
-      description: 'Official limited-run tour hoodie.',
-      priceDisplay: '$45.00',
-      priceInCents: 4500,
-      imageUrls: ['https://cdn.example.com/tour-hoodie.webp'],
-      isActive: true,
-    };
-    const seller = { name: 'Adonis' };
-    let selectCall = 0;
-    getDbMock.mockResolvedValue({
-      select: vi.fn(() => createSelectChain(selectCall++ === 0 ? [product] : [seller])),
-    });
-
-    const response = createResponse();
-    const next = vi.fn();
-    await ogTagMiddleware()(createRequest('/merch/tour-hoodie-42'), response, next);
-
-    expect(next).not.toHaveBeenCalled();
-    expect(response.statusCode).toBe(200);
-    expect(response.contentType).toBe('text/html');
-    expect(response.body).toContain('<meta property="og:type" content="product" />');
-    expect(response.body).toContain('Tour Hoodie — $45.00 | Adonis');
-    expect(response.body).toContain('https://www.ologywood.com/api/og-image/merch/42');
-    expect(response.body).toContain('https://www.ologywood.com/merch/tour-hoodie-42');
-    expect(response.body).toContain('<meta property="product:price:amount" content="45.00" />');
-    expect(response.body).toContain('<meta property="product:price:currency" content="USD" />');
+    const repo = seoRepository({ merch: vi.fn().mockResolvedValue({
+      id: 42, title: 'Tour Hoodie', description: 'Official limited-run tour hoodie.',
+      priceDisplay: '$45.00', priceInCents: 4500, sellingMethod: 'ologywood', sellerName: 'Adonis',
+      imageUrls: ['https://cdn.example.com/tour-hoodie.webp'], isActive: true,
+    }) });
+    const response = await seoRequest('/merch/old-title-42', repo);
+    expect(repo.merch).toHaveBeenCalledWith(42);
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(htmlMeta(response.text, 'og:type')).toBe('product');
+    expect(htmlMeta(response.text, 'og:title')).toContain('Tour Hoodie');
+    expect(htmlMeta(response.text, 'og:title')).toContain('Adonis');
+    expect(response.text).toContain('https://www.ologywood.com/api/og-image/merch/42');
+    expect(response.text).toContain('https://www.ologywood.com/merch/tour-hoodie-42');
+    expect(htmlMeta(response.text, 'product:price:amount')).toBe('45.00');
+    expect(htmlMeta(response.text, 'product:price:currency')).toBe('USD');
   });
-
   it('does not render product metadata for an inactive or missing item', async () => {
-    getDbMock.mockResolvedValue({
-      select: vi.fn(() => createSelectChain([])),
-    });
-
-    const response = createResponse();
-    const next = vi.fn();
-    await ogTagMiddleware()(createRequest('/merch/private-shirt-999'), response, next);
-
-    expect(next).toHaveBeenCalledOnce();
-    expect(response.send).not.toHaveBeenCalled();
-    expect(response.body).toBe('');
+    const response = await seoRequest('/merch/private-shirt-999', seoRepository());
+    expect(response.status).toBe(404);
+    expect(response.headers['x-robots-tag']).toContain('noindex');
+    expect(response.text).not.toContain('content="product"');
+    expect(response.text).not.toContain('private-shirt');
+    expect(response.text).not.toContain('rel="canonical"');
   });
 });

@@ -168,7 +168,7 @@ export const venueRouter = router({
    * Get venue profile by slug (public)
    */
   getBySlug: publicProcedure
-    .input(z.object({ slug: z.string().trim().min(1).max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i, 'Invalid venue slug') }).strict())
+    .input(z.object({ slug: z.string().trim().min(1).max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*-?$/i, 'Invalid venue slug') }).strict())
     .query(async ({ input }) => {
       try {
         const database = await getDb();
@@ -179,8 +179,8 @@ export const venueRouter = router({
           .from(venueProfiles);
         const slug = input.slug.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
         const found = allVenues.find((v: any) => {
-          const vSlug = v.organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-          return vSlug === slug;
+          const vSlug = v.organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').substring(0, 60);
+          return vSlug.replace(/-+$/, '') === slug;
         });
         return found || null;
       } catch (error) {

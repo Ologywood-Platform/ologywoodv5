@@ -23,7 +23,8 @@ describe('production static cache policy', () => {
     expect(getStaticAssetCacheControl('/dist/public/robots.txt')).toBeNull();
   });
 
-  it('uses only a short cache for SPA fallback HTML', () => {
-    expect(SPA_SHELL_CACHE_CONTROL).toBe('public, max-age=60, stale-while-revalidate=300');
+  it('does not publicly cache per-route SSR or private fallback HTML', () => {
+    expect(SPA_SHELL_CACHE_CONTROL).toBe('private, no-cache, no-store, must-revalidate');
+    expect(SPA_SHELL_CACHE_CONTROL).not.toContain('public');
   });
 });

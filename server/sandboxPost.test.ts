@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('./db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
+import { seoHtml, seoRepository, htmlMeta } from './testSupport/seoPipeline';
 import {
   SANDBOX_POST_IMAGE_MIME_TYPES,
   SANDBOX_POST_MAX_CHARACTERS,
@@ -106,17 +108,18 @@ describe('Sandbox Post security and replacement', () => {
     expect(alertDialog).toContain('<AlertDialogOverlay className={overlayClassName} />');
   });
 
-  it('serves active-only Sandbox Post metadata before the generic artist route', () => {
-    const middleware = read('server/middleware/ogTags.ts');
+  it('serves active-only Sandbox Post metadata rather than generic artist metadata', async () => {
+    const repositorySource = read('server/services/publicSeoData.ts');
     const proxy = read('server/middleware/ogImageProxy.ts');
-    const sandboxIndex = middleware.indexOf('const sandboxPostMatch');
-    const artistIndex = middleware.indexOf('const artistMatch');
-    expect(sandboxIndex).toBeGreaterThan(-1);
-    expect(artistIndex).toBeGreaterThan(sandboxIndex);
-    expect(middleware).toContain("pathname.match(/^\\/artist\\/([^/]+)$/)");
-    expect(middleware).toContain("eq(sandboxPosts.status, 'active')");
-    expect(middleware).toContain('await ensureSandboxPostSchema(database)');
-    expect(middleware).toContain("getOgImageUrl(preferredImage, 'sandbox-post'");
+    const repo = seoRepository({ artist: vi.fn().mockResolvedValue({ id: 12, artistName: 'Dawud Anyabwile' }), sandbox: vi.fn().mockResolvedValue({ id: 81, content: 'Sketching the next chapter today.', mediaType: 'image', mediaUrl: 'https://cdn.example.com/post.jpg' }) });
+    const result = await seoHtml('/artist/dawud-anyabwile/sandbox', repo);
+    expect(result.status).toBe(200);
+    expect(htmlMeta(result.html, 'og:title')).toContain('Sandbox Post');
+    expect(htmlMeta(result.html, 'og:type')).toBe('article');
+    expect(htmlMeta(result.html, 'og:image')).toBe('https://www.ologywood.com/api/og-image/sandbox-post/81');
+    expect(repo.sandbox).toHaveBeenCalledWith(12);
+    expect(repositorySource).toContain("eq(sandboxPosts.status, 'active')");
+    expect(repositorySource).not.toMatch(/await\s+ensureSandboxPostSchema/);
     expect(proxy).toContain("router.get('/sandbox-post/:id'");
     expect(proxy).toContain('await ensureSandboxPostSchema(database)');
     expect(proxy).toContain("eq(sandboxPosts.status, 'active')");

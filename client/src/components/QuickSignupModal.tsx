@@ -38,7 +38,11 @@ export function QuickSignupModal({
   const [oauthEmail, setOauthEmail] = useState('');
   
   // Read redirect param from URL (used by team invite flow and other redirect scenarios)
-  const redirectParam = new URLSearchParams(window.location.search).get('redirect');
+  const [redirectParam, setRedirectParam] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRedirectParam(new URLSearchParams(window.location.search).get('redirect'));
+  }, [isOpen]);
 
   // Reset form state when modal opens/closes and sync tab with defaultTab
   useEffect(() => {

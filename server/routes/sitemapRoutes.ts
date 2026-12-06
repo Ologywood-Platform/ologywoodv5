@@ -1,17 +1,17 @@
 import { Router } from 'express';
-import type { Request, Response } from 'express';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import type { Response } from 'express';
+import { and, desc, eq, ne, or } from 'drizzle-orm';
 import {
-  artistProfiles,
-  artistTeamMembers,
-  blogPosts,
-  events,
-  merchItems,
-  ologyLiveExperiences,
-  venueProfiles,
+  artistProfiles, artistReleases, artistTeamMembers, blogPosts, events,
+  merchItems, ologyLiveExperiences, users, venueProfiles, videoPortfolio,
 } from '../../drizzle/schema';
 import { getDb } from '../db';
-import { trustedCheckoutOrigin } from '../services/trustedOrigin';
+import { SEO_ORIGIN, profileSeoPath } from '../../shared/seo';
+import { isSeoIndexExcluded } from '../../shared/seoVisibility';
+import { musicReleasePath } from '../../shared/musicReleaseShare';
+import { portfolioVideoPath } from '../../shared/portfolioVideoShare';
+import { PROFESSIONAL_GUIDES } from '../../shared/professionalGuides';
+import { merchItemPath } from '../../shared/merchShare';
 
 type SitemapPage = {
   url: string;
@@ -20,324 +20,127 @@ type SitemapPage = {
   lastmod?: string;
 };
 
-const router = Router();
-
 export const PUBLIC_STATIC_PAGES: SitemapPage[] = [
   { url: '/', changefreq: 'weekly', priority: 1.0 },
-  { url: '/discover', changefreq: 'daily', priority: 0.9 },
-  { url: '/experiences', changefreq: 'daily', priority: 0.9 },
-  { url: '/shop', changefreq: 'daily', priority: 0.9 },
-  { url: '/community', changefreq: 'daily', priority: 0.8 },
-  { url: '/browse', changefreq: 'daily', priority: 0.9 },
-  { url: '/venues', changefreq: 'daily', priority: 0.8 },
-  { url: '/events', changefreq: 'daily', priority: 0.8 },
-  { url: '/ology-live', changefreq: 'daily', priority: 0.8 },
-  { url: '/pricing', changefreq: 'monthly', priority: 0.7 },
-  { url: '/how-it-works', changefreq: 'monthly', priority: 0.7 },
-  { url: '/sell-music', changefreq: 'monthly', priority: 0.8 },
+  ...['/discover', '/experiences', '/shop', '/browse'].map(url => ({ url, changefreq: 'daily' as const, priority: 0.9 })),
+  ...['/community', '/venues', '/events', '/ology-live', '/fan-club-discovery', '/blog'].map(url => ({ url, changefreq: 'daily' as const, priority: 0.8 })),
+  ...['/pricing', '/how-it-works'].map(url => ({ url, changefreq: 'monthly' as const, priority: 0.7 })),
+  ...['/sell-music', '/edu'].map(url => ({ url, changefreq: 'monthly' as const, priority: 0.8 })),
   { url: '/sponsor-opportunities', changefreq: 'daily', priority: 0.7 },
-  { url: '/edu', changefreq: 'monthly', priority: 0.8 },
-  { url: '/blog', changefreq: 'daily', priority: 0.8 },
-  { url: '/about', changefreq: 'monthly', priority: 0.6 },
-  { url: '/contact', changefreq: 'monthly', priority: 0.6 },
-  { url: '/faq', changefreq: 'monthly', priority: 0.6 },
-  { url: '/help', changefreq: 'monthly', priority: 0.6 },
-  { url: '/terms-of-service', changefreq: 'yearly', priority: 0.5 },
-  { url: '/privacy-policy', changefreq: 'yearly', priority: 0.5 },
-  { url: '/cookies', changefreq: 'yearly', priority: 0.4 },
-  { url: '/accessibility', changefreq: 'yearly', priority: 0.4 },
-  { url: '/dmca', changefreq: 'yearly', priority: 0.4 },
-  { url: '/disclaimer', changefreq: 'yearly', priority: 0.4 },
-  { url: '/creator-rights', changefreq: 'yearly', priority: 0.5 },
-  { url: '/community-guidelines', changefreq: 'yearly', priority: 0.4 },
+  ...['/about', '/contact', '/faq', '/help'].map(url => ({ url, changefreq: 'monthly' as const, priority: 0.6 })),
+  ...['/terms-of-service', '/privacy-policy', '/creator-rights'].map(url => ({ url, changefreq: 'yearly' as const, priority: 0.5 })),
+  ...['/cookies', '/accessibility', '/dmca', '/disclaimer', '/community-guidelines'].map(url => ({ url, changefreq: 'yearly' as const, priority: 0.4 })),
 ];
 
 export function toSitemapSlug(value: string, maxLength = 60): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .substring(0, maxLength);
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').substring(0, maxLength);
 }
-
-export function artistSitemapPath(name: string): string {
-  return `/artist/${toSitemapSlug(name)}`;
-}
-
-export function venueSitemapPath(name: string): string {
-  return `/venue/${toSitemapSlug(name)}`;
-}
-
+export function artistSitemapPath(name: string): string { return profileSeoPath('artist', name); }
+export function venueSitemapPath(name: string): string { return profileSeoPath('venue', name); }
 export function eventSitemapPath(id: number): string {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid event ID');
   return `/events/${id}`;
 }
-
-export function merchSitemapPath(title: string, id: number): string {
-  return `/merch/${toSitemapSlug(title, 80)}-${id}`;
-}
-
-function normalizeBaseUrl(req: Request): string {
-  const host = req.get('host');
-  const requestOrigin = req.get('origin') || (host ? `https://${host}` : undefined);
-  const trustedOrigin = trustedCheckoutOrigin(process.env.BASE_URL, requestOrigin);
-  try {
-    const parsed = new URL(trustedOrigin);
-    if (parsed.hostname === 'ologywood.com') parsed.hostname = 'www.ologywood.com';
-    return parsed.origin;
-  } catch {
-    return 'https://www.ologywood.com';
-  }
-}
-
+export function merchSitemapPath(title: string, id: number): string { return merchItemPath(title, id); }
 function toLastModified(value: Date | string | null | undefined): string | undefined {
   if (!value) return undefined;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
-
 function deduplicatePages(pages: SitemapPage[]): SitemapPage[] {
-  const uniquePages = new Map<string, SitemapPage>();
+  const unique = new Map<string, SitemapPage>();
   for (const page of pages) {
-    if (!page.url || page.url.endsWith('/')) {
-      if (page.url !== '/') continue;
-    }
-    const existing = uniquePages.get(page.url);
-    if (!existing || (page.lastmod && (!existing.lastmod || page.lastmod > existing.lastmod))) {
-      uniquePages.set(page.url, page);
-    }
+    if (!page.url || (page.url !== '/' && page.url.endsWith('/')) || isSeoIndexExcluded(page.url)) continue;
+    const existing = unique.get(page.url);
+    if (!existing || (page.lastmod && (!existing.lastmod || page.lastmod > existing.lastmod))) unique.set(page.url, page);
   }
-  return Array.from(uniquePages.values());
+  return [...unique.values()];
 }
 
-/**
- * Generate the canonical public sitemap. Private account tools are intentionally
- * excluded, while public profiles and commerce/discovery detail pages are loaded
- * from the database.
- */
-router.get('/sitemap.xml', async (req: Request, res: Response) => {
-  try {
-    const baseUrl = normalizeBaseUrl(req);
-    const dynamicPages: SitemapPage[] = [];
-    const database = await getDb();
+// Exceeding this bounded query means the inventory needs paging/segmentation;
+// fail rather than silently publishing a truncated sitemap as complete.
+const SOURCE_LIMIT = 10000;
+const LAST_GOOD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+function requireComplete<T>(rows: T[]): T[] {
+  if (rows.length >= SOURCE_LIMIT) throw new Error('SitemapSourceLimitReached');
+  return rows;
+}
 
-    if (database) {
-      try {
-        let teamMemberUserIds = new Set<number>();
-        try {
-          const teamMembers = await database
-            .select({ userId: artistTeamMembers.userId })
-            .from(artistTeamMembers)
-            .where(ne(artistTeamMembers.role, 'owner'));
-          teamMemberUserIds = new Set(teamMembers.map((member) => member.userId));
-        } catch (error) {
-          console.error('Error fetching team members for sitemap filtering', { kind: error instanceof Error ? error.name : 'UnknownError' });
-        }
+/** Purely read-only queries: deliberately does not invoke public services' schema ensure helpers. */
+async function loadPublicPages(): Promise<SitemapPage[]> {
+  const database = await getDb();
+  if (!database) throw new Error('SitemapSourceUnavailable');
+  // A failed privacy filter is a failed refresh, never permission to expose team profiles.
+  const teamMembers = await database.select({ userId: artistTeamMembers.userId }).from(artistTeamMembers).where(ne(artistTeamMembers.role, 'owner'));
+  const teamUserIds = new Set(teamMembers.map(member => member.userId));
+  const publicCreator = (name: string, userId: number) => Boolean(toSitemapSlug(name)) && !teamUserIds.has(userId) && !name.toLowerCase().includes('team member');
+  const artists = requireComplete(await database.select({ userId: artistProfiles.userId, artistName: artistProfiles.artistName, updatedAt: artistProfiles.updatedAt })
+    .from(artistProfiles).orderBy(desc(artistProfiles.updatedAt)).limit(SOURCE_LIMIT));
+  const venues = requireComplete(await database.select({ organizationName: venueProfiles.organizationName, updatedAt: venueProfiles.updatedAt })
+    .from(venueProfiles).where(eq(venueProfiles.isListed, true)).orderBy(desc(venueProfiles.updatedAt)).limit(SOURCE_LIMIT));
+  const publicEvents = requireComplete(await database.select({ id: events.id, updatedAt: events.updatedAt })
+    .from(events).where(and(eq(events.isPublic, true), ne(events.status, 'cancelled'))).orderBy(desc(events.updatedAt)).limit(SOURCE_LIMIT));
+  const posts = requireComplete(await database.select({ slug: blogPosts.slug, updatedAt: blogPosts.updatedAt, publishedAt: blogPosts.publishedAt })
+    .from(blogPosts).where(eq(blogPosts.status, 'published')).orderBy(desc(blogPosts.publishedAt)).limit(SOURCE_LIMIT));
+  const merchandise = requireComplete(await database.select({ id: merchItems.id, title: merchItems.title, updatedAt: merchItems.updatedAt })
+    .from(merchItems).where(eq(merchItems.isActive, true)).orderBy(desc(merchItems.updatedAt)).limit(SOURCE_LIMIT));
+  const experiences = requireComplete(await database.select({ id: ologyLiveExperiences.id, updatedAt: ologyLiveExperiences.updatedAt })
+    .from(ologyLiveExperiences).where(eq(ologyLiveExperiences.isActive, true)).orderBy(desc(ologyLiveExperiences.updatedAt)).limit(SOURCE_LIMIT));
+  // Same publication, creator-account and non-owner-team criteria as findPublicMusicRelease.
+  const releases = requireComplete(await database.select({ id: artistReleases.id, title: artistReleases.title, artistName: artistProfiles.artistName,
+    artistUserId: artistProfiles.userId, updatedAt: artistReleases.updatedAt, publishedAt: artistReleases.publishedAt })
+    .from(artistReleases).innerJoin(artistProfiles, eq(artistProfiles.id, artistReleases.artistId)).innerJoin(users, eq(users.id, artistProfiles.userId))
+    .where(and(eq(artistReleases.status, 'published'), or(eq(users.role, 'artist'), eq(users.role, 'admin'))))
+    .orderBy(desc(artistReleases.updatedAt)).limit(SOURCE_LIMIT));
+  // getPortfolioVideo exposes active clips with a real joined artist profile; no private draft/processing/removed clips.
+  const videos = requireComplete(await database.select({ id: videoPortfolio.id, title: videoPortfolio.title, updatedAt: videoPortfolio.updatedAt })
+    .from(videoPortfolio).innerJoin(artistProfiles, eq(artistProfiles.id, videoPortfolio.artistProfileId))
+    .where(eq(videoPortfolio.status, 'active')).orderBy(desc(videoPortfolio.updatedAt)).limit(SOURCE_LIMIT));
 
-        const artists = await database
-          .select({
-            userId: artistProfiles.userId,
-            artistName: artistProfiles.artistName,
-            updatedAt: artistProfiles.updatedAt,
-          })
-          .from(artistProfiles)
-          .orderBy(desc(artistProfiles.updatedAt))
-          .limit(10000);
+  const page = (url: string, updatedAt?: Date | string | null, priority = 0.7, changefreq: SitemapPage['changefreq'] = 'weekly'): SitemapPage => ({ url, changefreq, priority, lastmod: toLastModified(updatedAt) });
+  return [
+    ...artists.filter(a => publicCreator(a.artistName, a.userId)).map(a => page(artistSitemapPath(a.artistName), a.updatedAt, 0.8)),
+    ...venues.filter(v => Boolean(toSitemapSlug(v.organizationName))).map(v => page(venueSitemapPath(v.organizationName), v.updatedAt, 0.8)),
+    ...publicEvents.filter(e => Number.isSafeInteger(e.id) && e.id > 0).map(e => page(eventSitemapPath(e.id), e.updatedAt)),
+    ...posts.filter(p => Boolean(p.slug.trim())).map(p => page(`/blog/${p.slug}`, p.updatedAt || p.publishedAt, 0.7, 'monthly')),
+    ...merchandise.filter(m => Boolean(toSitemapSlug(m.title, 80))).map(m => page(merchSitemapPath(m.title, m.id), m.updatedAt)),
+    ...experiences.map(e => page(`/ology-live/${e.id}`, e.updatedAt)),
+    ...releases.filter(r => publicCreator(r.artistName, r.artistUserId)).map(r => page(musicReleasePath(r.title, r.id), r.updatedAt || r.publishedAt)),
+    ...videos.map(v => page(portfolioVideoPath(v.title, v.id), v.updatedAt)),
+  ];
+}
 
-        dynamicPages.push(
-          ...artists
-            .filter((artist) => {
-              const name = artist.artistName.trim();
-              return Boolean(name)
-                && !teamMemberUserIds.has(artist.userId)
-                && !name.toLowerCase().includes('team member')
-                && Boolean(toSitemapSlug(name));
-            })
-            .map((artist) => ({
-              url: artistSitemapPath(artist.artistName),
-              changefreq: 'weekly' as const,
-              priority: 0.8,
-              lastmod: toLastModified(artist.updatedAt),
-            })),
-        );
-      } catch (error) {
-        console.error('Error fetching artists for sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
+/** Each application/router owns an isolated last-known-good complete snapshot. */
+export function createSitemapRouter() {
+  const router = Router();
+  let lastGood: { xml: string; at: number } | undefined;
+  router.get('/sitemap.xml', async (_req, res: Response) => {
+    try {
+      const dynamic = await loadPublicPages();
+      const guides: SitemapPage[] = PROFESSIONAL_GUIDES.map(guide => ({ url: `/guides/${guide.slug}`, changefreq: 'monthly', priority: 0.7, lastmod: toLastModified(guide.reviewedAt) }));
+      const pages = deduplicatePages([...PUBLIC_STATIC_PAGES, ...guides, ...dynamic]);
+      if (pages.length > 50000) throw new Error('SitemapUrlLimitReached');
+      const xml = generateSitemapXml(SEO_ORIGIN, pages);
+      if (Buffer.byteLength(xml, 'utf8') > 50 * 1024 * 1024) throw new Error('SitemapByteLimitReached');
+      lastGood = { xml, at: Date.now() };
+      res.set({ 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Sitemap-Cache': 'fresh' }).send(xml);
+    } catch (error) {
+      console.error('Error refreshing complete sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
+      if (lastGood && Date.now() - lastGood.at <= LAST_GOOD_MAX_AGE_MS) {
+        // Never extend CDN freshness or overwrite the complete snapshot with a partial inventory.
+        return res.set({ 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store', 'X-Sitemap-Cache': 'stale', 'Warning': '110 - "Response is stale"' }).send(lastGood.xml);
       }
-
-      try {
-        const venues = await database
-          .select({
-            organizationName: venueProfiles.organizationName,
-            updatedAt: venueProfiles.updatedAt,
-          })
-          .from(venueProfiles)
-          .where(eq(venueProfiles.isListed, true))
-          .orderBy(desc(venueProfiles.updatedAt))
-          .limit(10000);
-
-        dynamicPages.push(
-          ...venues
-            .filter((venue) => Boolean(toSitemapSlug(venue.organizationName)))
-            .map((venue) => ({
-              url: venueSitemapPath(venue.organizationName),
-              changefreq: 'weekly' as const,
-              priority: 0.8,
-              lastmod: toLastModified(venue.updatedAt),
-            })),
-        );
-      } catch (error) {
-        console.error('Error fetching venues for sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
-      }
-
-      try {
-          const publicEvents = await database
-          .select({
-            id: events.id,
-            eventTitle: events.eventTitle,
-            updatedAt: events.updatedAt,
-          })
-          .from(events)
-          .where(and(eq(events.isPublic, true), ne(events.status, 'cancelled')))
-          .orderBy(desc(events.updatedAt))
-          .limit(10000);
-
-        dynamicPages.push(
-          ...publicEvents
-            .filter((event) => Number.isSafeInteger(event.id) && event.id > 0)
-            .map((event) => ({
-            url: eventSitemapPath(event.id),
-              changefreq: 'weekly' as const,
-              priority: 0.7,
-              lastmod: toLastModified(event.updatedAt),
-            })),
-        );
-      } catch (error) {
-        console.error('Error fetching events for sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
-      }
-
-      try {
-        const publishedPosts = await database
-          .select({
-            slug: blogPosts.slug,
-            updatedAt: blogPosts.updatedAt,
-            publishedAt: blogPosts.publishedAt,
-          })
-          .from(blogPosts)
-          .where(eq(blogPosts.status, 'published'))
-          .orderBy(desc(blogPosts.publishedAt))
-          .limit(10000);
-
-        dynamicPages.push(
-          ...publishedPosts
-            .filter((post) => Boolean(post.slug.trim()))
-            .map((post) => ({
-              url: `/blog/${post.slug}`,
-              changefreq: 'monthly' as const,
-              priority: 0.7,
-              lastmod: toLastModified(post.updatedAt || post.publishedAt),
-            })),
-        );
-      } catch (error) {
-        console.error('Error fetching blog posts for sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
-      }
-
-      try {
-        const activeMerch = await database
-          .select({
-            id: merchItems.id,
-            title: merchItems.title,
-            updatedAt: merchItems.updatedAt,
-          })
-          .from(merchItems)
-          .where(eq(merchItems.isActive, true))
-          .orderBy(desc(merchItems.updatedAt))
-          .limit(10000);
-
-        dynamicPages.push(
-          ...activeMerch
-            .filter((item) => Boolean(toSitemapSlug(item.title, 80)))
-            .map((item) => ({
-              url: merchSitemapPath(item.title, item.id),
-              changefreq: 'weekly' as const,
-              priority: 0.7,
-              lastmod: toLastModified(item.updatedAt),
-            })),
-        );
-      } catch (error) {
-        console.error('Error fetching merchandise for sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
-      }
-
-      try {
-        const activeExperiences = await database
-          .select({
-            id: ologyLiveExperiences.id,
-            updatedAt: ologyLiveExperiences.updatedAt,
-          })
-          .from(ologyLiveExperiences)
-          .where(eq(ologyLiveExperiences.isActive, true))
-          .orderBy(desc(ologyLiveExperiences.updatedAt))
-          .limit(10000);
-
-        dynamicPages.push(
-          ...activeExperiences.map((experience) => ({
-            url: `/ology-live/${experience.id}`,
-            changefreq: 'weekly' as const,
-            priority: 0.7,
-            lastmod: toLastModified(experience.updatedAt),
-          })),
-        );
-      } catch (error) {
-        console.error('Error fetching Ology Live experiences for sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
-      }
+      res.status(503).set({ 'Cache-Control': 'no-store', 'Retry-After': '300' }).type('text/plain').send('Sitemap temporarily unavailable');
     }
+  });
+  router.get('/robots.txt', (_req, res) => {
+    res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).send(ROBOTS_TXT);
+  });
+  return router;
+}
 
-    const xml = generateSitemapXml(baseUrl, deduplicatePages([...PUBLIC_STATIC_PAGES, ...dynamicPages]));
-    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.send(xml);
-  } catch (error) {
-    console.error('Error generating sitemap', { kind: error instanceof Error ? error.name : 'UnknownError' });
-    res.status(500).send('Error generating sitemap');
-  }
-});
-
-/**
- * Generate robots.txt for search engine crawlers. Public detail routes are
- * crawlable; authenticated workspaces, transactions, and account tools are not.
- */
-router.get('/robots.txt', (req: Request, res: Response) => {
-  const baseUrl = normalizeBaseUrl(req);
-  const robotsTxt = `# Robots.txt for OlogyWood Creator Commerce Platform
-
-# Social media crawlers - full access to public pages and preview endpoints
-User-agent: facebookexternalhit
-Allow: /
-
-User-agent: Facebot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: LinkedInBot
-Allow: /
-
-User-agent: Slackbot
-Allow: /
-
-User-agent: WhatsApp
-Allow: /
-
-User-agent: TelegramBot
-Allow: /
-
-User-agent: Pinterest
-Allow: /
-
-User-agent: Discordbot
-Allow: /
-
-# All other crawlers
+const ROBOTS_TXT = `# Robots.txt for OlogyWood
+# Rules below apply to search and social crawlers alike; robots rules are not authorization.
 User-agent: *
 Allow: /
 Allow: /discover
@@ -352,11 +155,15 @@ Allow: /events
 Allow: /events/
 Allow: /ology-live
 Allow: /merch/
+Allow: /music/
 Allow: /portfolio-video/
+Allow: /fan-club-discovery
+Allow: /guides/
 Allow: /pricing
 Allow: /how-it-works
 Allow: /sell-music
 Allow: /sponsor-opportunities
+Allow: /edu
 Allow: /blog
 Allow: /blog/
 Allow: /about
@@ -374,7 +181,7 @@ Allow: /community-guidelines
 Allow: /api/og-page/
 Allow: /api/og-image/
 
-# Disallow private/protected pages
+# Private tools and account routes
 Disallow: /admin
 Disallow: /admin/payouts
 Disallow: /blogger-dashboard
@@ -427,7 +234,8 @@ Disallow: /media-kit
 Disallow: /my-tickets
 Disallow: /my-purchases
 Disallow: /my-music
-Disallow: /fan-club
+Disallow: /fan-club$
+Disallow: /fan-club/
 Disallow: /purchase-success
 Disallow: /tickets/confirmation/
 Disallow: /tickets/accept/
@@ -438,51 +246,27 @@ Disallow: /unsubscribe
 Disallow: /onboarding
 Disallow: /get-started
 Disallow: /artist-tax-reporting
+Disallow: /edu/verify
 
-# Disallow API endpoints (specific preview endpoints above remain available)
+# Do not broadly open authenticated RPC/API routes for crawling.
 Disallow: /api/
 Disallow: /trpc/
 Disallow: /auth/
-
-# Disallow deprecated pages
 Disallow: /_deprecated/
-
-# Crawl delay (be respectful)
 Crawl-delay: 1
-
-# Sitemap
-Sitemap: ${baseUrl}/sitemap.xml`;
-
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=604800');
-  res.send(robotsTxt);
-});
+Sitemap: ${SEO_ORIGIN}/sitemap.xml`;
 
 function generateSitemapXml(baseUrl: string, pages: SitemapPage[]): string {
-  const urlEntries = pages
-    .map((page) => {
-      const lastmod = page.lastmod ? `\n    <lastmod>${escapeXml(page.lastmod)}</lastmod>` : '';
-      return `  <url>
-    <loc>${escapeXml(`${baseUrl}${page.url}`)}</loc>${lastmod}
-    <changefreq>${page.changefreq}</changefreq>
-    <priority>${page.priority}</priority>
-  </url>`;
-    })
-    .join('\n');
-
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urlEntries}
+${pages.map(page => `  <url>
+    <loc>${escapeXml(`${baseUrl}${page.url}`)}</loc>${page.lastmod ? `\n    <lastmod>${escapeXml(page.lastmod)}</lastmod>` : ''}
+    <changefreq>${page.changefreq}</changefreq>
+    <priority>${page.priority}</priority>
+  </url>`).join('\n')}
 </urlset>`;
 }
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+function escapeXml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
-
-export default router;
+export default createSitemapRouter();

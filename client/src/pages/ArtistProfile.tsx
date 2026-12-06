@@ -52,6 +52,7 @@ import { getTalentTypeLabel } from '@shared/talentTypes';
 import { portfolioVideoUrl } from '@shared/portfolioVideoShare';
 import { PROFILE_MUSIC_PREVIEW_COUNT, PROFILE_VIDEO_PREVIEW_COUNT, visibleProfileItems, uniquePortfolioPhotos } from '@shared/profileSections';
 import { PortfolioPhotoViewer } from '@/components/PortfolioPhotoViewer';
+import { SEO_ORIGIN } from '@shared/seo';
 
 export default function ArtistProfile() {
   const { id: idParam } = useParams();
@@ -97,9 +98,11 @@ export default function ArtistProfile() {
   // Set SEO meta tags when artist data loads
   useEffect(() => {
     if (artist) {
-      setMetaTags(pageMetaTags.artistProfile(artist.artistName, artist.id, artist.profilePhotoUrl || undefined));
+      setMetaTags(pageMetaTags.artistProfile(artist.artistName, artist.id, artist.profilePhotoUrl || undefined, artist.bio, artist.location));
+    } else if (!isLoading) {
+      setMetaTags({ title: 'Artist not found | OlogyWood', description: 'This artist profile is unavailable. Browse independent talent and discover other creators on OlogyWood.', noindex: true });
     }
-  }, [artist]);
+  }, [artist, isLoading, idParam]);
   const { data: availability } = trpc.availability.getForArtist.useQuery(
     { artistId: resolvedArtistId },
     { enabled: resolvedArtistId > 0 }
@@ -191,7 +194,7 @@ export default function ArtistProfile() {
   const [reportOpen, setReportOpen] = useState(false);
   const [activeVideo, setActiveVideo] = useState<{id: number; url: string; thumbnailUrl: string | null; title: string; category: string; kind: PortfolioVideoKind; embedUrl: string | null} | null>(null);
   const activeVideoShareUrl = activeVideo
-    ? portfolioVideoUrl(window.location.origin, activeVideo.title, activeVideo.id)
+    ? portfolioVideoUrl(SEO_ORIGIN, activeVideo.title, activeVideo.id)
     : '';
 
   const heroRef = useRef<HTMLDivElement>(null);

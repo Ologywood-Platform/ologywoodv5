@@ -11,6 +11,7 @@ import SocialShareButtons from "@/components/SocialShareButtons";
 import { setMetaTags } from "@/utils/seoMeta";
 import { JsonLd, buildBreadcrumbJsonLd } from "@/components/JsonLd";
 import { renderMarkdown } from "@/utils/renderMarkdown";
+import { SEO_ORIGIN, seoDescription } from '@shared/seo';
 
 // renderMarkdown is now imported from @/utils/renderMarkdown
 
@@ -27,15 +28,17 @@ export default function BlogPost() {
     if (post) {
       setMetaTags({
         title: `${post.title} - Ologywood Blog`,
-        description: post.excerpt,
+        description: seoDescription(post.excerpt),
         keywords: (post.tags as string[] || []).join(", "),
-        ogUrl: `${window.location.origin}/blog/${post.slug}`,
+        ogUrl: `${SEO_ORIGIN}/blog/${post.slug}`,
         ogImage: post.coverImageUrl || undefined,
         ogType: 'article',
         twitterCard: 'summary_large_image',
       });
+    } else if (!isLoading) {
+      setMetaTags({ title: 'Post not found | OlogyWood', description: 'This blog post is unavailable. Read other announcements, creator guides, and platform updates on the OlogyWood Blog.', noindex: true });
     }
-  }, [post]);
+  }, [post, isLoading, slug]);
 
   const formatDate = (date: string | Date | null) => {
     if (!date) return "";
@@ -149,7 +152,7 @@ export default function BlogPost() {
           <SocialShareButtons
             title={post.title}
             description={post.excerpt}
-            url={`${window.location.origin}/blog/${post.slug}`}
+            url={`${SEO_ORIGIN}/blog/${post.slug}`}
           />
         </div>
 
@@ -180,7 +183,7 @@ export default function BlogPost() {
           <SocialShareButtons
             title={post.title}
             description={post.excerpt}
-            url={`${window.location.origin}/blog/${post.slug}`}
+            url={`${SEO_ORIGIN}/blog/${post.slug}`}
           />
         </div>
 

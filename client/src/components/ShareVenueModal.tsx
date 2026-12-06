@@ -38,17 +38,22 @@ export function ShareVenueModal({
   const [emailTo, setEmailTo] = useState('');
   const [emailMessage, setEmailMessage] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [origin, setOrigin] = useState('');
+
+  React.useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   // Canonical URL for display
-  const canonicalUrl = `${window.location.origin}/venue/${venueId}`;
+  const canonicalUrl = `${origin}/venue/${venueId}`;
   // OG share URL for social media (bypasses Cloudflare WAF)
-  const ogShareUrl = toOgShareUrl(window.location.origin, 'venue', venueName, venueId);
+  const ogShareUrl = toOgShareUrl(origin, 'venue', venueName, venueId);
 
   const shareText = `Check out ${venueName} on Ologywood - Book amazing artists for your events!`;
   
   // Update Open Graph meta tags for better social sharing
   React.useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !origin) return;
     
     // Remove existing meta tags
     const existingOGTitle = document.querySelector('meta[property="og:title"]');
@@ -92,7 +97,7 @@ export function ShareVenueModal({
       if (ogImage) ogImage.remove();
       ogUrl.remove();
     };
-  }, [isOpen, venueName, venueDescription, venueProfileImage, canonicalUrl]);
+  }, [isOpen, venueName, venueDescription, venueProfileImage, canonicalUrl, origin]);
 
   // Copy to clipboard - copies the OG share URL so previews work when pasted
   const handleCopyLink = async () => {

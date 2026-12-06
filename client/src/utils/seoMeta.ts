@@ -1,12 +1,12 @@
-/**
- * SEO Meta Tags Utility
- * Generates consistent Open Graph and Twitter Card meta tags for all pages
- * to improve social media link previews and search engine visibility.
- */
+import {
+  SEO_DEFAULT_IMAGE, SEO_ORIGIN, canonicalSeoPath, getStaticSeo,
+  isPrivateSeoPath, isPublicSeoPath, profileSeoPath, seoDescription,
+} from '@shared/seo';
+import { isSeoIndexExcluded } from '@shared/seoVisibility';
 
-const DEFAULT_OG_IMAGE = 'https://www.ologywood.com/manus-storage/ologywood-platform-og-2026-10-10_b5a657bf.png';
-const BASE_URL = 'https://www.ologywood.com';
-const SITE_NAME = 'Ologywood';
+const DEFAULT_OG_IMAGE = SEO_DEFAULT_IMAGE;
+const BASE_URL = SEO_ORIGIN;
+const SITE_NAME = 'OlogyWood';
 
 export interface MetaTagsConfig {
   title: string;
@@ -23,253 +23,121 @@ export interface MetaTagsConfig {
   twitterDescription?: string;
   twitterImage?: string;
   canonical?: string;
+  noindex?: boolean;
 }
 
-/**
- * Normalize a URL: remove trailing slashes (except root), ensure www prefix.
- */
-function normalizeUrl(url: string): string {
-  // Remove trailing slash except for root
-  let normalized = url.replace(/\/+$/, '') || '/';
-  // If it's just the base domain, keep trailing slash
-  if (normalized === BASE_URL) {
-    normalized = BASE_URL + '/';
-  }
-  return normalized;
+/** Resolve canonical paths against the trusted origin, including explicit relative URLs. */
+export function absoluteSeoUrl(value: string, search?: string): string {
+  return SEO_ORIGIN + canonicalSeoPath(value, search);
 }
 
-/**
- * Build the canonical URL for the current page.
- * Uses ogUrl if provided, otherwise derives from window.location.pathname.
- */
-function buildCanonicalUrl(config: MetaTagsConfig): string {
-  if (config.canonical) return normalizeUrl(config.canonical);
-  if (config.ogUrl) return normalizeUrl(config.ogUrl);
-  // Fallback: derive from current path
-  const path = typeof window !== 'undefined' ? window.location.pathname : '/';
-  const cleanPath = path.replace(/\/+$/, '') || '/';
-  return cleanPath === '/' ? `${BASE_URL}/` : `${BASE_URL}${cleanPath}`;
+function currentSeoPath(): string {
+  return typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search;
 }
 
-/**
- * Set meta tags for a page. Updates existing tags or creates new ones.
- * ALWAYS sets a canonical URL to prevent duplicate content issues.
- */
+/** Canonical, OG URL and Twitter URL have one authority; image CDN URLs stay untouched. */
+export function updateCanonicalTag(url: string) {
+  const canonical = absoluteSeoUrl(url);
+  const links = Array.from(document.querySelectorAll('link[rel="canonical"]'));
+  const link = links.shift() || document.createElement('link');
+  links.forEach(duplicate => duplicate.remove());
+  link.setAttribute('rel', 'canonical');
+  link.setAttribute('href', canonical);
+  if (!link.parentNode) document.head.appendChild(link);
+  updateMetaTag('og:url', canonical);
+  updateMetaTag('twitter:url', canonical);
+}
+
+export function updateRobotsTag(noindex: boolean) {
+  updateMetaTag('robots', noindex ? 'noindex, nofollow' : 'index, follow');
+}
+
+/** Update existing tags and remove duplicates left by the initial HTML or old effects. */
+function updateMetaTag(name: string, content: string) {
+  const tags = Array.from(document.querySelectorAll(`meta[name="${name}"], meta[property="${name}"]`));
+  const tag = tags.shift() || document.createElement('meta');
+  tags.forEach(duplicate => duplicate.remove());
+  tag.setAttribute(name.startsWith('og:') ? 'property' : 'name', name);
+  tag.removeAttribute(name.startsWith('og:') ? 'name' : 'property');
+  tag.setAttribute('content', content);
+  if (!tag.parentNode) document.head.appendChild(tag);
+}
+
+/** Shared static metadata wins over stale page-local copies; public detail metadata stays dynamic. */
 export function setMetaTags(config: MetaTagsConfig) {
-  // Title
-  document.title = config.title;
-  updateMetaTag('og:title', config.ogTitle || config.title);
-  updateMetaTag('twitter:title', config.twitterTitle || config.title);
-
-  // Description
-  updateMetaTag('description', config.description);
-  updateMetaTag('og:description', config.ogDescription || config.description);
-  updateMetaTag('twitter:description', config.twitterDescription || config.description);
-
-  // Keywords
-  if (config.keywords) {
-    updateMetaTag('keywords', config.keywords);
-  }
-
-  // Build canonical URL (always set, never skip)
-  const canonicalUrl = buildCanonicalUrl(config);
-  const ogUrl = normalizeUrl(config.ogUrl || canonicalUrl);
-
-  // Open Graph
+  if (typeof document === 'undefined') return;
+  const current = currentSeoPath();
+  const entry = config.noindex ? null : getStaticSeo(current);
+  const title = entry?.title || config.title;
+  const description = seoDescription(entry?.description || config.description);
+  const canonical = entry?.path || config.canonical || config.ogUrl || current;
+  document.title = title;
+  updateMetaTag('description', description);
+  updateMetaTag('og:title', entry?.title || config.ogTitle || title);
+  updateMetaTag('og:description', seoDescription(entry?.description || config.ogDescription || description));
+  updateMetaTag('twitter:title', entry?.title || config.twitterTitle || title);
+  updateMetaTag('twitter:description', seoDescription(entry?.description || config.twitterDescription || description));
+  if (config.keywords) updateMetaTag('keywords', config.keywords);
+  else document.querySelectorAll('meta[name="keywords"]').forEach(tag => tag.remove());
+  const image = config.ogImage || entry?.image || DEFAULT_OG_IMAGE;
   updateMetaTag('og:type', config.ogType || 'website');
   updateMetaTag('og:site_name', SITE_NAME);
-  updateMetaTag('og:url', ogUrl);
-  updateMetaTag('og:image', config.ogImage || DEFAULT_OG_IMAGE);
-  updateMetaTag('og:image:secure_url', config.ogImage || DEFAULT_OG_IMAGE);
-  updateMetaTag('og:image:alt', config.ogImageAlt || config.ogTitle || config.title);
+  updateMetaTag('og:image', image);
+  updateMetaTag('og:image:secure_url', image);
+  updateMetaTag('og:image:alt', config.ogImageAlt || config.ogTitle || title);
   updateMetaTag('og:image:width', '1200');
   updateMetaTag('og:image:height', '630');
-
-  // Twitter Card
   updateMetaTag('twitter:card', config.twitterCard || 'summary_large_image');
-  updateMetaTag('twitter:image', config.twitterImage || config.ogImage || DEFAULT_OG_IMAGE);
-  updateMetaTag('twitter:image:alt', config.ogImageAlt || config.twitterTitle || config.title);
-  updateMetaTag('twitter:url', ogUrl);
-
-  // Canonical URL - ALWAYS set to prevent duplicate content issues
-  updateCanonicalTag(canonicalUrl);
+  updateMetaTag('twitter:image', config.twitterImage || image);
+  updateMetaTag('twitter:image:alt', config.ogImageAlt || config.twitterTitle || title);
+  updateCanonicalTag(canonical);
+  updateRobotsTag(Boolean(config.noindex) || isPrivateSeoPath(current) || !isPublicSeoPath(current) || isSeoIndexExcluded(current) || isSeoIndexExcluded(canonical));
 }
 
-/**
- * Update or create a meta tag
- */
-function updateMetaTag(name: string, content: string) {
-  let tag = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
-
-  if (!tag) {
-    tag = document.createElement('meta');
-    if (name.startsWith('og:') || name.startsWith('twitter:')) {
-      tag.setAttribute('property', name);
-    } else {
-      tag.setAttribute('name', name);
-    }
-    document.head.appendChild(tag);
-  }
-
-  tag.setAttribute('content', content);
+function staticMeta(path: string): MetaTagsConfig {
+  const entry = getStaticSeo(path)!;
+  return { title: entry.title, description: entry.description, ogUrl: SEO_ORIGIN + entry.path, ogImage: entry.image };
 }
 
-/**
- * Update or create canonical tag
- */
-function updateCanonicalTag(url: string) {
-  let link = document.querySelector('link[rel="canonical"]');
-
-  if (!link) {
-    link = document.createElement('link');
-    link.setAttribute('rel', 'canonical');
-    document.head.appendChild(link);
-  }
-
-  link.setAttribute('href', url);
-}
-
-/**
- * Predefined meta tags for all public pages.
- * Each entry includes proper og:url, og:image, and page-specific copy.
- */
 export const pageMetaTags = {
-  home: {
-    title: 'Your Talent. Your Platform. Your Next Opportunity.',
-    description: 'Discover and book independent talent, sell tickets and merch, grow your audience, and turn your creative work into new opportunities with OlogyWood.',
-    keywords: 'artist booking, event planning, performers, venues, entertainment booking',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: BASE_URL,
-  },
-
-  browse: {
-    title: 'Browse Artists - Ologywood',
-    description: 'Discover talented performing artists available for booking. Filter by genre, location, and availability to find the perfect act for your event.',
-    keywords: 'browse artists, find performers, artist directory, event entertainment',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/browse`,
-  },
-
-  events: {
-    title: 'Discover Events - Ologywood',
-    description: 'Explore upcoming live events, concerts, and performances. Find events near you and buy tickets directly from the artists you love.',
-    keywords: 'live events, concerts, performances, event discovery, tickets',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/events`,
-  },
-
-  pricing: {
-    title: 'Pricing Plans - Ologywood',
-    description: 'Choose the right plan for your music career. Free, Starter ($9/mo), and Professional ($29/mo) tiers with rider templates, e-signatures, fan updates, and more.',
-    keywords: 'artist pricing, subscription plans, booking platform pricing, artist tools',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/pricing`,
-  },
-
-  howItWorks: {
-    title: 'How It Works - Ologywood',
-    description: 'Learn how Ologywood simplifies the artist booking process. Create your profile, set availability, manage riders and contracts, and grow your fan base.',
-    keywords: 'how to book artists, booking process, artist management, venue booking',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/how-it-works`,
-  },
-
-  faq: {
-    title: 'FAQ - Ologywood',
-    description: 'Frequently asked questions about booking artists, payments, riders, contracts, e-signatures, events, and platform features on Ologywood.',
-    keywords: 'artist booking FAQ, booking questions, payment questions, rider requirements',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/faq`,
-  },
-
-  help: {
-    title: 'Help Center - Ologywood',
-    description: 'Get help with your Ologywood account. Learn about bookings, riders, contracts, payments, events, and more.',
-    keywords: 'help center, support, artist booking help, platform guide',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/help`,
-  },
-
-  contact: {
-    title: 'Contact Us - Ologywood',
-    description: 'Get in touch with the Ologywood team. We are here to help with questions about artist bookings, venue partnerships, and platform support.',
-    keywords: 'contact ologywood, support, artist booking help, venue partnerships',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/contact`,
-  },
-
-  about: {
-    title: 'Our Story - Gary Chisolm, Founder of Ologywood',
-    description: 'Meet Gary Chisolm, the artist, songwriter, producer, and audio engineer who founded Ologywood to help independent talent build opportunities.',
-    keywords: 'Gary Chisolm, Ologywood founder, artist entrepreneur, entertainment platform, independent talent',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogImageAlt: 'Gary Chisolm, founder of Ologywood',
-    ogUrl: `${BASE_URL}/about`,
-  },
-
-  venues: {
-    title: 'Browse Venues - Ologywood',
-    description: 'Discover venues looking for talented performers. Browse venue profiles, upcoming events, and booking opportunities.',
-    keywords: 'browse venues, find venues, venue directory, performance venues',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/venues`,
-  },
-
-  artistProfile: (artistName: string, artistId?: number, artistImage?: string) => ({
+  home: staticMeta('/'),
+  browse: staticMeta('/browse'),
+  events: staticMeta('/events'),
+  pricing: staticMeta('/pricing'),
+  howItWorks: staticMeta('/how-it-works'),
+  faq: staticMeta('/faq'),
+  help: staticMeta('/help'),
+  contact: staticMeta('/contact'),
+  about: { ...staticMeta('/about'), ogImageAlt: 'Gary Chisolm, founder of OlogyWood' },
+  venues: staticMeta('/venues'),
+  blog: staticMeta('/blog'),
+  sellMusic: staticMeta('/sell-music'),
+  artistProfile: (artistName: string, artistId?: number, artistImage?: string, bio?: string | null, location?: string | null): MetaTagsConfig => ({
     title: `${artistName} - Book on Ologywood`,
-    description: `Book ${artistName} for your next event on Ologywood. View performance details, availability, rider requirements, and upcoming events.`,
+    description: seoDescription(bio, `${artistName}${location ? ` based in ${location}` : ''}. Explore this creator and booking opportunities on OlogyWood.`),
     keywords: `${artistName}, book artist, performer profile, event booking`,
     ogImage: artistImage || DEFAULT_OG_IMAGE,
-    ogUrl: artistId ? `${BASE_URL}/artist/${artistId}` : BASE_URL,
+    ogUrl: SEO_ORIGIN + profileSeoPath('artist', artistName, artistId),
     ogType: 'profile',
   }),
-
-  venueProfile: (venueName: string, venueId?: number, venueImage?: string) => ({
-    title: `${venueName} - Ologywood Venue`,
-    description: `${venueName} on Ologywood. Browse upcoming events, available booking slots, and connect with talented artists.`,
+  venueProfile: (venueName: string, venueId?: number, venueImage?: string, description?: string | null, location?: string | null): MetaTagsConfig => ({
+    title: `${venueName} | Ologywood`,
+    description: seoDescription(description, `${venueName}${location ? ` in ${location}` : ''}. Explore this venue and artist booking opportunities on OlogyWood.`),
     keywords: `${venueName}, venue profile, event venue, booking venue`,
     ogImage: venueImage || DEFAULT_OG_IMAGE,
-    ogUrl: venueId ? `${BASE_URL}/venue/${venueId}` : BASE_URL,
+    ogUrl: SEO_ORIGIN + profileSeoPath('venue', venueName, venueId),
+    ogType: 'business.business',
   }),
-
-  eventDetail: (eventTitle: string, eventId?: number, eventImage?: string, eventDescription?: string) => ({
-    title: `${eventTitle} - Ologywood Event`,
-    description: eventDescription || `${eventTitle} on Ologywood. View event details, lineup, tickets, and venue information.`,
+  eventDetail: (eventTitle: string, eventId?: number, eventImage?: string, eventDescription?: string, location?: string | null): MetaTagsConfig => ({
+    title: `${eventTitle} | Ologywood Events`,
+    description: seoDescription(eventDescription, `Discover ${eventTitle}${location ? ` at ${location}` : ''} on OlogyWood.`),
     keywords: `${eventTitle}, live event, concert, performance, tickets`,
     ogImage: eventImage || DEFAULT_OG_IMAGE,
-    ogUrl: eventId ? `${BASE_URL}/events/${eventId}` : `${BASE_URL}/events`,
+    ogUrl: SEO_ORIGIN + (eventId ? `/events/${eventId}` : '/events'),
     ogType: 'event',
   }),
-
-  login: {
-    title: 'Login - Ologywood',
-    description: 'Sign in to your Ologywood account to manage bookings, profiles, and messages.',
-    keywords: 'login, sign in, artist login, venue login',
-    ogUrl: `${BASE_URL}/get-started`,
-  },
-
-  signup: {
-    title: 'Sign Up - Ologywood',
-    description: 'Create a free account on Ologywood. Join as an artist or venue to start booking today.',
-    keywords: 'sign up, register, create account, artist registration, venue registration',
-    ogUrl: `${BASE_URL}/get-started`,
-  },
-
-  blog: {
-    title: 'Blog - Ologywood',
-    description: 'Announcements, guides, and news from the Ologywood team. Stay up to date with platform features, artist tips, and industry insights.',
-    keywords: 'ologywood blog, artist booking news, music industry, platform updates',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/blog`,
-  },
-
-  sellMusic: {
-    title: 'Sell Your Music - Ologywood White Label Releases',
-    description: 'Sell singles from your Ologywood artist profile. Keep 99% of every sale with a 1% platform fee and reach fans worldwide.',
-    keywords: 'sell music online, white label release, independent artist, music distribution, sell singles',
-    ogImage: DEFAULT_OG_IMAGE,
-    ogUrl: `${BASE_URL}/sell-music`,
-  },
+  login: { title: 'Login - OlogyWood', description: 'Sign in to your OlogyWood account to manage bookings, profiles, and messages.', ogUrl: SEO_ORIGIN + '/get-started', noindex: true },
+  signup: { title: 'Sign Up - OlogyWood', description: 'Create an OlogyWood account as an artist or venue to manage your profile and bookings.', ogUrl: SEO_ORIGIN + '/get-started', noindex: true },
 };
 
 export { DEFAULT_OG_IMAGE, BASE_URL, SITE_NAME };

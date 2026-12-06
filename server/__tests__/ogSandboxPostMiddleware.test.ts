@@ -1,139 +1,42 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('../db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
+import { seoRepository, seoRequest, htmlMeta } from '../testSupport/seoPipeline';
 
-const { getDbMock } = vi.hoisted(() => ({ getDbMock: vi.fn() }));
-
-vi.mock('../db', () => ({ getDb: getDbMock }));
-vi.mock('../services/sandboxPostSchemaService', () => ({ ensureSandboxPostSchema: vi.fn() }));
-
-import { ogTagMiddleware } from '../middleware/ogTags';
-
-function createResponse() {
-  const response: any = { statusCode: 200, body: '', contentType: '' };
-  response.status = vi.fn((code: number) => { response.statusCode = code; return response; });
-  response.set = vi.fn((name: string, value: string) => {
-    if (name.toLowerCase() === 'content-type') response.contentType = value;
-    return response;
-  });
-  response.send = vi.fn((body: string) => { response.body = body; return response; });
-  return response;
-}
-
-function createRequest(path: string): any {
-  return {
-    path,
-    headers: { 'user-agent': 'facebookexternalhit/1.1' },
-    get: (name: string) => name.toLowerCase() === 'host' ? 'www.ologywood.com' : 'facebookexternalhit/1.1',
-  };
-}
-
-function candidateChain(candidates: any[]) {
-  return { from: vi.fn(async () => candidates) };
-}
-
-function joinedPostChain(posts: any[]) {
-  return {
-    from: vi.fn(() => ({
-      innerJoin: vi.fn(() => ({
-        innerJoin: vi.fn(() => ({
-          where: vi.fn(() => ({ limit: vi.fn(async () => posts) })),
-        })),
-      })),
-    })),
-  };
-}
-
-function membershipChain(memberships: any[]) {
-  return {
-    from: vi.fn(() => ({
-      where: vi.fn(() => ({ limit: vi.fn(async () => memberships) })),
-    })),
-  };
-}
-
-describe('Sandbox Post Open Graph middleware', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.env.BASE_URL = 'https://www.ologywood.com';
-  });
-
+describe('Sandbox Post Open Graph public SEO pipeline', () => {
   it('renders the active current post at the clean talent URL with its post image', async () => {
     const post = {
-      id: 81,
-      content: 'Sketching the next chapter today.',
-      mediaType: 'image',
-      mediaUrl: 'https://cdn.example.com/current-sketch.webp',
-      mediaThumbnailUrl: null,
-      artistUserId: 7,
-      artistName: 'Dawud Anyabwile',
-      profilePhotoUrl: 'https://cdn.example.com/dawud.webp',
+      id: 81, content: 'Sketching the next chapter today.', mediaType: 'image',
+      mediaUrl: 'https://cdn.example.com/current-sketch.webp', mediaThumbnailUrl: null,
+      artistUserId: 7, artistName: 'Dawud Anyabwile', profilePhotoUrl: 'https://cdn.example.com/dawud.webp',
     };
-    let call = 0;
-    getDbMock.mockResolvedValue({
-      select: vi.fn(() => {
-        call += 1;
-        if (call === 1) return candidateChain([{ id: 12, artistName: 'Dawud Anyabwile' }]);
-        if (call === 2) return joinedPostChain([post]);
-        return membershipChain([]);
-      }),
-    });
-
-    const response = createResponse();
-    const next = vi.fn();
-    await ogTagMiddleware()(createRequest('/artist/dawud-anyabwile/sandbox'), response, next);
-
-    expect(next).not.toHaveBeenCalled();
-    expect(response.statusCode).toBe(200);
-    expect(response.contentType).toBe('text/html');
-    expect(response.body).toContain("Dawud Anyabwile's Sandbox Post | OlogyWood");
-    expect(response.body).toContain('https://www.ologywood.com/artist/dawud-anyabwile/sandbox');
-    expect(response.body).toContain('https://www.ologywood.com/api/og-image/sandbox-post/81');
-    expect(response.body).toContain('<meta property="og:type" content="article" />');
+    const repo = seoRepository({ artist: vi.fn().mockResolvedValue({ id: 12, artistName: 'Dawud Anyabwile' }), sandbox: vi.fn().mockResolvedValue(post) });
+    const response = await seoRequest('/artist/dawud-anyabwile/sandbox', repo);
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(htmlMeta(response.text, 'og:title')).toContain('Dawud Anyabwile');
+    expect(htmlMeta(response.text, 'og:title')).toContain('Sandbox Post | OlogyWood');
+    expect(htmlMeta(response.text, 'og:description')).toContain(post.content);
+    expect(response.text).toContain('https://www.ologywood.com/artist/dawud-anyabwile/sandbox');
+    expect(response.text).toContain('https://www.ologywood.com/api/og-image/sandbox-post/81');
+    expect(htmlMeta(response.text, 'og:type')).toBe('article');
+    expect(repo.artist).toHaveBeenCalledWith('dawud-anyabwile');
+    expect(repo.sandbox).toHaveBeenCalledWith(12);
   });
-
   it('does not render post metadata when the current post is missing or hidden', async () => {
-    let call = 0;
-    getDbMock.mockResolvedValue({
-      select: vi.fn(() => {
-        call += 1;
-        return call === 1
-          ? candidateChain([{ id: 12, artistName: 'Dawud Anyabwile' }])
-          : joinedPostChain([]);
-      }),
-    });
-
-    const response = createResponse();
-    const next = vi.fn();
-    await ogTagMiddleware()(createRequest('/artist/dawud-anyabwile/sandbox'), response, next);
-
-    expect(next).toHaveBeenCalledOnce();
-    expect(response.send).not.toHaveBeenCalled();
+    const response = await seoRequest('/artist/dawud-anyabwile/sandbox', seoRepository({ artist: vi.fn().mockResolvedValue({ id: 12, artistName: 'Dawud Anyabwile' }) }));
+    expect(response.status).toBe(404);
+    expect(response.headers['x-robots-tag']).toContain('noindex');
+    expect(response.text).not.toContain('Sandbox Post |');
+    expect(response.text).not.toContain('rel="canonical"');
   });
-
   it('does not render post metadata for a non-owner team-member account', async () => {
-    let call = 0;
-    getDbMock.mockResolvedValue({
-      select: vi.fn(() => {
-        call += 1;
-        if (call === 1) return candidateChain([{ id: 99, artistName: 'Test Profile' }]);
-        if (call === 2) return joinedPostChain([{
-          id: 90,
-          content: 'Not public.',
-          mediaType: null,
-          mediaUrl: null,
-          mediaThumbnailUrl: null,
-          artistUserId: 55,
-          artistName: 'Test Profile',
-          profilePhotoUrl: null,
-        }]);
-        return membershipChain([{ id: 1 }]);
-      }),
-    });
-
-    const response = createResponse();
-    const next = vi.fn();
-    await ogTagMiddleware()(createRequest('/artist/test-profile/sandbox'), response, next);
-
-    expect(next).toHaveBeenCalledOnce();
-    expect(response.send).not.toHaveBeenCalled();
+    // The public repository returns null after the owner/team eligibility check.
+    const repo = seoRepository({ artist: vi.fn().mockResolvedValue({ id: 99, artistName: 'Test Profile' }), sandbox: vi.fn().mockResolvedValue(null) });
+    const response = await seoRequest('/artist/test-profile/sandbox', repo);
+    expect(repo.sandbox).toHaveBeenCalledWith(99);
+    expect(response.status).toBe(404);
+    expect(response.headers['x-robots-tag']).toContain('noindex');
+    expect(response.text).not.toContain('Not public.');
+    expect(response.text).not.toContain('rel="canonical"');
   });
 });

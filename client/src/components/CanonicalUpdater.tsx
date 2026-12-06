@@ -1,42 +1,22 @@
-import { useEffect } from 'react';
-import { useLocation } from 'wouter';
+import { useLayoutEffect } from 'react';
+import { useLocation, useSearch } from 'wouter';
+import { canonicalSeoPath, getStaticSeo } from '@shared/seo';
+import { setMetaTags, updateCanonicalTag } from '@/utils/seoMeta';
 
-const BASE_URL = 'https://www.ologywood.com';
-
-/**
- * CanonicalUpdater: Updates the canonical link tag on every route change.
- * 
- * This ensures that even pages that don't call setMetaTags() explicitly
- * still get a correct canonical URL, preventing Google from flagging
- * "Duplicate without user-selected canonical" issues.
- * 
- * Pages that DO call setMetaTags() will override this with their specific canonical.
- * This component runs first (on route change), then the page's useEffect runs after
- * and sets the more specific canonical if available.
- */
+/** Route defaults run before passive page effects; loaded entities own their final URL. */
 export function CanonicalUpdater() {
   const [location] = useLocation();
+  const search = useSearch();
+  const path = canonicalSeoPath(location, search);
 
-  useEffect(() => {
-    // Normalize path: remove trailing slashes (except root)
-    const cleanPath = location === '/' ? '/' : location.replace(/\/+$/, '');
-    const canonicalUrl = cleanPath === '/' ? `${BASE_URL}/` : `${BASE_URL}${cleanPath}`;
-
-    // Update or create canonical link tag
-    let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-    if (!link) {
-      link = document.createElement('link');
-      link.setAttribute('rel', 'canonical');
-      document.head.appendChild(link);
+  useLayoutEffect(() => {
+    const entry = getStaticSeo(path);
+    if (entry) {
+      setMetaTags({ title: entry.title, description: entry.description, canonical: entry.path, ogImage: entry.image });
+    } else {
+      updateCanonicalTag(path);
     }
-    link.setAttribute('href', canonicalUrl);
-
-    // Also update og:url to match canonical for consistency
-    let ogUrl = document.querySelector('meta[property="og:url"]') as HTMLMetaElement | null;
-    if (ogUrl) {
-      ogUrl.setAttribute('content', canonicalUrl);
-    }
-  }, [location]);
+  }, [path]);
 
   return null;
 }

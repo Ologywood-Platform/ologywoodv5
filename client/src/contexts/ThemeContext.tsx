@@ -21,15 +21,24 @@ export function ThemeProvider({
   defaultTheme = "light",
   switchable = false,
 }: ThemeProviderProps) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    if (switchable) {
-      const stored = localStorage.getItem("theme");
-      return (stored as Theme) || defaultTheme;
-    }
-    return defaultTheme;
-  });
+  // The server and first client render must not depend on browser storage.
+  const [theme, setTheme] = useState<Theme>(defaultTheme);
+  const [preferenceLoadedFor, setPreferenceLoadedFor] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (switchable) {
+      try {
+        const stored = localStorage.getItem("theme");
+        if (stored === "light" || stored === "dark") setTheme(stored);
+      } catch {
+        // Storage may be unavailable; the in-memory preference still works.
+      }
+    }
+    setPreferenceLoadedFor(switchable);
+  }, [switchable]);
+
+  useEffect(() => {
+    if (preferenceLoadedFor !== switchable) return;
     const root = document.documentElement;
     if (theme === "dark") {
       root.classList.add("dark");
@@ -38,9 +47,13 @@ export function ThemeProvider({
     }
 
     if (switchable) {
-      localStorage.setItem("theme", theme);
+      try {
+        localStorage.setItem("theme", theme);
+      } catch {
+        // Do not fail rendering when browser persistence is disabled.
+      }
     }
-  }, [theme, switchable]);
+  }, [theme, switchable, preferenceLoadedFor]);
 
   const toggleTheme = switchable
     ? () => {

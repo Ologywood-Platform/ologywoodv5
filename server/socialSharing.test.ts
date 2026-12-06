@@ -87,7 +87,7 @@ describe("BlogPost Social Sharing Integration", () => {
   it("passes post title, excerpt, and slug-based URL to sharing buttons", () => {
     expect(content).toContain("title={post.title}");
     expect(content).toContain("description={post.excerpt}");
-    expect(content).toContain("url={`${window.location.origin}/blog/${post.slug}`}");
+    expect(content).toContain("url={`${SEO_ORIGIN}/blog/${post.slug}`}");
   });
 });
 

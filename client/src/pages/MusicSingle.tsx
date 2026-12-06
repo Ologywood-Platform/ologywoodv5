@@ -9,7 +9,7 @@ import { ReleaseCard } from '@/components/ReleaseCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { setMetaTags } from '@/utils/seoMeta';
-import { MUSIC_RELEASE_PUBLIC_ORIGIN, musicReleasePath, musicReleasePrice, parseMusicReleaseId } from '@shared/musicReleaseShare';
+import { MUSIC_RELEASE_PUBLIC_ORIGIN, musicReleasePath, parseMusicReleaseId, musicReleaseSeoDescription } from '@shared/musicReleaseShare';
 
 export default function MusicSingle() {
   const { slug } = useParams<{ slug: string }>();
@@ -23,15 +23,15 @@ export default function MusicSingle() {
   const release = single.isError ? undefined : single.data;
   useEffect(() => {
     if (!release) {
-      setMetaTags({ title: 'Single | OlogyWood', description: 'Discover independent music on OlogyWood.' });
+      if (id === null || !single.isLoading) setMetaTags({ title: 'Single not available | OlogyWood', description: 'This single is unavailable. Discover independent music and support other creators on OlogyWood.', noindex: true });
       return;
     }
     const path = musicReleasePath(release.title, release.id);
     const url = MUSIC_RELEASE_PUBLIC_ORIGIN + path;
-    const description = `${release.title} by ${release.artistName} — ${musicReleasePrice(release)}. ${release.description || 'Preview this single and support its creator on OlogyWood.'}`.slice(0, 240);
+    const description = musicReleaseSeoDescription(release);
     setMetaTags({ title: `${release.title} | ${release.artistName} | OlogyWood`, description, ogUrl: url, canonical: url, ogType: 'product', ogImage: `${MUSIC_RELEASE_PUBLIC_ORIGIN}/api/og-image/music/${release.id}` });
     if (location !== path) navigate(path, { replace: true });
-  }, [release, location, navigate]);
+  }, [release, location, navigate, id, single.isLoading]);
   const purchaseId = purchases.data?.find(purchase => purchase.releaseId === release?.id)?.id;
   const isOwner = Boolean(user && ownerProfile.isSuccess && ownerProfile.data?.userId === user.id && ownerProfile.data?.id === release?.artistId && team.isSuccess && (!team.data || team.data.role === 'owner') && !/team member/i.test(ownerProfile.data?.artistName || ''));
   return (

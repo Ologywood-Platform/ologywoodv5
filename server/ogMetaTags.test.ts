@@ -1,160 +1,57 @@
-import { describe, it, expect } from 'vitest';
-import fs from 'fs';
-import path from 'path';
-
-/**
- * Tests for Open Graph meta tags across all public pages.
- * Verifies that each page imports and calls setMetaTags with the correct pageMetaTags preset.
- */
-
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { BASE_URL, DEFAULT_OG_IMAGE, SITE_NAME, pageMetaTags, setMetaTags } from '../client/src/utils/seoMeta';
+import { SEO_DEFAULT_IMAGE, SEO_ORIGIN, getStaticSeo } from '../shared/seo';
+import { composePublicSeoHtml } from './services/publicSeoHtml';
+import { installSeoHead } from './testSupport/seoHeadDom';
 const CLIENT_PAGES_DIR = path.join(__dirname, '..', 'client', 'src', 'pages');
-const UTILS_DIR = path.join(__dirname, '..', 'client', 'src', 'utils');
+afterEach(() => vi.unstubAllGlobals());
 
-describe('Open Graph Meta Tags - seoMeta Utility', () => {
-  const seoMetaSrc = fs.readFileSync(path.join(UTILS_DIR, 'seoMeta.ts'), 'utf-8');
-
-  it('should export setMetaTags function', () => {
-    expect(seoMetaSrc).toContain('export function setMetaTags');
+describe('Open Graph Meta Tags - seoMeta Utility runtime', () => {
+  it('exports callable metadata utilities and shared trusted defaults', () => {
+    expect(setMetaTags).toBeTypeOf('function');
+    expect(pageMetaTags).toBeTypeOf('object');
+    expect(DEFAULT_OG_IMAGE).toBe(SEO_DEFAULT_IMAGE);
+    expect(BASE_URL).toBe(SEO_ORIGIN);
+    expect(SITE_NAME).toBe('OlogyWood');
   });
-
-  it('should export pageMetaTags object', () => {
-    expect(seoMetaSrc).toContain('export const pageMetaTags');
+  it.each([
+    ['home', '/'], ['browse', '/browse'], ['events', '/events'], ['pricing', '/pricing'],
+    ['howItWorks', '/how-it-works'], ['faq', '/faq'], ['help', '/help'], ['contact', '/contact'], ['venues', '/venues'],
+  ] as const)('provides the %s shared preset with the correct canonical %s', (key, route) => {
+    const entry = getStaticSeo(route)!;
+    expect(pageMetaTags[key].ogUrl).toBe(SEO_ORIGIN + route);
+    expect(pageMetaTags[key].title).toBe(entry.title);
+    expect(pageMetaTags[key].description).toBe(entry.description);
+    expect(entry.description.length).toBeGreaterThanOrEqual(50);
+    expect(entry.description.length).toBeLessThanOrEqual(160);
   });
-
-  it('should define DEFAULT_OG_IMAGE with the correct CDN URL', () => {
-    expect(seoMetaSrc).toContain('const DEFAULT_OG_IMAGE');
-    expect(seoMetaSrc).toContain('https://www.ologywood.com/manus-storage/ologywood-platform-og-2026-10-10_b5a657bf.png');
+  it('preserves dynamic artist, venue and event arguments and image overrides', () => {
+    const photo = 'https://cdn.example.com/entity.jpg';
+    for (const preset of [pageMetaTags.artistProfile('Artist Name', 11, photo), pageMetaTags.venueProfile('Venue Name', 7, photo), pageMetaTags.eventDetail('Event Name', 3, photo, 'Independent music event with artists, venues and live performances.')]) {
+      expect(preset.ogImage).toBe(photo);
+      expect(preset.title).toMatch(/(?:Artist|Venue|Event) Name/);
+      expect(preset.ogUrl).toMatch(/^https:\/\/www.ologywood.com\//);
+    }
   });
-
-  it('should define BASE_URL as www.ologywood.com', () => {
-    expect(seoMetaSrc).toContain("const BASE_URL = 'https://www.ologywood.com'");
-  });
-
-  it('should define SITE_NAME as Ologywood', () => {
-    expect(seoMetaSrc).toContain("const SITE_NAME = 'Ologywood'");
-  });
-
-  describe('pageMetaTags presets', () => {
-    const requiredPresets = ['home', 'browse', 'events', 'pricing', 'howItWorks', 'faq', 'help', 'contact', 'venues'];
-
-    requiredPresets.forEach(preset => {
-      it(`should define ${preset} preset`, () => {
-        expect(seoMetaSrc).toContain(`${preset}:`);
-      });
-    });
-
-    it('should define artistProfile as a function accepting artistName, artistId, and artistImage', () => {
-      expect(seoMetaSrc).toContain('artistProfile:');
-      expect(seoMetaSrc).toMatch(/artistProfile:\s*\(artistName.*artistId.*artistImage/);
-    });
-
-    it('should define venueProfile as a function accepting venueName, venueId, and venueImage', () => {
-      expect(seoMetaSrc).toContain('venueProfile:');
-      expect(seoMetaSrc).toMatch(/venueProfile:\s*\(venueName.*venueId.*venueImage/);
-    });
-
-    it('should define eventDetail as a function accepting eventTitle, eventId, eventImage, and eventDescription', () => {
-      expect(seoMetaSrc).toContain('eventDetail:');
-      expect(seoMetaSrc).toMatch(/eventDetail:\s*\(eventTitle.*eventId.*eventImage.*eventDescription/);
-    });
-  });
-
-  describe('setMetaTags function', () => {
-    it('should update og:title', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('og:title'");
-    });
-
-    it('should update og:description', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('og:description'");
-    });
-
-    it('should update og:image with fallback to DEFAULT_OG_IMAGE', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('og:image'");
-      expect(seoMetaSrc).toContain('DEFAULT_OG_IMAGE');
-    });
-
-    it('should update og:url', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('og:url'");
-    });
-
-    it('should update og:type', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('og:type'");
-    });
-
-    it('should update og:site_name', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('og:site_name'");
-    });
-
-    it('should update og:image:width and og:image:height', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('og:image:width'");
-      expect(seoMetaSrc).toContain("updateMetaTag('og:image:height'");
-    });
-
-    it('should update twitter:card', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('twitter:card'");
-    });
-
-    it('should update twitter:title', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('twitter:title'");
-    });
-
-    it('should update twitter:description', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('twitter:description'");
-    });
-
-    it('should update twitter:image', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('twitter:image'");
-    });
-
-    it('should update twitter:url', () => {
-      expect(seoMetaSrc).toContain("updateMetaTag('twitter:url'");
-    });
-
-    it('should update canonical URL', () => {
-      expect(seoMetaSrc).toContain('updateCanonicalTag');
-    });
-
-    it('should update document.title', () => {
-      expect(seoMetaSrc).toContain('document.title = config.title');
-    });
-  });
-
-  describe('Each preset should include ogUrl with correct path', () => {
-    it('home ogUrl should be BASE_URL', () => {
-      expect(seoMetaSrc).toMatch(/home:[\s\S]*?ogUrl:\s*BASE_URL/);
-    });
-
-    it('browse ogUrl should include /browse', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/browse`");
-    });
-
-    it('events ogUrl should include /events', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/events`");
-    });
-
-    it('pricing ogUrl should include /pricing', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/pricing`");
-    });
-
-    it('howItWorks ogUrl should include /how-it-works', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/how-it-works`");
-    });
-
-    it('faq ogUrl should include /faq', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/faq`");
-    });
-
-    it('help ogUrl should include /help', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/help`");
-    });
-
-    it('contact ogUrl should include /contact', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/contact`");
-    });
-
-    it('venues ogUrl should include /venues', () => {
-      expect(seoMetaSrc).toContain("ogUrl: `${BASE_URL}/venues`");
-    });
+  it('updates document title, every social tag, dimensions and canonical from the shared static entry', () => {
+    const head = installSeoHead('/pricing');
+    setMetaTags({ title: 'Stale pricing', description: 'Stale copy' });
+    const entry = getStaticSeo('/pricing')!;
+    expect(head.title).toBe(entry.title);
+    for (const name of ['description', 'og:description', 'twitter:description']) expect(head.meta(name)).toBe(entry.description);
+    for (const name of ['og:title', 'twitter:title']) expect(head.meta(name)).toBe(entry.title);
+    for (const name of ['og:image', 'og:image:secure_url', 'twitter:image']) expect(head.meta(name)).toBe(SEO_DEFAULT_IMAGE);
+    expect(head.meta('og:type')).toBe('website');
+    expect(head.meta('og:site_name')).toBe(SITE_NAME);
+    expect(head.meta('og:image:width')).toBe('1200');
+    expect(head.meta('og:image:height')).toBe('630');
+    expect(head.meta('twitter:card')).toBe('summary_large_image');
+    const canonical = head.querySelector('link[rel="canonical"]')?.getAttribute('href');
+    expect(canonical).toBe(SEO_ORIGIN + '/pricing');
+    expect(head.meta('og:url')).toBe(canonical);
+    expect(head.meta('twitter:url')).toBe(canonical);
   });
 });
 
@@ -212,55 +109,21 @@ describe('Open Graph Meta Tags - Page Integration', () => {
   });
 });
 
-describe('Open Graph Meta Tags - index.html static fallbacks', () => {
-  const indexPath = path.join(__dirname, '..', 'client', 'index.html');
-  const indexSrc = fs.readFileSync(indexPath, 'utf-8');
-
-  it('should have og:type meta tag', () => {
-    expect(indexSrc).toContain('property="og:type"');
+describe('Open Graph Meta Tags - composed SSR template fallback', () => {
+  const template = fs.readFileSync(path.join(__dirname, '..', 'client', 'index.html'), 'utf8');
+  const entry = getStaticSeo('/')!;
+  const indexSrc = composePublicSeoHtml(template, entry);
+  it('injects metadata at the SSR marker instead of keeping conflicting static literals', () => {
+    expect(template).toContain('<!--app-head-->');
+    expect(indexSrc).not.toContain('<!--app-head-->');
+    expect(indexSrc.match(/<title>/g)).toHaveLength(1);
+    expect(indexSrc.match(/rel="canonical"/g)).toHaveLength(1);
   });
-
-  it('should have og:title meta tag', () => {
-    expect(indexSrc).toContain('property="og:title"');
+  it.each(['og:type', 'og:title', 'og:description', 'og:image', 'og:url', 'og:site_name', 'twitter:card', 'twitter:title', 'twitter:description', 'twitter:image'])('includes %s in initial HTML', name => {
+    expect(indexSrc).toMatch(new RegExp(`(?:property|name)="${name}" content="[^\"]+"`));
   });
-
-  it('should have og:description meta tag', () => {
-    expect(indexSrc).toContain('property="og:description"');
-  });
-
-  it('should have og:image meta tag', () => {
-    expect(indexSrc).toContain('property="og:image"');
-  });
-
-  it('should have og:url meta tag', () => {
-    expect(indexSrc).toContain('property="og:url"');
-  });
-
-  it('should have og:site_name meta tag', () => {
-    expect(indexSrc).toContain('property="og:site_name"');
-  });
-
-  it('should have twitter:card meta tag', () => {
-    expect(indexSrc).toContain('name="twitter:card"');
-  });
-
-  it('should have twitter:title meta tag', () => {
-    expect(indexSrc).toContain('name="twitter:title"');
-  });
-
-  it('should have twitter:description meta tag', () => {
-    expect(indexSrc).toContain('name="twitter:description"');
-  });
-
-  it('should have twitter:image meta tag', () => {
-    expect(indexSrc).toContain('name="twitter:image"');
-  });
-
-  it('should use the current permanent OlogyWood OG image asset', () => {
-    expect(indexSrc).toContain('ologywood-platform-og-2026-10-10_b5a657bf.png');
-  });
-
-  it('should reference www.ologywood.com in og:url', () => {
-    expect(indexSrc).toContain('https://www.ologywood.com');
+  it('uses the permanent trusted artwork and canonical origin', () => {
+    expect(indexSrc).toContain(SEO_DEFAULT_IMAGE);
+    expect(indexSrc).toContain(`property="og:url" content="${SEO_ORIGIN}/"`);
   });
 });

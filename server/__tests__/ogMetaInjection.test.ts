@@ -1,254 +1,124 @@
-import { describe, it, expect } from 'vitest';
-import fs from 'fs';
-import path from 'path';
+import { describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+vi.mock('../db', () => ({ getDb: vi.fn().mockResolvedValue(null) }));
+import { seoHtml, seoRepository, seoRequest, htmlMeta } from '../testSupport/seoPipeline';
+import { SEO_DEFAULT_IMAGE, SEO_HOME_TITLE, SEO_HOME_DESCRIPTION, SEO_ORIGIN } from '../../shared/seo';
+import { publicSeoHeadTags, escapeSeoHtml } from '../services/publicSeoHtml';
+import { merchUrl } from '../../client/src/lib/slugify';
+import { merchItemPath } from '../../shared/merchShare';
 
-describe('OG Meta Tags Middleware (ogTags.ts)', () => {
-  const middlewarePath = path.join(__dirname, '..', 'middleware', 'ogTags.ts');
-  const middlewareSrc = fs.readFileSync(middlewarePath, 'utf-8');
-
-  describe('Homepage Social Preview', () => {
-    const expectedTitle = 'Your Talent. Your Platform. Your Next Opportunity.';
-    const expectedDescription = 'Creators own their audience. Creators choose where their content lives.';
-    const expectedImage = 'ologywood-platform-og-2026-10-10_b5a657bf.png';
-    const clientIndexPath = path.join(__dirname, '..', '..', 'client', 'index.html');
-    const clientIndexSrc = fs.readFileSync(clientIndexPath, 'utf-8');
-
-    it('serves the current hero title and creator-commerce message to crawlers', () => {
-      expect(middlewareSrc).toContain(`const HOME_TITLE = '${expectedTitle}'`);
-      expect(middlewareSrc).toContain(expectedDescription);
-    });
-
-    it('uses the same cache-busted 1200x630 preview image for crawlers and browsers', () => {
-      expect(middlewareSrc).toContain(expectedImage);
-      expect(clientIndexSrc).toContain(expectedImage);
-      expect(clientIndexSrc).toContain('og:image:width" content="1200');
-      expect(clientIndexSrc).toContain('og:image:height" content="630');
-    });
-
-    it('includes secure image, alt text, Twitter URL, and canonical metadata', () => {
-      expect(middlewareSrc).toContain('og:image:secure_url');
-      expect(middlewareSrc).toContain('og:image:alt');
-      expect(middlewareSrc).toContain('twitter:image:alt');
-      expect(middlewareSrc).toContain('twitter:url');
-      expect(middlewareSrc).toContain('rel="canonical"');
-    });
+describe('OG metadata through the common public SEO pipeline', () => {
+  it('serves the approved shared homepage title, description, secure 1200x630 artwork and canonical', async () => {
+    const { html } = await seoHtml('/');
+    expect(htmlMeta(html, 'og:title')).toBe(escapeSeoHtml(SEO_HOME_TITLE));
+    expect(htmlMeta(html, 'og:description')).toBe(SEO_HOME_DESCRIPTION);
+    for (const name of ['og:image', 'og:image:secure_url', 'twitter:image']) expect(htmlMeta(html, name)).toBe(SEO_DEFAULT_IMAGE);
+    expect(htmlMeta(html, 'og:image:width')).toBe('1200');
+    expect(htmlMeta(html, 'og:image:height')).toBe('630');
+    expect(htmlMeta(html, 'og:image:alt')).toBeTruthy();
+    expect(htmlMeta(html, 'twitter:image:alt')).toBe(htmlMeta(html, 'og:image:alt'));
+    expect(htmlMeta(html, 'twitter:url')).toBe(SEO_ORIGIN + '/');
+    expect(html).toContain(`rel="canonical" href="${SEO_ORIGIN}/"`);
   });
 
-  describe('Crawler Detection', () => {
-    it('should detect Facebook crawler', () => {
-      expect(middlewareSrc).toContain('facebookexternalhit');
-      expect(middlewareSrc).toContain('Facebot');
-    });
-
-    it('should detect Twitter crawler', () => {
-      expect(middlewareSrc).toContain('Twitterbot');
-    });
-
-    it('should detect WhatsApp crawler', () => {
-      expect(middlewareSrc).toContain('WhatsApp');
-    });
-
-    it('should detect LinkedIn crawler', () => {
-      expect(middlewareSrc).toContain('LinkedInBot');
-    });
-
-    it('should detect iMessage link preview', () => {
-      expect(middlewareSrc).toContain('Applebot');
-      expect(middlewareSrc).toContain('iMessageLinkPreview');
-    });
-
-    it('should detect Discord crawler', () => {
-      expect(middlewareSrc).toContain('Discordbot');
-    });
-
-    it('should detect Slack crawler', () => {
-      expect(middlewareSrc).toContain('Slackbot');
-    });
-
-    it('should detect Telegram crawler', () => {
-      expect(middlewareSrc).toContain('TelegramBot');
-    });
-
-    it('should detect Reddit bot', () => {
-      expect(middlewareSrc).toContain('redditbot');
-    });
+  it.each(['facebookexternalhit', 'Facebot', 'Twitterbot', 'WhatsApp', 'LinkedInBot', 'Applebot', 'iMessageLinkPreview', 'Discordbot', 'Slackbot', 'TelegramBot', 'redditbot', 'Googlebot', 'bingbot', 'Mozilla/5.0'])('delivers the same content/metadata to %s without bot-only cloaking', async ua => {
+    const res = await seoRequest('/', seoRepository(), ua);
+    const human = await seoRequest('/', seoRepository(), 'Mozilla/5.0');
+    expect(res.status).toBe(200);
+    expect(res.text).toBe(human.text);
+    expect(res.text).toContain('<main>');
   });
 
-  describe('Artist Profile OG Tags', () => {
-    it('should match /artist/:id route pattern', () => {
-      expect(middlewareSrc).toContain("/^\\/artist\\/(\\d+)$/");
-    });
-
-    it('should inject og:title with artist name', () => {
-      expect(middlewareSrc).toContain('artistName');
-      expect(middlewareSrc).toContain('og:title');
-    });
-
-    it('should inject og:description with genre, location, and bio', () => {
-      expect(middlewareSrc).toContain('genre');
-      expect(middlewareSrc).toContain('location');
-      expect(middlewareSrc).toContain('bio');
-      expect(middlewareSrc).toContain('og:description');
-    });
-
-    it('should use OG image proxy for artist profile photos', () => {
-      expect(middlewareSrc).toContain('getOgImageUrl');
-      expect(middlewareSrc).toContain('/api/og-image/');
-    });
-
-    it('should set og:type to profile for artist pages', () => {
-      expect(middlewareSrc).toContain("'profile'");
-    });
-
-    it('should inject twitter card meta tags', () => {
-      expect(middlewareSrc).toContain('twitter:title');
-      expect(middlewareSrc).toContain('twitter:description');
-      expect(middlewareSrc).toContain('twitter:image');
-      expect(middlewareSrc).toContain('twitter:card');
-      expect(middlewareSrc).toContain('summary_large_image');
-    });
-
-    it('should have a fallback OG image', () => {
-      expect(middlewareSrc).toContain('DEFAULT_OG_IMAGE');
-    });
-
-    it('should escape HTML entities to prevent XSS', () => {
-      expect(middlewareSrc).toContain('escapeHtml');
-      expect(middlewareSrc).toContain('&amp;');
-      expect(middlewareSrc).toContain('&quot;');
-      expect(middlewareSrc).toContain('&lt;');
-      expect(middlewareSrc).toContain('&gt;');
-    });
-
-    it('should resolve clean artist slugs and provide entity-specific image alt text', () => {
-      expect(middlewareSrc).toContain('const artistMatch = pathname.match');
-      expect(middlewareSrc).toContain('Support both /artist/11 and /artist/adonis');
-      expect(middlewareSrc).toContain('artist profile on OlogyWood');
-    });
+  it.each(['/artist/11', '/artist/adonis'])('resolves numeric and clean artist URL %s with profile photo proxy, alt and social cards', async url => {
+    const repo = seoRepository({ artist: vi.fn().mockResolvedValue({ id: 11, artistName: 'Adonis', bio: 'An independent Soul artist performing live music and sharing creative work in New York.', genre: ['Soul'], location: 'New York', profilePhotoUrl: 'https://cdn.example.com/photo.webp' }) });
+    const { html, status } = await seoHtml(url, repo);
+    expect(status).toBe(200);
+    expect(repo.artist).toHaveBeenCalledWith(url.split('/').pop());
+    expect(htmlMeta(html, 'og:title')).toContain('Adonis');
+    expect(htmlMeta(html, 'og:description')).toContain('Soul');
+    expect(htmlMeta(html, 'og:description')).toContain('New York');
+    expect(htmlMeta(html, 'og:type')).toBe('profile');
+    expect(htmlMeta(html, 'og:image')).toBe(SEO_ORIGIN + '/api/og-image/artist/11');
+    expect(htmlMeta(html, 'og:image:type')).toBe('image/jpeg');
+    expect(htmlMeta(html, 'og:image:alt')).toContain('Adonis');
+    expect(htmlMeta(html, 'twitter:image:alt')).toBe(htmlMeta(html, 'og:image:alt'));
+    for (const name of ['twitter:title', 'twitter:description', 'twitter:image']) expect(htmlMeta(html, name)).toBeTruthy();
+    expect(htmlMeta(html, 'twitter:card')).toBe('summary_large_image');
+    expect(html).toContain(`rel="canonical" href="${SEO_ORIGIN}/artist/adonis"`);
   });
 
-  describe('Venue Profile OG Tags', () => {
-    it('should match /venue/:id or /venues/:id route pattern', () => {
-      expect(middlewareSrc).toContain("/^\\/venues?\\/(\\d+)$/");
-    });
-
-    it('should inject venue-specific meta tags', () => {
-      expect(middlewareSrc).toContain('organizationName');
-      expect(middlewareSrc).toContain('venueType');
-    });
-
-    it('should use OG image proxy for venue profile photos', () => {
-      expect(middlewareSrc).toContain("'venue'");
-      expect(middlewareSrc).toContain('getOgImageUrl');
-    });
-
-    it('should resolve clean venue slugs and provide entity-specific image alt text', () => {
-      expect(middlewareSrc).toContain('const venueMatch = pathname.match');
-      expect(middlewareSrc).toContain('Support both /venue/1 and /venue/ologist');
-      expect(middlewareSrc).toContain('venue profile on OlogyWood');
-    });
+  it('falls back to the approved artwork when an artist has no profile photo', async () => {
+    const { html } = await seoHtml('/artist/11', seoRepository({ artist: vi.fn().mockResolvedValue({ id: 11, artistName: 'Adonis' }) }));
+    expect(htmlMeta(html, 'og:image')).toBe(SEO_DEFAULT_IMAGE);
   });
 
-  describe('Merch Product OG Tags', () => {
-    const appPath = path.join(__dirname, '..', '..', 'client', 'src', 'App.tsx');
-    const appSrc = fs.readFileSync(appPath, 'utf-8');
-    const slugifyPath = path.join(__dirname, '..', '..', 'client', 'src', 'lib', 'slugify.ts');
-    const slugifySrc = fs.readFileSync(slugifyPath, 'utf-8');
-
-    it('should match clean product-title-and-id merch URLs', () => {
-      expect(middlewareSrc).toContain('merchMatch');
-      expect(middlewareSrc).toContain('/merch/${cleanSlug}-${item.id}');
-      expect(slugifySrc).toContain('export function merchUrl');
-    });
-
-    it('should expose the standalone merch item route before the merch management route', () => {
-      const detailIndex = appSrc.indexOf('<Route path="/merch/:slug"');
-      const managementIndex = appSrc.indexOf('<Route path="/merch"');
-      expect(detailIndex).toBeGreaterThan(-1);
-      expect(managementIndex).toBeGreaterThan(-1);
-      expect(detailIndex).toBeLessThan(managementIndex);
-    });
-
-    it('should set product type, creator attribution, and product-specific image alt text', () => {
-      expect(middlewareSrc).toContain("type: 'product'");
-      expect(middlewareSrc).toContain('sellerName');
-      expect(middlewareSrc).toContain('from ${sellerName}');
-    });
-
-    it('should include standard USD product price metadata for native priced items', () => {
-      expect(middlewareSrc).toContain('product:price:amount');
-      expect(middlewareSrc).toContain('product:price:currency');
-      expect(middlewareSrc).toContain('priceInCents / 100');
-    });
-
-    it('should use a merch image proxy and keep inactive items private', () => {
-      expect(middlewareSrc).toContain("getOgImageUrl(firstImage, 'merch'");
-      expect(middlewareSrc).toContain('eq(merchItems.isActive, true)');
-    });
+  it('escapes title, image alt, descriptions and URLs without introducing executable markup', () => {
+    const html = publicSeoHeadTags({ title: '<script>"Bad" & Title</script>', description: 'A substantive public description with quotes "here" & independent creator information.', path: '/artist/a?x="', imageAlt: 'Portrait of <Artist> & "Co"' });
+    expect(html).toContain('&lt;script&gt;&quot;Bad&quot; &amp; Title&lt;/script&gt;');
+    expect(html).toContain('Portrait of &lt;Artist&gt; &amp; &quot;Co&quot;');
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('x=""');
   });
 
-  describe('Event OG Tags', () => {
-    it('should match /events/:id route pattern', () => {
-      expect(middlewareSrc).toContain("/^\\/events\\/(\\d+)$/");
-    });
-
-    it('should inject event-specific meta tags', () => {
-      expect(middlewareSrc).toContain('eventTitle');
-    });
-
-    it('should set og:type to event for event pages', () => {
-      expect(middlewareSrc).toContain("'event'");
-    });
+  it.each(['/venue/7', '/venues/7', '/venue/real-music-hall'])('resolves venue URL %s with specific title, proxy and descriptive alt', async url => {
+    const { status, html } = await seoHtml(url, seoRepository({ venue: vi.fn().mockResolvedValue({ id: 7, organizationName: 'Real Music Hall', venueType: 'Theatre', isListed: true, bio: 'A Theatre venue in New York hosting independent music and cultural performances.', profilePhotoUrl: 'https://cdn.example.com/venue.webp' }) }));
+    expect(status).toBe(200);
+    expect(htmlMeta(html, 'og:title')).toContain('Real Music Hall');
+    expect(htmlMeta(html, 'og:description')).toContain('Theatre');
+    expect(htmlMeta(html, 'og:image')).toBe(SEO_ORIGIN + '/api/og-image/venue/7');
+    expect(htmlMeta(html, 'og:image:alt')).toContain('Real Music Hall');
+    expect(html).toContain(`rel="canonical" href="${SEO_ORIGIN}/venue/real-music-hall"`);
   });
 
-  describe('OG Image Proxy Integration', () => {
-    it('should use /api/og-image proxy URL instead of raw image URLs', () => {
-      expect(middlewareSrc).toContain('/api/og-image/');
-      expect(middlewareSrc).toContain('getOgImageUrl');
-    });
-
-    it('should set og:image:type to image/jpeg when using proxy', () => {
-      expect(middlewareSrc).toContain('image/jpeg');
-    });
-
-    it('should fall back to DEFAULT_OG_IMAGE when no profile photo exists', () => {
-      expect(middlewareSrc).toContain('if (!profilePhotoUrl)');
-      expect(middlewareSrc).toContain('DEFAULT_OG_IMAGE');
-    });
+  it('keeps established 80-character merch title-plus-ID URLs in client and SSR', async () => {
+    const title = 'A very long creator merchandise product title that extends beyond sixty and even eighty characters for parity';
+    const expected = merchItemPath(title, 42);
+    expect(merchUrl(title, 42)).toBe(expected);
+    const { head } = await seoHtml('/merch/old-title-42', seoRepository({ merch: vi.fn().mockResolvedValue({ id: 42, title, sellerName: 'Adonis' }) }));
+    expect(head.path).toBe(expected);
   });
 
-  describe('Server Integration', () => {
-    const coreIndexPath = path.join(__dirname, '..', '_core', 'index.ts');
-    const coreIndexSrc = fs.readFileSync(coreIndexPath, 'utf-8');
+  it('exposes the standalone merch route before private merch management', () => {
+    const app = fs.readFileSync(path.join(__dirname, '../../client/src/App.tsx'), 'utf8');
+    expect(app.indexOf('<Route path="/merch/:slug"')).toBeGreaterThan(-1);
+    expect(app.indexOf('<Route path="/merch/:slug"')).toBeLessThan(app.indexOf('<Route path="/merch"'));
+  });
 
-    it('should import ogTagMiddleware in server/_core/index.ts', () => {
-      expect(coreIndexSrc).toContain('ogTagMiddleware');
-    });
+  it('sets native product price, creator attribution, proxy image and alt while keeping inactive items private', async () => {
+    const { html } = await seoHtml('/merch/tour-shirt-42', seoRepository({ merch: vi.fn().mockResolvedValue({ id: 42, title: 'Tour Shirt', sellerName: 'Adonis', sellingMethod: 'ologywood', priceInCents: 2500, priceDisplay: '$25', imageUrls: ['https://cdn.example.com/shirt.jpg'] }) }));
+    expect(htmlMeta(html, 'og:type')).toBe('product');
+    expect(htmlMeta(html, 'og:title')).toContain('Adonis');
+    expect(htmlMeta(html, 'og:image:alt')).toContain('Tour Shirt');
+    expect(htmlMeta(html, 'og:image:alt')).toContain('Adonis');
+    expect(htmlMeta(html, 'og:image')).toBe(SEO_ORIGIN + '/api/og-image/merch/42');
+    expect(htmlMeta(html, 'product:price:amount')).toBe('25.00');
+    expect(htmlMeta(html, 'product:price:currency')).toBe('USD');
+    const unavailable = await seoRequest('/merch/private-999', seoRepository());
+    expect(unavailable.status).toBe(404);
+    expect(unavailable.headers['x-robots-tag']).toContain('noindex');
+  });
 
-    it('should import ogImageProxyRouter in server/_core/index.ts', () => {
-      expect(coreIndexSrc).toContain('ogImageProxyRouter');
-    });
+  it('does not invent native price tags for externally sold products', async () => {
+    const { html } = await seoHtml('/merch/tour-shirt-42', seoRepository({ merch: vi.fn().mockResolvedValue({ id: 42, title: 'Tour Shirt', sellerName: 'Adonis', sellingMethod: 'external', priceInCents: 2500 }) }));
+    expect(htmlMeta(html, 'product:price:amount')).toBeUndefined();
+    expect(htmlMeta(html, 'product:price:currency')).toBeUndefined();
+  });
 
-    it('should mount OG image proxy at /api/og-image BEFORE Vite/static setup', () => {
-      const proxyIndex = coreIndexSrc.indexOf("app.use('/api/og-image'");
-      const viteIndex = coreIndexSrc.indexOf('await setupVite');
-      expect(proxyIndex).toBeGreaterThan(-1);
-      expect(viteIndex).toBeGreaterThan(-1);
-      expect(proxyIndex).toBeLessThan(viteIndex);
-    });
+  it.each(['/events/7', '/events/jazz-night'])('resolves event-specific title/type/canonical for %s, including public cancelled events', async url => {
+    const { html, status } = await seoHtml(url, seoRepository({ event: vi.fn().mockResolvedValue({ id: 7, eventTitle: 'Jazz Night', eventDate: '2027-01-02', description: 'Independent musicians share an evening of live jazz and community performances.', isPublic: true, status: 'cancelled' }) }));
+    expect(status).toBe(200);
+    expect(htmlMeta(html, 'og:title')).toContain('Jazz Night');
+    expect(htmlMeta(html, 'og:type')).toBe('event');
+    expect(html).toContain(`rel="canonical" href="${SEO_ORIGIN}/events/7"`);
+  });
 
-    it('should mount OG tag middleware before Vite/static setup', () => {
-      const ogIndex = coreIndexSrc.indexOf('app.use(ogTagMiddleware');
-      const viteIndex = coreIndexSrc.indexOf('await setupVite');
-      expect(ogIndex).toBeGreaterThan(-1);
-      expect(viteIndex).toBeGreaterThan(-1);
-      expect(ogIndex).toBeLessThan(viteIndex);
-    });
-
-    it('should pass through to SPA for regular browsers (non-crawlers)', () => {
-      expect(middlewareSrc).toContain('isSocialBot');
-      expect(middlewareSrc).toContain('return next()');
-    });
+  it('mounts image proxy and compatibility middleware before both Vite/static delivery', () => {
+    const core = fs.readFileSync(path.join(__dirname, '../_core/index.ts'), 'utf8');
+    for (const token of ["app.use('/api/og-image'", 'app.use(ogTagMiddleware']) {
+      expect(core.indexOf(token)).toBeGreaterThan(-1);
+      expect(core.indexOf(token)).toBeLessThan(core.indexOf('await setupVite'));
+    }
   });
 });
 

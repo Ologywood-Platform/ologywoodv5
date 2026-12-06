@@ -70,11 +70,12 @@ describe('UX Fix 1: Clear X icon on search inputs', () => {
 });
 
 describe('UX Fix 2: Empty state messages for blank sections', () => {
-  it('Browse page Events tab has empty state message', () => {
+  it('Browse page Events tab links to the real public directory instead of asserting empty inventory', () => {
     const filePath = join(clientSrc, 'pages', 'Browse.tsx');
     const content = readFileSync(filePath, 'utf-8');
-    expect(content).toContain('No Events Available');
-    expect(content).toContain('no events scheduled');
+    expect(content).toContain('Explore upcoming events');
+    expect(content).toContain('<Link href="/events">Browse events</Link>');
+    expect(content).not.toContain('no events scheduled');
   });
 
   it('EventDiscovery has improved empty state with icon', () => {

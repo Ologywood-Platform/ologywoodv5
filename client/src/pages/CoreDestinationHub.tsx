@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link } from 'wouter';
 import {
   ArrowRight,
@@ -20,6 +21,8 @@ import {
 } from 'lucide-react';
 import { SiteHeader } from '@/components/SiteHeader';
 import { Button } from '@/components/ui/button';
+import { getStaticSeo } from '@shared/seo';
+import { setMetaTags } from '@/utils/seoMeta';
 
 type HubKind = 'discover' | 'experiences' | 'shop' | 'community';
 
@@ -82,6 +85,11 @@ export function CoreDestinationHub({ kind }: { kind: HubKind }) {
   const hub = HUBS[kind];
   const HubIcon = hub.icon;
 
+  useEffect(() => {
+    const seo = getStaticSeo(`/${kind}`)!;
+    setMetaTags({ title: seo.title, description: seo.description, canonical: seo.path, ogImage: seo.image });
+  }, [kind]);
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
       <SiteHeader />
@@ -140,4 +148,3 @@ export const DiscoverHub = () => <CoreDestinationHub kind="discover" />;
 export const ExperiencesHub = () => <CoreDestinationHub kind="experiences" />;
 export const ShopHub = () => <CoreDestinationHub kind="shop" />;
 export const CommunityHub = () => <CoreDestinationHub kind="community" />;
-

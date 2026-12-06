@@ -1,197 +1,155 @@
 import { describe, it, expect } from 'vitest';
 import {
-  generateArtistJsonLd,
-  generateVenueJsonLd,
-  generateEventJsonLd,
-  generateOrganizationJsonLd,
-  generateWebSiteJsonLd,
-  jsonLdToScriptTag,
+  generateArtistJsonLd, generateVenueJsonLd, generateEventJsonLd,
+  generateArticleJsonLd, generateProductJsonLd, generateMusicRecordingJsonLd,
+  generateOrganizationJsonLd, generateWebSiteJsonLd, jsonLdToScriptTag, serializeJsonLd,
 } from './jsonLd';
+import { buildArtistJsonLd, buildVenueJsonLd, buildEventJsonLd, buildHomepageJsonLd, buildArticleJsonLd, buildProductJsonLd } from '../../client/src/components/JsonLd';
+import { profileSeoPath, SEO_ORIGIN } from '../../shared/seo';
+import { artistSitemapPath, venueSitemapPath } from '../routes/sitemapRoutes';
+import { isSeoIndexExcluded, SEO_INDEX_EXCLUDED_PATHS } from '../../shared/seoVisibility';
 
-describe('JSON-LD Structured Data Generators', () => {
-  describe('generateArtistJsonLd', () => {
-    it('should generate valid MusicGroup schema with all fields', () => {
-      const artist = {
-        id: 1,
-        artistName: 'The Amazing Band',
-        bio: 'A great band from LA.',
-        genre: ['Rock', 'Alternative'],
-        location: 'Los Angeles, CA',
-        profilePhotoUrl: 'https://example.com/photo.jpg',
-        averageRating: '4.5',
-        reviewCount: 12,
-      };
-      const result = generateArtistJsonLd(artist, 'https://www.ologywood.com') as any;
-
-      expect(result['@context']).toBe('https://schema.org');
-      expect(result['@type']).toBe('MusicGroup');
-      expect(result.name).toBe('The Amazing Band');
-      expect(result.url).toBe('https://www.ologywood.com/artist/1');
-      expect(result.description).toBe('A great band from LA.');
-      expect(result.image).toBe('https://example.com/photo.jpg');
-      expect(result.genre).toEqual(['Rock', 'Alternative']);
-      expect(result.location['@type']).toBe('Place');
-      expect(result.location.name).toBe('Los Angeles, CA');
-      expect(result.aggregateRating.ratingValue).toBe('4.5');
-      expect(result.aggregateRating.ratingCount).toBe(12);
-      expect(result.memberOf.name).toBe('Ologywood');
-    });
-
-    it('should omit optional fields when not provided', () => {
-      const artist = { id: 2, artistName: 'Solo Act' };
-      const result = generateArtistJsonLd(artist) as any;
-
-      expect(result.name).toBe('Solo Act');
-      expect(result.description).toBeUndefined();
-      expect(result.image).toBeUndefined();
-      expect(result.genre).toBeUndefined();
-      expect(result.location).toBeUndefined();
-      expect(result.aggregateRating).toBeUndefined();
-    });
-
-    it('should not include aggregateRating when rating is 0', () => {
-      const artist = { id: 3, artistName: 'New Artist', averageRating: '0', reviewCount: 0 };
-      const result = generateArtistJsonLd(artist) as any;
-
-      expect(result.aggregateRating).toBeUndefined();
-    });
-
-    it('should truncate long bios to 500 characters', () => {
-      const longBio = 'A'.repeat(600);
-      const artist = { id: 4, artistName: 'Verbose Artist', bio: longBio };
-      const result = generateArtistJsonLd(artist) as any;
-
-      expect(result.description.length).toBe(500);
-    });
+describe('Truthful shared JSON-LD', () => {
+  it('uses MusicGroup only for the explicit Music Artist category', () => {
+    const artist = { id: 1, artistName: 'Fixture Band', talentType: 'artist', genre: ['Rock'], averageRating: '4.5', reviewCount: 12 };
+    const data = generateArtistJsonLd(artist);
+    expect(data['@type']).toBe('MusicGroup');
+    expect(data.genre).toEqual(['Rock']);
+    expect(data.aggregateRating.ratingValue).toBe('4.5');
+    expect(data.memberOf).toBeUndefined();
+    expect(data.url).toBe(SEO_ORIGIN + artistSitemapPath(artist.artistName));
   });
-
-  describe('generateVenueJsonLd', () => {
-    it('should generate valid EventVenue schema with all fields', () => {
-      const venue = {
-        id: 1,
-        organizationName: 'The Blue Room',
-        bio: 'Intimate live music venue.',
-        location: 'Los Angeles, CA',
-        profilePhotoUrl: 'https://example.com/venue.jpg',
-        venueType: 'Club',
-        capacity: 300,
-        averageRating: '4.8',
-        reviewCount: 24,
-      };
-      const result = generateVenueJsonLd(venue, 'https://www.ologywood.com') as any;
-
-      expect(result['@context']).toBe('https://schema.org');
-      expect(result['@type']).toBe('EventVenue');
-      expect(result.name).toBe('The Blue Room');
-      expect(result.url).toBe('https://www.ologywood.com/venue/1');
-      expect(result.description).toBe('Intimate live music venue.');
-      expect(result.address.addressLocality).toBe('Los Angeles, CA');
-      expect(result.maximumAttendeeCapacity).toBe(300);
-      expect(result.additionalType).toBe('Club');
-      expect(result.aggregateRating.ratingValue).toBe('4.8');
-    });
-
-    it('should omit optional fields when not provided', () => {
-      const venue = { id: 2, organizationName: 'Simple Venue' };
-      const result = generateVenueJsonLd(venue) as any;
-
-      expect(result.name).toBe('Simple Venue');
-      expect(result.address).toBeUndefined();
-      expect(result.maximumAttendeeCapacity).toBeUndefined();
-      expect(result.aggregateRating).toBeUndefined();
-    });
+  it.each(['athlete', 'visual_artist', 'author_writer', 'creator', 'entertainer', 'filmmaker', 'influencer', undefined, null])('does not label %s as a band', talentType => {
+    const data = generateArtistJsonLd({ id: 2, artistName: 'Fixture Creator', talentType, genre: ['Painting'], averageRating: '4.5', reviewCount: 12, performanceRate: '1000' });
+    expect(data['@type']).toBe('Person');
+    expect(data.genre).toBeUndefined();
+    expect(data.aggregateRating).toBeUndefined();
+    expect(data.makesOffer).toBeUndefined();
   });
-
-  describe('generateEventJsonLd', () => {
-    it('should generate valid Event schema with all fields', () => {
-      const event = {
-        id: 1,
-        eventTitle: 'Summer Festival',
-        description: 'A great summer event.',
-        eventDate: '2026-06-15',
-        eventTime: '18:00',
-        eventEndTime: '23:00',
-        location: 'Central Park, NY',
-        eventType: 'festival',
-        capacity: 500,
-        rate: '50',
-        artistName: 'The Amazing Band',
-      };
-      const result = generateEventJsonLd(event, 'https://www.ologywood.com') as any;
-
-      expect(result['@context']).toBe('https://schema.org');
-      expect(result['@type']).toBe('Event');
-      expect(result.name).toBe('Summer Festival');
-      expect(result.url).toBe('https://www.ologywood.com/events/1');
-      expect(result.startDate).toBe('2026-06-15T18:00');
-      expect(result.endDate).toBe('2026-06-15T23:00');
-      expect(result.location.name).toBe('Central Park, NY');
-      expect(result.performer.name).toBe('The Amazing Band');
-      expect(result.offers.price).toBe('50');
-      expect(result.maximumAttendeeCapacity).toBe(500);
-    });
-
-    it('should use date only when no time provided', () => {
-      const event = { id: 2, eventTitle: 'Simple Event', eventDate: '2026-07-01' };
-      const result = generateEventJsonLd(event) as any;
-
-      expect(result.startDate).toBe('2026-07-01');
-      expect(result.endDate).toBeUndefined();
-    });
-
-    it('should omit performer when no artist name', () => {
-      const event = { id: 3, eventTitle: 'Open Mic Night' };
-      const result = generateEventJsonLd(event) as any;
-
-      expect(result.performer).toBeUndefined();
-    });
+  it('omits unknown facts and bounds real biography content', () => {
+    const data = generateArtistJsonLd({ id: 2, artistName: 'Fixture', bio: 'A'.repeat(600) });
+    expect(data.description).toHaveLength(500);
+    expect(data.image).toBeUndefined();
+    expect(data.homeLocation).toBeUndefined();
   });
-
-  describe('generateOrganizationJsonLd', () => {
-    it('should generate valid Organization schema', () => {
-      const result = generateOrganizationJsonLd('https://www.ologywood.com') as any;
-
-      expect(result['@context']).toBe('https://schema.org');
-      expect(result['@type']).toBe('Organization');
-      expect(result.name).toBe('Ologywood');
-      expect(result.url).toBe('https://www.ologywood.com');
-      expect(result.logo).toBeDefined();
-      expect(result.contactPoint.contactType).toBe('customer service');
-    });
+  it('uses the established canonical profile slug even for long names', () => {
+    const name = 'Long Name '.repeat(20);
+    expect(generateArtistJsonLd({ id: 12, artistName: name }).url).toBe(SEO_ORIGIN + artistSitemapPath(name));
+    expect(generateVenueJsonLd({ id: 13, organizationName: name }).url).toBe(SEO_ORIGIN + venueSitemapPath(name));
+    expect(profileSeoPath('artist', name)).toHaveLength('/artist/'.length + 60);
   });
-
-  describe('generateWebSiteJsonLd', () => {
-    it('should generate valid WebSite schema with SearchAction', () => {
-      const result = generateWebSiteJsonLd('https://www.ologywood.com') as any;
-
-      expect(result['@context']).toBe('https://schema.org');
-      expect(result['@type']).toBe('WebSite');
-      expect(result.name).toBe('Ologywood');
-      expect(result.potentialAction['@type']).toBe('SearchAction');
-      expect(result.potentialAction.target.urlTemplate).toContain('/browse?search=');
-    });
+  it('includes genuine venue facts without inventing a postal locality or extra schema type', () => {
+    const data = generateVenueJsonLd({ id: 4, organizationName: 'Fixture Venue', location: 'New York, NY', capacity: 100, venueType: 'Club', averageRating: '4.8', reviewCount: 4 });
+    expect(data['@type']).toBe('EventVenue');
+    expect(data.url).toBe(SEO_ORIGIN + '/venue/fixture-venue');
+    expect(data.address).toBe('New York, NY');
+    expect(data.maximumAttendeeCapacity).toBe(100);
+    expect(data.aggregateRating.ratingValue).toBe('4.8');
+    expect(data.additionalType).toBeUndefined();
   });
+  it('does not emit invalid ratings', () => {
+    for (const averageRating of ['0', '6', 'invalid', '-1']) expect(generateVenueJsonLd({ id: 4, organizationName: 'Fixture', averageRating, reviewCount: 4 }).aggregateRating).toBeUndefined();
+  });
+  it('uses an event booking rate for neither tickets, stock nor organizer claims', () => {
+    const data = generateEventJsonLd({ id: 7, eventTitle: 'Fixture Event', eventDate: '2026-12-20', eventTime: '18:00', eventEndTime: '23:00', rate: '1000', artistName: 'Fixture Creator', capacity: 250 });
+    expect(data.startDate).toBe('2026-12-20T18:00');
+    expect(data.endDate).toBe('2026-12-20T23:00');
+    expect(data.offers).toBeUndefined();
+    expect(data.eventStatus).toBeUndefined();
+    expect(data.eventAttendanceMode).toBeUndefined();
+    expect(data.image).toBeUndefined();
+    expect(data.organizer).toBeUndefined();
+    expect(data.performer['@type']).toBe('Person');
+    expect(data.maximumAttendeeCapacity).toBe(250);
+  });
+  it.each([['available', 'EventScheduled'], ['booked', 'EventScheduled'], ['cancelled', 'EventCancelled'], ['postponed', 'EventPostponed'], ['rescheduled', 'EventRescheduled']])('maps actual event state %s', (status, schema) => {
+    expect(generateEventJsonLd({ id: 7, eventTitle: 'Fixture', status }).eventStatus).toBe(`https://schema.org/${schema}`);
+  });
+  it('does not invent a scheduled state for a completed event', () => {
+    expect(generateEventJsonLd({ id: 7, eventTitle: 'Fixture', status: 'completed' }).eventStatus).toBeUndefined();
+  });
+  it('supports explicit online and mixed attendance and actual cover artwork', () => {
+    const online = generateEventJsonLd({ id: 7, eventTitle: 'Fixture', status: 'scheduled', isOnline: true, location: 'Not a physical event', onlineUrl: 'https://example.com/live', coverImageUrl: '/cover.jpg' });
+    expect(online.eventAttendanceMode).toBe('https://schema.org/OnlineEventAttendanceMode');
+    expect(online.location).toEqual({ '@type': 'VirtualLocation', url: 'https://example.com/live' });
+    expect(online.image).toBe(SEO_ORIGIN + '/cover.jpg');
+    const mixed = generateEventJsonLd({ id: 7, eventTitle: 'Fixture', attendanceMode: 'mixed', onlineUrl: 'https://example.com/live', location: 'Fixture Hall' });
+    expect(mixed.eventAttendanceMode).toBe('https://schema.org/MixedEventAttendanceMode');
+    expect(mixed.location).toHaveLength(2);
+  });
+  it('emits offers only from explicit attendee ticket facts, without presumed availability', () => {
+    const data = generateEventJsonLd({ id: 7, eventTitle: 'Fixture', ticketOffers: [{ name: 'General Admission', price: 20, priceCurrency: 'usd' }, { price: -1, priceCurrency: 'USD' }, { price: '', priceCurrency: 'USD' }] });
+    expect(data.offers).toHaveLength(1);
+    expect(data.offers[0]).toMatchObject({ price: '20.00', priceCurrency: 'USD', name: 'General Admission', url: SEO_ORIGIN + '/events/7' });
+    expect(data.offers[0].availability).toBeUndefined();
+  });
+  it('uses public article headline, author, image and stored dates only', () => {
+    const data = generateArticleJsonLd({ title: 'Fixture Article', slug: 'fixture-article', excerpt: 'Visible excerpt', authorName: 'Visible Author', coverImageUrl: '/article.jpg', publishedAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-04T00:00:00Z' });
+    expect(data).toMatchObject({ '@type': 'BlogPosting', headline: 'Fixture Article', url: SEO_ORIGIN + '/blog/fixture-article', description: 'Visible excerpt', author: { '@type': 'Person', name: 'Visible Author' }, image: SEO_ORIGIN + '/article.jpg', datePublished: '2026-11-01T00:00:00.000Z', dateModified: '2026-11-04T00:00:00.000Z' });
+    expect(data.publisher).toBeUndefined();
+  });
+  it('does not fabricate article author, dates or images', () => {
+    const data = generateArticleJsonLd({ title: 'Fixture', publishedAt: 'invalid' });
+    for (const key of ['author', 'datePublished', 'dateModified', 'image', 'publisher', 'url']) expect(data[key]).toBeUndefined();
+  });
+  it('creates a visible Book offer without invented seller or stock', () => {
+    const data = generateProductJsonLd({ title: 'Fixture Book', url: '/merch/fixture-book-1', productType: 'Book', authorName: 'Visible Author', isbn: '9780000000000', priceInCents: 1200, currency: 'usd', imageUrl: '/book.jpg' });
+    expect(data['@type']).toBe('Book');
+    expect(data.author.name).toBe('Visible Author');
+    expect(data.offers).toMatchObject({ price: '12.00', priceCurrency: 'USD' });
+    expect(data.offers.availability).toBeUndefined();
+    expect(data.offers.seller).toBeUndefined();
+  });
+  it('omits unavailable pricing and supports an explicit zero-price offer', () => {
+    expect(generateProductJsonLd({ title: 'Fixture', url: '/merch/fixture-1', priceInCents: 100 }).offers).toBeUndefined();
+    expect(generateProductJsonLd({ title: 'Fixture', url: '/merch/fixture-1', priceInCents: -1, currency: 'USD' }).offers).toBeUndefined();
+    expect(generateProductJsonLd({ title: 'Fixture', url: '/merch/fixture-1', priceInCents: 0, currency: 'USD', availability: 'OutOfStock' }).offers).toMatchObject({ price: '0.00', availability: 'https://schema.org/OutOfStock' });
+  });
+  it('links music recordings to the public single and canonical creator slug', () => {
+    const data = generateMusicRecordingJsonLd({ id: 10, title: 'Fixture Song', artistName: 'Fixture Creator', artistId: 4, durationSeconds: 180, priceInCents: 199, currency: 'usd' });
+    expect(data.url).toBe(SEO_ORIGIN + '/music/fixture-song-10');
+    expect(data.byArtist.url).toBe(SEO_ORIGIN + '/artist/fixture-creator');
+    expect(data.duration).toBe('PT3M0S');
+    expect(data.offers.price).toBe('1.99');
+    expect(data.offers.availability).toBeUndefined();
+    expect(data.offers.seller).toBeUndefined();
+  });
+  it('uses the actual q search contract with no obsolete price copy', () => {
+    expect(generateWebSiteJsonLd().potentialAction.target.urlTemplate).toBe(SEO_ORIGIN + '/browse?q={search_term_string}');
+    expect(generateOrganizationJsonLd().contactPoint.url).toBe(SEO_ORIGIN + '/contact');
+  });
+  it('keeps client/server generators identical and origin stable without window', () => {
+    const artist = { id: 4, artistName: 'Fixture', talentType: 'athlete' };
+    const venue = { id: 4, organizationName: 'Fixture' };
+    const event = { id: 4, eventTitle: 'Fixture', status: 'cancelled' };
+    const article = { title: 'Fixture', slug: 'fixture' };
+    const product = { title: 'Fixture', url: '/merch/fixture-4' };
+    expect(buildArtistJsonLd(artist)).toEqual(generateArtistJsonLd(artist));
+    expect(buildVenueJsonLd(venue)).toEqual(generateVenueJsonLd(venue));
+    expect(buildEventJsonLd(event)).toEqual(generateEventJsonLd(event));
+    expect(buildArticleJsonLd(article)).toEqual(generateArticleJsonLd(article));
+    expect(buildProductJsonLd(product)).toEqual(generateProductJsonLd(product));
+    expect(buildHomepageJsonLd()).toEqual([generateOrganizationJsonLd(), generateWebSiteJsonLd()]);
+  });
+  it('escapes script raw-text boundaries without altering the parsed facts', () => {
+    const data = { '@type': 'Person', name: '</script><script>alert(1)</script>', description: '<!--\u2028\u2029' };
+    const serialized = serializeJsonLd(data);
+    expect(serialized).not.toContain('<');
+    expect(JSON.parse(serialized)).toEqual(data);
+    const html = jsonLdToScriptTag([data, { '@type': 'Organization', name: 'Fixture' }]);
+    expect(html.match(/<script/g)).toHaveLength(2);
+    expect(html.match(/<\/script>/g)).toHaveLength(2);
+    expect(html).not.toContain('<script>alert');
+  });
+});
 
-  describe('jsonLdToScriptTag', () => {
-    it('should generate a valid script tag', () => {
-      const data = { '@context': 'https://schema.org', '@type': 'Organization', name: 'Test' };
-      const result = jsonLdToScriptTag(data);
-
-      expect(result).toContain('<script type="application/ld+json">');
-      expect(result).toContain('"@context":"https://schema.org"');
-      expect(result).toContain('</script>');
-    });
-
-    it('should handle arrays of JSON-LD objects', () => {
-      const data = [
-        { '@type': 'Organization', name: 'Org' },
-        { '@type': 'WebSite', name: 'Site' },
-      ];
-      const result = jsonLdToScriptTag(data);
-
-      expect(result.match(/<script/g)?.length).toBe(2);
-      expect(result).toContain('"Organization"');
-      expect(result).toContain('"WebSite"');
-    });
+describe('Operator-only indexing exclusions', () => {
+  it('excludes only the exact confirmed demo venue without guessing test names', () => {
+    expect(SEO_INDEX_EXCLUDED_PATHS.size).toBe(1);
+    expect(isSeoIndexExcluded('/venue/the-velvet-room-jazz-lounge')).toBe(true);
+    expect(isSeoIndexExcluded('/venue/the-velvet-room-jazz-lounge/?q=x')).toBe(true);
+    expect(isSeoIndexExcluded('/venue/test-kitchen')).toBe(false);
+    expect(isSeoIndexExcluded('/artist/test-artist')).toBe(false);
+    expect(isSeoIndexExcluded('/venue/the-velvet-room-jazz-lounge-live')).toBe(false);
   });
 });

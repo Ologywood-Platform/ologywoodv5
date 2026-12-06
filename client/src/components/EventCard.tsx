@@ -1,11 +1,10 @@
-import { toSlug } from '@/lib/slugify';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogTrigger, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Calendar, MapPin, Users, DollarSign, Heart, MessageSquare } from 'lucide-react';
 import { useState } from 'react';
-import { useLocation } from 'wouter';
+import { Link } from 'wouter';
 import { toast } from 'sonner';
 import { EventBookingFlow } from '@/components/EventBookingFlow';
 import { formatEventTime } from '@/lib/utils';
@@ -52,7 +51,6 @@ export function EventCard({
   isSaved = false,
   showActions = true,
 }: EventCardProps) {
-  const [, navigate] = useLocation();
   const [saved, setSaved] = useState(isSaved);
   const [showBookingFlow, setShowBookingFlow] = useState(false);
 
@@ -107,19 +105,14 @@ export function EventCard({
     }
   };
 
-  const handleCardClick = () => {
-    navigate(`/events/${toSlug(eventTitle || '')}`);
-  };
-
   return (
     <Card
-      className="hover:shadow-lg transition-shadow cursor-pointer h-full flex flex-col"
-      onClick={handleCardClick}
+      className="hover:shadow-lg transition-shadow h-full flex flex-col"
     >
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <CardTitle className="text-lg line-clamp-2">{eventTitle}</CardTitle>
+            <CardTitle className="text-lg line-clamp-2"><Link href={`/events/${id}`} className="hover:underline focus-visible:underline">{eventTitle}</Link></CardTitle>
             <CardDescription className="text-sm mt-1">{formatEventTypeLabel(eventType)}</CardDescription>
           </div>
           <Badge className={getStatusColor(status)} variant="outline">

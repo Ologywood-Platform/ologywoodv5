@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,27 +11,31 @@ import { US_STATES, US_REGIONS } from '../../../shared/locationData';
 import { CityAutocomplete } from '@/components/CityAutocomplete';
 import { AUTHOR_GENRES, VISUAL_ART_DISCIPLINES } from '@shared/talentTypes';
 
+interface SearchFilterValues {
+  genre?: string[];
+  location?: string;
+  state?: string;
+  region?: string;
+  minFee?: number;
+  maxFee?: number;
+  availableFrom?: string;
+  availableTo?: string;
+  availableDate?: string;
+  verifiedOnly?: boolean;
+  touringOnly?: boolean;
+  eventType?: string[];
+  minCapacity?: number;
+  maxCapacity?: number;
+  minRate?: number;
+  maxRate?: number;
+}
+
 interface SearchFiltersProps {
   filterType?: 'artists' | 'events';
   talentType?: string;
-  onFilterChange: (filters: {
-    genre?: string[];
-    location?: string;
-    state?: string;
-    region?: string;
-    minFee?: number;
-    maxFee?: number;
-    availableFrom?: string;
-    availableTo?: string;
-    availableDate?: string;
-    verifiedOnly?: boolean;
-    touringOnly?: boolean;
-    eventType?: string[];
-    minCapacity?: number;
-    maxCapacity?: number;
-    minRate?: number;
-    maxRate?: number;
-  }) => void;
+  /** Applied state, not the in-progress draft; omitted values use the existing defaults. */
+  appliedValues?: SearchFilterValues;
+  onFilterChange: (filters: SearchFilterValues) => void;
 }
 
 const GENRES = [
@@ -44,31 +48,74 @@ const EVENT_TYPES = [
   'Festival', 'Gala', 'Private Party', 'Restaurant', 'Wedding', 'Other'
 ];
 
+function filterDraft(values: SearchFilterValues = {}) {
+  return {
+    selectedGenres: values.genre ?? [],
+    selectedEventTypes: values.eventType ?? [],
+    location: values.location ?? '',
+    stateFilter: values.state ?? '',
+    regionFilter: values.region ?? '',
+    priceRange: [values.minFee ?? 0, values.maxFee ?? 10000],
+    capacityRange: [values.minCapacity ?? 1, values.maxCapacity ?? 1000],
+    rateRange: [values.minRate ?? 0, values.maxRate ?? 5000],
+    // The UI represents a single date as matching From/To controls.
+    availableFrom: values.availableDate || values.availableFrom || '',
+    availableTo: values.availableDate || values.availableTo || '',
+    verifiedOnly: values.verifiedOnly ?? false,
+    touringOnly: values.touringOnly ?? false,
+  };
+}
 
-export function SearchFilters({ filterType = 'artists', talentType = 'all', onFilterChange }: SearchFiltersProps) {
+export function SearchFilters({ filterType = 'artists', talentType = 'all', appliedValues, onFilterChange }: SearchFiltersProps) {
   const isArtistFilter = filterType === 'artists';
   const showGenreFilter = isArtistFilter && (talentType === 'all' || talentType === 'artist' || talentType === 'visual_artist' || talentType === 'author_writer');
   const specialtyOptions = talentType === 'visual_artist' ? [...VISUAL_ART_DISCIPLINES] : talentType === 'author_writer' ? [...AUTHOR_GENRES] : GENRES;
   const specialtyLabel = talentType === 'visual_artist' ? 'Disciplines' : talentType === 'author_writer' ? 'Writing Genres' : 'Genres';
-  
-  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
-  const [selectedEventTypes, setSelectedEventTypes] = useState<string[]>([]);
-  const [location, setLocation] = useState('');
-  const [stateFilter, setStateFilter] = useState('');
-  const [regionFilter, setRegionFilter] = useState('');
-  const [priceRange, setPriceRange] = useState([0, 10000]);
-  const [capacityRange, setCapacityRange] = useState([1, 1000]);
-  const [rateRange, setRateRange] = useState([0, 5000]);
-  const [availableFrom, setAvailableFrom] = useState('');
-  const [availableTo, setAvailableTo] = useState('');
-  const [availableDate, setAvailableDate] = useState('');
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [touringOnly, setTouringOnly] = useState(false);
+
+  const appliedDraft = filterDraft(appliedValues);
+  // Compare normalized values, not object identity: URL pagination/search and parent
+  // rerenders may recreate appliedValues without changing any filter control.
+  const appliedKey = JSON.stringify(appliedDraft);
+  const previousAppliedKey = useRef(appliedKey);
+  const previousTalentType = useRef(talentType);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(appliedDraft.selectedGenres);
+  const [selectedEventTypes, setSelectedEventTypes] = useState<string[]>(appliedDraft.selectedEventTypes);
+  const [location, setLocation] = useState(appliedDraft.location);
+  const [stateFilter, setStateFilter] = useState(appliedDraft.stateFilter);
+  const [regionFilter, setRegionFilter] = useState(appliedDraft.regionFilter);
+  const [priceRange, setPriceRange] = useState(appliedDraft.priceRange);
+  const [capacityRange, setCapacityRange] = useState(appliedDraft.capacityRange);
+  const [rateRange, setRateRange] = useState(appliedDraft.rateRange);
+  const [availableFrom, setAvailableFrom] = useState(appliedDraft.availableFrom);
+  const [availableTo, setAvailableTo] = useState(appliedDraft.availableTo);
+  const [verifiedOnly, setVerifiedOnly] = useState(appliedDraft.verifiedOnly);
+  const [touringOnly, setTouringOnly] = useState(appliedDraft.touringOnly);
   const [dateError, setDateError] = useState('');
 
   useEffect(() => {
-    setSelectedGenres([]);
-  }, [talentType]);
+    if (previousAppliedKey.current !== appliedKey) {
+      const next = JSON.parse(appliedKey) as ReturnType<typeof filterDraft>;
+      setSelectedGenres(next.selectedGenres);
+      setSelectedEventTypes(next.selectedEventTypes);
+      setLocation(next.location);
+      setStateFilter(next.stateFilter);
+      setRegionFilter(next.regionFilter);
+      setPriceRange(next.priceRange);
+      setCapacityRange(next.capacityRange);
+      setRateRange(next.rateRange);
+      setAvailableFrom(next.availableFrom);
+      setAvailableTo(next.availableTo);
+      setVerifiedOnly(next.verifiedOnly);
+      setTouringOnly(next.touringOnly);
+      setDateError('');
+    } else if (appliedValues === undefined && previousTalentType.current !== talentType) {
+      // Retain the legacy uncontrolled talent-switch reset. Applied specialties
+      // stay authoritative even when a URL changes only its talent type.
+      setSelectedGenres([]);
+    }
+    previousAppliedKey.current = appliedKey;
+    previousTalentType.current = talentType;
+  }, [appliedKey, talentType, appliedValues === undefined]);
 
   // Validate date range
   const validateDates = (from: string, to: string) => {
@@ -128,7 +175,6 @@ export function SearchFilters({ filterType = 'artists', talentType = 'all', onFi
     setRateRange([0, 5000]);
     setAvailableFrom('');
     setAvailableTo('');
-    setAvailableDate('');
     setVerifiedOnly(false);
     setTouringOnly(false);
     setDateError('');

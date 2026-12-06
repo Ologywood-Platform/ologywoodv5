@@ -1,10 +1,16 @@
+import { useEffect } from 'react';
 import { useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Home, Search, ArrowLeft } from 'lucide-react';
 import SiteHeader from '@/components/SiteHeader';
+import { setMetaTags } from '@/utils/seoMeta';
 
 export default function NotFound() {
   const [location, navigate] = useLocation();
+
+  useEffect(() => {
+    setMetaTags({ title: 'Page not found | OlogyWood', description: 'The page you requested could not be found. Discover artists, venues, events, and creator shops on OlogyWood.', noindex: true });
+  }, [location]);
 
   const isArtistPage = location.startsWith('/artist/');
   const isVenuePage = location.startsWith('/venue/') && !location.includes('/venue/events') && !location.includes('/venue/invoice') && !location.includes('/venue-');

@@ -1,270 +1,209 @@
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { MySqlDialect } from 'drizzle-orm/mysql-core';
+import { getTableName as tableName } from 'drizzle-orm';
 const mocks = vi.hoisted(() => ({ getDb: vi.fn() }));
 vi.mock('../db', () => ({ getDb: mocks.getDb }));
-import sitemapRoutes, {
-  PUBLIC_STATIC_PAGES,
-  artistSitemapPath,
-  eventSitemapPath,
-  merchSitemapPath,
-  venueSitemapPath,
-} from './sitemapRoutes';
+import { PUBLIC_STATIC_PAGES, createSitemapRouter, artistSitemapPath, venueSitemapPath, eventSitemapPath, merchSitemapPath } from './sitemapRoutes';
+import { SEO_ORIGIN } from '../../shared/seo';
+import { PROFESSIONAL_GUIDES } from '../../shared/professionalGuides';
 
-const source = readFileSync(resolve(__dirname, 'sitemapRoutes.ts'), 'utf8');
+const storedDate = new Date('2026-11-01T12:00:00Z');
+const fixtureRows: Record<string, any[]> = {
+  artist_team_members: [{ userId: 99 }],
+  artist_profiles: [
+    { userId: 42, artistName: 'Fixture Creator', updatedAt: storedDate },
+    { userId: 43, artistName: 'Test Kitchen Artist', updatedAt: null },
+    { userId: 99, artistName: 'Private Collaborator', updatedAt: storedDate },
+    { userId: 98, artistName: 'Fixture Team Member', updatedAt: storedDate },
+    { userId: 42, artistName: 'Fixture Creator', updatedAt: new Date('2026-10-01') },
+  ],
+  venue_profiles: [
+    { organizationName: 'Fixture Venue', updatedAt: storedDate },
+    { organizationName: 'The Velvet Room Jazz Lounge', updatedAt: storedDate },
+    { organizationName: 'Test Kitchen Venue', updatedAt: storedDate },
+  ],
+  events: [{ id: 7, updatedAt: storedDate }],
+  blog_posts: [{ slug: 'fixture-post', updatedAt: null, publishedAt: storedDate }],
+  merch_items: [{ id: 18, title: 'Fixture Book', updatedAt: storedDate }],
+  ology_live_experiences: [{ id: 5, updatedAt: storedDate }],
+  artist_releases: [
+    { id: 4, title: 'Fixture Song', artistName: 'Fixture Creator', artistUserId: 42, updatedAt: storedDate },
+    { id: 6, title: 'Private Collaborator Song', artistName: 'Private Collaborator', artistUserId: 99, updatedAt: storedDate },
+  ],
+  video_portfolio: [{ id: 3, title: 'Fixture Video', updatedAt: storedDate }],
+};
 
-describe('Sitemap and Robots.txt Routes', () => {
-  let app: express.Application;
-
-  beforeEach(() => mocks.getDb.mockResolvedValue(null));
-  beforeAll(() => {
-    app = express();
-    app.use('/', sitemapRoutes);
+type Query = { table: string; where?: { sql: string; params: unknown[] }; joins: string[] };
+function fixtureDb({ failTable, rows = fixtureRows }: { failTable?: string; rows?: Record<string, any[]> } = {}) {
+  const queries: Query[] = [];
+  const database = { select: vi.fn(() => {
+    let query: Query;
+    const chain: any = {
+      from: (table: any) => { query = { table: tableName(table), joins: [] }; queries.push(query); return chain; },
+      innerJoin: (table: any) => { query.joins.push(tableName(table)); return chain; },
+      where: (condition: any) => { query.where = new MySqlDialect().sqlToQuery(condition); return chain; },
+      orderBy: () => chain,
+      limit: () => chain,
+      then: (ok: any, fail: any) => (query.table === failTable ? Promise.reject(new Error('fixture source unavailable')) : Promise.resolve(rows[query.table] || [])).then(ok, fail),
+    };
+    return chain;
+  }) };
+  return { database, queries };
+}
+function newApp() { const app = express(); app.use('/', createSitemapRouter()); return app; }
+function locs(xml: string) { return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]); }
+function robotsAllowed(text: string, path: string): boolean {
+  // Evaluate longest matching rule (Allow wins a tie), including * and end anchors.
+  const rules = text.split('\n').flatMap(line => {
+    const match = line.match(/^(Allow|Disallow):\s*(.+)$/);
+    if (!match) return [];
+    const pattern = match[2];
+    const regex = '^' + pattern.split('*').map(part => part.replace(/[.+?^{}()|[\]\\]/g, '\\$&')).join('.*');
+    return new RegExp(regex).test(path) ? [{ allowed: match[1] === 'Allow', length: pattern.replace(/[$*]/g, '').length }] : [];
   });
+  rules.sort((a, b) => b.length - a.length || Number(b.allowed) - Number(a.allowed));
+  return rules[0]?.allowed ?? true;
+}
 
-  describe('GET /sitemap.xml', () => {
-    it('should return valid XML sitemap', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      expect(response.status).toBe(200);
-      expect(response.headers['content-type']).toContain('application/xml');
-    });
+let app: express.Application;
+beforeEach(() => { app = newApp(); mocks.getDb.mockResolvedValue(fixtureDb().database); vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
-    it('should include required XML declaration', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      expect(response.text).toContain('<?xml');
-      expect(response.text).toContain('encoding');
-    });
-
-    it('should include urlset element', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      expect(response.text).toContain('<urlset');
-      expect(response.text).toContain('xmlns');
-      expect(response.text).toContain('</urlset>');
-    });
-
-    it('should include static public pages', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      const publicPages = [
-        '/discover', '/experiences', '/shop', '/community', '/browse', '/venues', '/events',
-        '/ology-live', '/pricing', '/how-it-works', '/sell-music', '/sponsor-opportunities', '/edu',
-        '/blog', '/about', '/contact', '/faq', '/help', '/terms-of-service', '/privacy-policy',
-        '/cookies', '/accessibility', '/dmca', '/disclaimer', '/creator-rights', '/community-guidelines',
-      ];
-      publicPages.forEach(page => {
-        expect(response.text).toContain(page);
-      });
-    });
-
-    it('keeps the static sitemap inventory unique', () => {
-      const urls = PUBLIC_STATIC_PAGES.map(page => page.url);
-      expect(new Set(urls).size).toBe(urls.length);
-    });
-
-    it('builds the same clean canonical paths used by public detail pages', () => {
-      expect(artistSitemapPath('Dawud Anyabwile')).toBe('/artist/dawud-anyabwile');
-      expect(venueSitemapPath('The Velvet Room')).toBe('/venue/the-velvet-room');
-      expect(eventSitemapPath(42)).toBe('/events/42');
-      expect(merchSitemapPath('Signed Art Book', 42)).toBe('/merch/signed-art-book-42');
-    });
-
-    it('should use canonical URLs (no duplicates)', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      // Should have canonical versions
-      expect(response.text).toContain('terms-of-service');
-      expect(response.text).toContain('privacy-policy');
-    });
-
-    it('should NOT include private pages', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      // Private pages should not be in sitemap
-      const privatePages = [
-        '/dashboard', '/nil-compliance', '/venue-dashboard', '/workspace', '/my-ology', '/admin',
-        '/settings', '/messages', '/bookings', '/earnings', '/rider-builder', '/verify-email',
-        '/revert-email', '/following', '/favorites', '/rider-templates', '/unsubscribe',
-      ];
-      privatePages.forEach(page => {
-        // Check that page is not in sitemap URLs
-        const regex = new RegExp(`<loc>[^<]*${page.replace(/\//g, '\\/')}[^<]*</loc>`);
-        expect(response.text).not.toMatch(regex);
-      });
-    });
-
-    it('should include priority and changefreq for each URL', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      expect(response.text).toContain('<priority>');
-      expect(response.text).toContain('<changefreq>');
-    });
-
-    it('includes the true lastmod timestamp for a known public profile', async () => {
-      mocks.getDb.mockResolvedValue({ select: (selection: any) => {
-        const rows = selection?.artistName ? [{ userId: 42, artistName: 'Fixture Creator', updatedAt: new Date('2026-11-01T12:00:00Z') }] : [];
-        const chain: any = { from: () => chain, where: () => chain, orderBy: () => chain, limit: () => chain,
-          then: (ok: any, fail: any) => Promise.resolve(rows).then(ok, fail) };
-        return chain;
-      } });
-      const response = await request(app).get('/sitemap.xml');
-      expect(response.text).toContain('<lastmod>2026-11-01T12:00:00.000Z</lastmod>');
-    });
-
-    it('does not fabricate modification timestamps when only the static fallback is available', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      expect(response.status).toBe(200);
-      expect(response.text).not.toContain('<lastmod>');
-    });
-
-    it('should set proper cache headers for sitemap', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      expect(response.headers['cache-control']).toBeDefined();
-    });
-
-    it('uses the approved origin instead of an arbitrary request host', async () => {
-      const previousBaseUrl = process.env.BASE_URL;
-      delete process.env.BASE_URL;
-      try {
-        const response = await request(app).get('/robots.txt').set('Host', 'attacker.example');
-        expect(response.text).not.toContain('attacker.example');
-        expect(response.text).toContain('Sitemap: https://www.ologywood.com/sitemap.xml');
-      } finally {
-        if (previousBaseUrl === undefined) delete process.env.BASE_URL;
-        else process.env.BASE_URL = previousBaseUrl;
-      }
-    });
-
-    it('should have home page with priority 1.0', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      // Check that home page is included with correct priority
-      expect(response.text).toContain('<priority>1</priority>');
-      expect(response.text).toContain('<changefreq>weekly</changefreq>');
-    });
-
-    it('should have browse page with priority 0.9', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      // Check that browse page is included with correct priority
-      expect(response.text).toContain('/browse');
-      expect(response.text).toContain('<priority>0.9</priority>');
-    });
+describe('Complete sitemap from controlled fixtures', () => {
+  it('returns valid XML, unique public URLs, and the fixed approved origin', async () => {
+    const response = await request(app).get('/sitemap.xml').set('Host', 'attacker.example').set('Origin', 'https://attacker.example');
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('application/xml');
+    expect(response.text).toContain('<?xml version="1.0" encoding="UTF-8"?>');
+    expect(response.text).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    const urls = locs(response.text);
+    expect(new Set(urls).size).toBe(urls.length);
+    expect(urls.every(url => url.startsWith(SEO_ORIGIN + '/'))).toBe(true);
+    expect(response.text).not.toContain('attacker.example');
+    expect(response.headers['x-sitemap-cache']).toBe('fresh');
   });
-
-  describe('GET /robots.txt', () => {
-    it('should return plain text robots.txt', async () => {
-      const response = await request(app).get('/robots.txt');
-      expect(response.status).toBe(200);
-      expect(response.headers['content-type']).toContain('text/plain');
-    });
-
-    it('should allow all crawlers by default', async () => {
-      const response = await request(app).get('/robots.txt');
-      expect(response.text).toContain('User-agent: *');
-      // Should have allow rule
-      expect(response.text).toContain('Allow:');
-    });
-
-    it('should allow public pages', async () => {
-      const response = await request(app).get('/robots.txt');
-      const publicPages = [
-        '/discover', '/experiences', '/shop', '/community', '/browse', '/artist/', '/venue/',
-        '/venues', '/events', '/ology-live', '/merch/', '/portfolio-video/', '/pricing',
-        '/how-it-works', '/sponsor-opportunities', '/blog', '/about', '/contact', '/faq',
-        '/help', '/cookies', '/accessibility', '/creator-rights', '/community-guidelines',
-      ];
-      publicPages.forEach(page => {
-        expect(response.text).toContain(`Allow: ${page}`);
-      });
-    });
-
-    it('should disallow private pages', async () => {
-      const response = await request(app).get('/robots.txt');
-      const privatePages = [
-        '/admin', '/admin/payouts', '/blogger-dashboard', '/dashboard', '/nil-compliance',
-        '/venue-dashboard', '/workspace', '/my-ology', '/settings', '/team', '/messages',
-        '/notifications', '/bookings', '/booking/', '/booking-confirmation', '/contracts',
-        '/disputes', '/earnings', '/earnings-dashboard', '/venue-invoices', '/rider-builder',
-        '/releases', '/content-releases', '/rider-templates', '/saved-riders', '/riders',
-        '/favorites', '/following', '/availability', '/profile/edit', '/events/create',
-        '/venue/events/create', '/ology-live/dashboard', '/merch-orders', '/projects', '/promote',
-        '/sponsor-dashboard', '/sponsor-analytics', '/media-kit', '/my-tickets', '/my-purchases',
-        '/my-music', '/fan-club', '/verify-email', '/revert-email', '/reset-password',
-        '/unsubscribe', '/artist-tax-reporting',
-      ];
-      privatePages.forEach(page => {
-        expect(response.text).toContain(`Disallow: ${page}`);
-      });
-    });
-
-    it('should disallow API endpoints', async () => {
-      const response = await request(app).get('/robots.txt');
-      const apiPaths = ['/api/', '/trpc/', '/auth/'];
-      apiPaths.forEach(path => {
-        expect(response.text).toContain(`Disallow: ${path}`);
-      });
-    });
-
-    it('should include sitemap reference', async () => {
-      const response = await request(app).get('/robots.txt');
-      // Should include sitemap reference
-      expect(response.text).toContain('Sitemap:');
-    });
-
-    it('should include crawl delay', async () => {
-      const response = await request(app).get('/robots.txt');
-      expect(response.text).toContain('Crawl-delay');
-    });
-
-    it('should set proper cache headers for robots.txt', async () => {
-      const response = await request(app).get('/robots.txt');
-      expect(response.headers['cache-control']).toBeDefined();
-    });
-
-    it('should NOT have conflicting allow/disallow rules', async () => {
-      const response = await request(app).get('/robots.txt');
-      // Verify no exact path is both allowed and disallowed
-      const lines = response.text.split('\n');
-      const allowedPaths = lines.filter(l => l.startsWith('Allow:')).map(l => l.replace('Allow: ', '').trim());
-      const disallowedPaths = lines.filter(l => l.startsWith('Disallow:')).map(l => l.replace('Disallow: ', '').trim());
-      
-      // Check for exact conflicts (should be none)
-      const conflicts = allowedPaths.filter(p => p && p !== '/' && disallowedPaths.includes(p));
-      expect(conflicts.length).toBe(0);
-    });
+  it('retains public static inventory, profiles, event IDs and commerce paths', async () => {
+    const { text } = await request(app).get('/sitemap.xml');
+    const urls = locs(text);
+    for (const page of PUBLIC_STATIC_PAGES) expect(urls).toContain(SEO_ORIGIN + page.url);
+    for (const path of ['/artist/fixture-creator', '/venue/fixture-venue', '/events/7', '/blog/fixture-post', '/merch/fixture-book-18', '/ology-live/5', '/music/fixture-song-4', '/portfolio-video/fixture-video-3']) expect(urls).toContain(SEO_ORIGIN + path);
+    expect(artistSitemapPath('Fixture Creator')).toBe('/artist/fixture-creator');
+    expect(venueSitemapPath('Fixture Venue')).toBe('/venue/fixture-venue');
+    expect(eventSitemapPath(7)).toBe('/events/7');
+    expect(merchSitemapPath('Fixture Book', 18)).toBe('/merch/fixture-book-18');
   });
+  it('preserves true stored lastmod and never fabricates static modification times', async () => {
+    const { text } = await request(app).get('/sitemap.xml');
+    expect(text).toContain(`<loc>${SEO_ORIGIN}/artist/fixture-creator</loc>\n    <lastmod>2026-11-01T12:00:00.000Z</lastmod>`);
+    expect(text).toContain(`<loc>${SEO_ORIGIN}/blog/fixture-post</loc>\n    <lastmod>2026-11-01T12:00:00.000Z</lastmod>`);
+    expect(text).toContain(`<loc>${SEO_ORIGIN}/</loc>\n    <changefreq>`);
+    expect(text).toContain(`<loc>${SEO_ORIGIN}/artist/test-kitchen-artist</loc>\n    <changefreq>`);
+  });
+  it('excludes confirmed demo and team accounts but never guesses test names', async () => {
+    const urls = locs((await request(app).get('/sitemap.xml')).text);
+    expect(urls).not.toContain(SEO_ORIGIN + '/venue/the-velvet-room-jazz-lounge');
+    expect(urls).not.toContain(SEO_ORIGIN + '/artist/private-collaborator');
+    expect(urls).not.toContain(SEO_ORIGIN + '/artist/fixture-team-member');
+    expect(urls).not.toContain(SEO_ORIGIN + '/music/private-collaborator-song-6');
+    expect(urls).toContain(SEO_ORIGIN + '/artist/test-kitchen-artist');
+    expect(urls).toContain(SEO_ORIGIN + '/venue/test-kitchen-venue');
+  });
+  it('includes standalone editorial guides at their stable path and reviewed date', async () => {
+    const { text } = await request(app).get('/sitemap.xml');
+    expect(PROFESSIONAL_GUIDES.length).toBeGreaterThan(0);
+    for (const guide of PROFESSIONAL_GUIDES) {
+      expect(text).toContain(`<loc>${SEO_ORIGIN}/guides/${guide.slug}</loc>`);
+      expect(text).toContain(`<lastmod>${new Date(guide.reviewedAt).toISOString()}</lastmod>`);
+    }
+  });
+  it('keeps source publication and visibility conditions aligned with public reads', async () => {
+    const fixture = fixtureDb(); mocks.getDb.mockResolvedValue(fixture.database);
+    await request(app).get('/sitemap.xml');
+    const byTable = (name: string) => fixture.queries.find(query => query.table === name)!;
+    expect(byTable('venue_profiles').where?.params).toContain(true);
+    expect(byTable('events').where?.params).toEqual([true, 'cancelled']);
+    expect(byTable('blog_posts').where?.params).toEqual(['published']);
+    expect(byTable('merch_items').where?.params).toEqual([true]);
+    expect(byTable('ology_live_experiences').where?.params).toEqual([true]);
+    expect(byTable('artist_releases').where?.params).toEqual(['published', 'artist', 'admin']);
+    expect(byTable('artist_releases').joins).toEqual(['artist_profiles', 'users']);
+    expect(byTable('video_portfolio').where?.params).toEqual(['active']);
+    expect(byTable('video_portfolio').joins).toEqual(['artist_profiles']);
+    expect(byTable('artist_team_members').where?.params).toEqual(['owner']);
+  });
+  it('does not expose private account tools in sitemap inventory', async () => {
+    const urls = locs((await request(app).get('/sitemap.xml')).text);
+    for (const path of ['/admin', '/dashboard', '/settings', '/workspace', '/my-purchases', '/fan-club', '/edu/verify', '/events/7/edit']) expect(urls).not.toContain(SEO_ORIGIN + path);
+  });
+  it('escapes XML in public slug content', async () => {
+    mocks.getDb.mockResolvedValue(fixtureDb({ rows: { ...fixtureRows, blog_posts: [{ slug: 'fixture&post', publishedAt: storedDate }] } }).database);
+    const { text } = await request(app).get('/sitemap.xml');
+    expect(text).toContain('/blog/fixture&amp;post</loc>');
+  });
+});
 
-  describe('SEO Compliance', () => {
-    it('uses trusted-origin resolution and redacts sitemap failures', () => {
-      expect(source).toContain("import { trustedCheckoutOrigin } from '../services/trustedOrigin';");
-      expect(source).toContain('const trustedOrigin = trustedCheckoutOrigin(process.env.BASE_URL, requestOrigin);');
-      expect(source).toContain("kind: error instanceof Error ? error.name : 'UnknownError'");
-      expect(source).not.toContain('process.env.BASE_URL || `https://${req.get(\'host\')}`');
-    });
+describe('Outage-safe sitemap responses', () => {
+  it('returns 503 and Retry-After on an initial database outage, not a cacheable static-only success', async () => {
+    mocks.getDb.mockResolvedValue(null);
+    const response = await request(app).get('/sitemap.xml');
+    expect(response.status).toBe(503);
+    expect(response.headers['retry-after']).toBe('300');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.text).not.toContain('<urlset');
+  });
+  it.each(['artist_team_members', 'artist_profiles', 'venue_profiles', 'events', 'blog_posts', 'merch_items', 'ology_live_experiences', 'artist_releases', 'video_portfolio'])('does not silently publish a partial sitemap when %s fails', async failTable => {
+    mocks.getDb.mockResolvedValue(fixtureDb({ failTable }).database);
+    expect((await request(app).get('/sitemap.xml')).status).toBe(503);
+  });
+  it('serves a last-known-good complete snapshot during a later source failure', async () => {
+    const good = await request(app).get('/sitemap.xml');
+    mocks.getDb.mockResolvedValue(fixtureDb({ failTable: 'artist_releases' }).database);
+    const stale = await request(app).get('/sitemap.xml');
+    expect(stale.status).toBe(200);
+    expect(stale.text).toBe(good.text);
+    expect(stale.headers['x-sitemap-cache']).toBe('stale');
+    expect(stale.headers['cache-control']).toBe('no-store');
+    expect(stale.headers.warning).toContain('110');
+    mocks.getDb.mockResolvedValue(fixtureDb().database);
+    expect((await request(app).get('/sitemap.xml')).headers['x-sitemap-cache']).toBe('fresh');
+  });
+  it('expires an outage snapshot after 24 hours rather than serving indefinitely stale inventory', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-01').getTime());
+    expect((await request(app).get('/sitemap.xml')).status).toBe(200);
+    now.mockReturnValue(new Date('2026-12-03').getTime());
+    mocks.getDb.mockResolvedValue(null);
+    expect((await request(app).get('/sitemap.xml')).status).toBe(503);
+  });
+  it('fails safely at a bounded query cap instead of advertising a truncated complete inventory', async () => {
+    const events = Array.from({ length: 10000 }, (_, i) => ({ id: i + 1, updatedAt: storedDate }));
+    mocks.getDb.mockResolvedValue(fixtureDb({ rows: { ...fixtureRows, events } }).database);
+    expect((await request(app).get('/sitemap.xml')).status).toBe(503);
+  });
+});
 
-    it('should not include duplicate content URLs', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      // Check that we use canonical URLs
-      expect(response.text).toContain('terms-of-service');
-      expect(response.text).toContain('privacy-policy');
-    });
-
-    it('should use consistent URLs', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      // URLs should be consistent (either all with domain or all relative)
-      const lines = response.text.split('\n');
-      const locLines = lines.filter(l => l.includes('<loc>'));
-      
-      // Check that all URLs follow same pattern
-      const hasHttps = locLines.some(l => l.includes('https://'));
-      const hasRelative = locLines.some(l => l.includes('<loc>/'));
-      
-      // Should use one format consistently
-      expect(locLines.length).toBeGreaterThan(0);
-    });
-
-    it('should have proper XML format', async () => {
-      const response = await request(app).get('/sitemap.xml');
-      // Check for proper XML structure
-      expect(response.text).toContain('<?xml');
-      expect(response.text).toContain('<urlset');
-      expect(response.text).toContain('</urlset>');
-    });
+describe('Robots longest-prefix semantics', () => {
+  it('allows public fan-club discovery without opening private fan-club management', async () => {
+    const { text } = await request(app).get('/robots.txt');
+    expect(robotsAllowed(text, '/fan-club-discovery')).toBe(true);
+    expect(robotsAllowed(text, '/fan-club')).toBe(false);
+    expect(robotsAllowed(text, '/fan-club/settings')).toBe(false);
+    expect(text).not.toContain('Disallow: /fan-club\n');
+  });
+  it('preserves private tool, nested event and API blocking without a broad API allowance', async () => {
+    const { text } = await request(app).get('/robots.txt');
+    for (const path of ['/admin', '/admin/blog', '/dashboard', '/settings', '/workspace', '/edu/verify', '/events/7/edit', '/events/7/tickets', '/events/7/check-in', '/ology-live/dashboard', '/api/trpc/artist.search', '/api/private', '/trpc/example', '/auth/session']) expect(robotsAllowed(text, path), path).toBe(false);
+    expect(text).toContain('Disallow: /api/');
+    expect(text).not.toMatch(/^Allow: \/api\/$/m);
+    expect(robotsAllowed(text, '/api/og-image/artist/1')).toBe(true);
+  });
+  it('allows public details, guides and merchandise while retaining private /merch management', async () => {
+    const { text, headers } = await request(app).get('/robots.txt').set('Host', 'attacker.example');
+    for (const path of ['/browse', '/artist/fixture', '/venue/fixture', '/events/7', '/music/fixture-song-4', '/portfolio-video/fixture-3', '/merch/fixture-book-18', '/guides/music-rights']) expect(robotsAllowed(text, path), path).toBe(true);
+    expect(robotsAllowed(text, '/merch')).toBe(false);
+    expect(text).toContain(`Sitemap: ${SEO_ORIGIN}/sitemap.xml`);
+    expect(text).not.toContain('attacker.example');
+    expect(headers['content-type']).toContain('text/plain');
   });
 });

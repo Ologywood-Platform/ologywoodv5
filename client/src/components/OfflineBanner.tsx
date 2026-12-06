@@ -2,26 +2,31 @@ import { useState, useEffect } from "react";
 import { WifiOff } from "lucide-react";
 
 export default function OfflineBanner() {
-  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const [isOffline, setIsOffline] = useState(false);
   const [showReconnected, setShowReconnected] = useState(false);
 
   useEffect(() => {
+    setIsOffline(navigator.onLine === false);
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     const handleOffline = () => {
+      clearTimeout(reconnectTimer);
       setIsOffline(true);
       setShowReconnected(false);
     };
 
     const handleOnline = () => {
+      clearTimeout(reconnectTimer);
       setIsOffline(false);
       setShowReconnected(true);
       // Hide the "reconnected" message after 3 seconds
-      setTimeout(() => setShowReconnected(false), 3000);
+      reconnectTimer = setTimeout(() => setShowReconnected(false), 3000);
     };
 
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
 
     return () => {
+      clearTimeout(reconnectTimer);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
     };

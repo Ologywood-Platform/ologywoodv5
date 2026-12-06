@@ -1,8 +1,10 @@
 /**
  * Blog — public listing page showing published blog posts.
  */
-import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { useEffect } from "react";
+import { Link, useLocation, useSearch } from "wouter";
+import { discoveryPath, readBlogCategory, readPage, paginationWindow } from "@shared/discoveryParams";
+import { PROFESSIONAL_GUIDES } from "@shared/professionalGuides";
 import { Calendar, Tag, ChevronRight, BookOpen, ArrowLeft } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import SiteHeader from "@/components/SiteHeader";
@@ -20,22 +22,30 @@ const CATEGORIES = [
 const POSTS_PER_PAGE = 9;
 
 export default function Blog() {
-  const [category, setCategory] = useState<"announcement" | "guide" | "news" | "update" | "tutorial" | undefined>(undefined);
-  const [page, setPage] = useState(0);
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const params = new URLSearchParams(search);
+  const category = readBlogCategory(params);
+  // Keep the RPC offset within its validated 1,000,000 limit.
+  const page = Math.min(readPage(params.get('page')), 111112);
+  const pageHref = (value: number) => discoveryPath('/blog', search, { page: value });
 
   useEffect(() => {
     setMetaTags(pageMetaTags.blog);
   }, []);
 
-  const { data, isLoading } = trpc.blog.list.useQuery({
+  const { data, isLoading, isError, refetch } = trpc.blog.list.useQuery({
     limit: POSTS_PER_PAGE,
-    offset: page * POSTS_PER_PAGE,
+    offset: (page - 1) * POSTS_PER_PAGE,
     category,
   });
 
   const posts = data?.posts ?? [];
   const total = data?.total ?? 0;
-  const totalPages = Math.ceil(total / POSTS_PER_PAGE);
+  const totalPages = Math.max(1, Math.ceil(total / POSTS_PER_PAGE));
+  useEffect(() => {
+    if (data && !isLoading && page > totalPages) navigate(pageHref(totalPages), { replace: true });
+  }, [data, isLoading, page, totalPages, search, navigate]);
 
   const formatDate = (date: string | Date | null) => {
     if (!date) return "";
@@ -75,7 +85,7 @@ export default function Blog() {
       {/* Hero */}
       <section className="bg-gradient-to-r from-purple-600 to-blue-600 text-white py-14 px-4">
         <div className="max-w-4xl mx-auto text-center">
-          <h1 className="text-3xl sm:text-4xl font-bold mb-3">Blog</h1>
+          <h1 className="text-3xl sm:text-4xl font-bold mb-3">OlogyWood blog: news and creator guides</h1>
           <p className="text-lg text-purple-200">
             Announcements, guides, and news from the Ologywood team.
           </p>
@@ -86,9 +96,10 @@ export default function Blog() {
       <div className="max-w-5xl mx-auto px-4 pt-8">
         <div className="flex flex-wrap gap-2">
           {CATEGORIES.map((cat) => (
-            <button
+            <Link
               key={cat.label}
-              onClick={() => { setCategory(cat.value); setPage(0); }}
+              href={discoveryPath('/blog', search, { category: cat.value, page: 1 })}
+              aria-current={category === cat.value ? 'page' : undefined}
               className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
                 category === cat.value
                   ? "bg-purple-600 text-white"
@@ -96,7 +107,7 @@ export default function Blog() {
               }`}
             >
               {cat.label}
-            </button>
+            </Link>
           ))}
         </div>
       </div>
@@ -117,6 +128,8 @@ export default function Blog() {
               </div>
             ))}
           </div>
+        ) : isError ? (
+          <p role="alert" className="py-12">Posts could not be loaded. <button onClick={() => refetch()} className="underline">Try again</button>.</p>
         ) : posts.length === 0 ? (
           <div className="text-center py-20">
             <BookOpen className="w-12 h-12 text-gray-300 mx-auto mb-4" />
@@ -191,40 +204,25 @@ export default function Blog() {
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-center gap-2 mt-10 flex-wrap">
-                <button
-                  onClick={() => setPage(Math.max(0, page - 1))}
-                  disabled={page === 0}
-                  className="px-3 py-1.5 text-sm rounded-lg border disabled:opacity-40 hover:bg-gray-50"
-                >
-                  Previous
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => (
-                  <button
-                    key={i}
-                    onClick={() => setPage(i)}
-                    className={`px-3 py-1.5 text-sm rounded-lg ${
-                      page === i
-                        ? "bg-purple-600 text-white"
-                        : "border hover:bg-gray-50"
-                    }`}
-                  >
-                    {i + 1}
-                  </button>
+              <nav className="flex items-center justify-center gap-2 mt-10 flex-wrap" aria-label="Blog pagination">
+                {page > 1 ? <Link rel="prev" href={pageHref(page - 1)} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50">Previous</Link> : <span aria-disabled="true" className="px-3 py-1.5 text-sm opacity-40">Previous</span>}
+                {paginationWindow(page, totalPages).map((value, index, values) => (
+                  <span key={value} className="inline-flex items-center gap-2">
+                    {index > 0 && value > values[index - 1] + 1 && <span aria-hidden="true">…</span>}
+                    <Link href={pageHref(value)} aria-current={page === value ? 'page' : undefined} className={`px-3 py-1.5 text-sm rounded-lg ${page === value ? 'bg-purple-600 text-white' : 'border hover:bg-gray-50'}`}>{value}</Link>
+                  </span>
                 ))}
-                <button
-                  onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
-                  disabled={page >= totalPages - 1}
-                  className="px-3 py-1.5 text-sm rounded-lg border disabled:opacity-40 hover:bg-gray-50"
-                >
-                  Next
-                </button>
-              </div>
+                {page < totalPages ? <Link rel="next" href={pageHref(page + 1)} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-50">Next</Link> : <span aria-disabled="true" className="px-3 py-1.5 text-sm opacity-40">Next</span>}
+              </nav>
             )}
           </>
         )}
       </section>
-
+      <section className="container max-w-5xl border-t py-8" aria-labelledby="toolbelt-guides">
+        <h2 id="toolbelt-guides" className="text-xl font-semibold mb-3">Professional Toolbelt reading guides</h2>
+        <p className="text-sm text-muted-foreground mb-4">Practical music-rights preparation adapted from our existing education modules.</p>
+        <ul className="grid gap-4 md:grid-cols-3">{PROFESSIONAL_GUIDES.map(guide => <li key={guide.slug} className="rounded-lg border p-4"><Link href={`/guides/${guide.slug}`} className="font-semibold text-primary underline">{guide.title}</Link><p className="mt-2 text-sm text-muted-foreground">{guide.description}</p></li>)}</ul>
+      </section>
     </div>
   );
 }

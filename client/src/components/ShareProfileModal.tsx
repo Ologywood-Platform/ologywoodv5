@@ -34,16 +34,21 @@ export function ShareProfileModal({
   const [emailTo, setEmailTo] = useState('');
   const [emailMessage, setEmailMessage] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [origin, setOrigin] = useState('');
+
+  React.useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   // Canonical URL for display (clean, readable)
-  const canonicalUrl = `${window.location.origin}/artist/${artistId}`;
+  const canonicalUrl = `${origin}/artist/${artistId}`;
   // OG share URL for social media (bypasses Cloudflare WAF to reach Node.js with proper OG tags)
-  const ogShareUrl = toOgShareUrl(window.location.origin, 'artist', artistName, artistId);
+  const ogShareUrl = toOgShareUrl(origin, 'artist', artistName, artistId);
   const shareText = `Check out ${artistName} on Ologywood - Book amazing artists for your events!`;
   
   // Update Open Graph meta tags for better social sharing
   React.useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !origin) return;
     
     // Remove existing meta tags
     const existingOGTitle = document.querySelector('meta[property="og:title"]');
@@ -87,7 +92,7 @@ export function ShareProfileModal({
       if (ogImage) ogImage.remove();
       ogUrl.remove();
     };
-  }, [isOpen, artistName, artistBio, artistProfileImage, canonicalUrl]);
+  }, [isOpen, artistName, artistBio, artistProfileImage, canonicalUrl, origin]);
 
   // Copy to clipboard - copies the OG share URL so previews work when pasted
   const handleCopyLink = async () => {

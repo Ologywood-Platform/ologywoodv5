@@ -1,11 +1,9 @@
-import { useState } from 'react';
 import { trpc } from '@/lib/trpc';
 import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { BookOpen, Download, Eye, ImageIcon, ShoppingBag } from 'lucide-react';
 import { merchUrl } from '@/lib/slugify';
-import { useLocation } from 'wouter';
+import { Link } from 'wouter';
 
 function formatExpectedDate(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -21,7 +19,6 @@ interface MerchDisplayProps {
 }
 
 export function MerchDisplay({ userId, userType, talentType }: MerchDisplayProps) {
-  const [, navigate] = useLocation();
   const queryUserType = userType === 'athlete' ? 'artist' : userType;
   const { data: items, isLoading } = trpc.merch.getPublicItems.useQuery(
     { userId, userType: queryUserType as 'artist' | 'venue' },
@@ -43,14 +40,14 @@ export function MerchDisplay({ userId, userType, talentType }: MerchDisplayProps
           const isBook = item.productCategory === 'book';
           const isDigitalBook = isBook && item.bookFormat === 'ebook';
           return (
-            <Card key={item.id} className="overflow-hidden group transition-shadow cursor-pointer hover:shadow-md" onClick={() => navigate(merchUrl(item.title, item.id))}>
+            <Link key={item.id} href={merchUrl(item.title, item.id)} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600"><Card className="h-full overflow-hidden group transition-shadow hover:shadow-md">
               <div className="relative aspect-square bg-gray-100 dark:bg-gray-800">
                 {item.imageUrls?.[0] ? <img src={item.imageUrls[0]} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" /> : <div className="w-full h-full flex items-center justify-center"><ImageIcon className="h-10 w-10 text-gray-300" /></div>}
                 <Badge className={`absolute top-2 left-2 text-[10px] ${item.sellingMethod === 'ologywood' ? 'bg-purple-700' : 'bg-slate-800'}`}>{item.sellingMethod === 'ologywood' ? 'Buy on OlogyWood' : 'External store'}</Badge>
                 {isBook && <Badge className="absolute bottom-2 left-2 text-[10px] bg-amber-700 gap-1">{isDigitalBook ? <Download className="h-3 w-3" /> : <BookOpen className="h-3 w-3" />}{isDigitalBook ? 'eBook' : item.bookFormat === 'hardcover' ? 'Hardcover' : 'Paperback'}{item.isSigned ? ' · Signed' : ''}</Badge>}
                 {item.productCategory === 'merch' && <Badge className="absolute bottom-2 right-2 text-[10px] bg-orange-600">{item.isPreOrder ? 'Pre-order' : 'Available now'}</Badge>}
                 {soldOut && <div className="absolute inset-0 bg-black/55 flex items-center justify-center"><Badge className="bg-white text-black">Sold out</Badge></div>}
-                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center"><Button size="sm" className="opacity-0 group-hover:opacity-100 transition-opacity bg-white text-black hover:bg-white/90 gap-1.5 text-xs"><Eye className="h-3 w-3" />{isBook ? 'View book' : 'View item'}</Button></div>
+                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center"><span className="inline-flex items-center rounded-md px-3 py-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity bg-white text-black gap-1.5 text-xs"><Eye className="h-3 w-3" />{isBook ? 'View book' : 'View item'}</span></div>
               </div>
               <CardContent className="p-3">
                 <h3 className="font-medium text-sm truncate">{item.title}</h3>
@@ -59,7 +56,7 @@ export function MerchDisplay({ userId, userType, talentType }: MerchDisplayProps
                 {item.productCategory === 'merch' && item.isPreOrder && formatExpectedDate(item.expectedFulfillmentDate) && <p className="text-[11px] text-orange-700 dark:text-orange-300 mt-2">Expected fulfillment: {formatExpectedDate(item.expectedFulfillmentDate)}</p>}
                 {item.sellingMethod === 'ologywood' && <p className="text-[11px] text-muted-foreground mt-2">{isDigitalBook ? 'Secure digital delivery' : item.shippingAvailable && item.pickupAvailable ? 'Shipping or pickup' : item.shippingAvailable ? 'Shipping available' : 'Local pickup'}</p>}
               </CardContent>
-            </Card>
+            </Card></Link>
           );
         })}
       </div>

@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Search, MapPin, Users, Star, Phone, Globe, Share2, Facebook, Twitter, Linkedin, Copy, Check, MessageSquare, Calendar, X, Music, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { useState, useMemo, useEffect } from 'react';
-import { useLocation } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { useAuth } from '@/_core/hooks/useAuth';
 import { toast } from 'sonner';
 import { QuickSignupModal } from '@/components/QuickSignupModal';
@@ -34,15 +34,13 @@ export default function VenueBrowse() {
     setMetaTags(pageMetaTags.venues);
   }, []);
 
-  const [hasSearched, setHasSearched] = useState(false);
-
   // Fetch venues from database using the venue.search endpoint
-  const { data: venues = [], isLoading, refetch } = trpc.venue.search.useQuery({
+  const { data: venues = [], isLoading, isError, refetch } = trpc.venue.search.useQuery({
     searchQuery: searchQuery || undefined,
     location: selectedLocation || undefined,
     limit: 50,
     offset: 0,
-  }, { enabled: hasSearched });
+  });
 
   // Pull-to-refresh
   const { PullIndicator } = usePullToRefresh({
@@ -56,7 +54,7 @@ export default function VenueBrowse() {
 
   // Filter venues by capacity and genre (client-side since search endpoint handles query/location)
   const filteredVenues = useMemo(() => {
-    let result = venues as any[];
+    let result = (venues as any[]).filter(venue => venue.isListed !== false && venue.isListed !== 0);
 
     if (selectedCapacity) {
       const minCapacity = parseInt(selectedCapacity);
@@ -95,10 +93,6 @@ export default function VenueBrowse() {
     } else {
       navigate(`/messages?venueId=${venueId}`);
     }
-  };
-
-  const handleViewProfile = (venueId: number, venueName: string) => {
-    navigate(`/venue/${toSlug(venueName || '')}`);
   };
 
   const handleBookVenue = (venue: any) => {
@@ -270,29 +264,10 @@ export default function VenueBrowse() {
           </Card>
         )}
 
-        {/* Apply Filters Button */}
-        {hasActiveFilters && (
-          <div className="mb-4 flex gap-2">
-            <Button onClick={() => { setHasSearched(true); refetch(); }} className="gap-1.5">
-              <Search className="h-4 w-4" />
-              Apply Filters
-            </Button>
-          </div>
-        )}
-
-        {/* Initial State - No search applied yet */}
-        {!hasSearched && (
-          <div className="text-center py-16">
-            <Search className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-            <h3 className="text-lg font-semibold text-foreground mb-2">Search for Venues</h3>
-            <p className="text-muted-foreground text-sm max-w-md mx-auto">
-              Enter a venue name, location, or use filters above, then click "Apply Filters" to see results.
-            </p>
-          </div>
-        )}
-
+        <p className="mb-4 text-sm text-gray-600">Browse listed venue profiles below, or refine by name, state, type and capacity. Availability and booking terms must be confirmed with the venue.</p>
+        {isError && <p role="alert">Venues could not be loaded. <button onClick={() => refetch()} className="underline">Try again</button>.</p>}
         {/* Results Count */}
-        {hasSearched && (
+        {!isError && (
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-gray-800">
               {isLoading ? 'Loading venues...' : `${filteredVenues.length} Venue${filteredVenues.length !== 1 ? 's' : ''} Found`}
@@ -301,13 +276,13 @@ export default function VenueBrowse() {
         )}
 
         {/* Venues Grid */}
-        {hasSearched && isLoading ? (
+        {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="bg-white rounded-lg h-80 animate-pulse" />
             ))}
           </div>
-        ) : hasSearched && filteredVenues.length === 0 ? (
+        ) : !isError && filteredVenues.length === 0 ? (
           <Card className="text-center py-16">
             <MapPin className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-gray-700 mb-2">No Venues Found</h3>
@@ -318,7 +293,7 @@ export default function VenueBrowse() {
               Reset All
             </Button>
           </Card>
-        ) : hasSearched && filteredVenues.length > 0 ? (
+        ) : !isError && filteredVenues.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredVenues.map((venue: any) => (
               <Card key={venue.id} className="hover:shadow-lg transition-shadow overflow-hidden group">
@@ -336,11 +311,8 @@ export default function VenueBrowse() {
                 <CardHeader className="pb-2">
                   <div className="flex justify-between items-start gap-2">
                     <div>
-                      <CardTitle
-                        className="cursor-pointer hover:text-purple-600 transition-colors text-lg"
-                        onClick={() => handleViewProfile(venue.id, venue.organizationName || '')}
-                      >
-                        {venue.venueName || venue.organizationName}
+                      <CardTitle className="hover:text-purple-600 transition-colors text-lg">
+                        <Link href={`/venue/${toSlug(venue.organizationName || '')}`}>{venue.venueName || venue.organizationName}</Link>
                       </CardTitle>
                       {venue.location && (
                         <div className="flex items-center gap-1 text-sm text-gray-600 mt-1">
@@ -390,12 +362,12 @@ export default function VenueBrowse() {
                   {/* Action Buttons */}
                   <div className="flex gap-2 pt-3 border-t">
                     <Button
-                      onClick={() => handleViewProfile(venue.id, venue.organizationName || '')}
+                      asChild
                       variant="outline"
                       size="sm"
                       className="flex-1"
                     >
-                      View Profile
+                      <Link href={`/venue/${toSlug(venue.organizationName || '')}`}>View Profile</Link>
                     </Button>
                     {user?.role === 'artist' && (
                       <Button
