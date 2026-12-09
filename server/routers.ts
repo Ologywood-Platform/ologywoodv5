@@ -1630,6 +1630,7 @@ export const appRouter = router({
           eventTime: input.eventTime || null,
           eventDetails: input.eventName,
           totalFee: input.proposedFee?.toString() || null,
+          paymentTermsType: input.paymentTermsType,
           status: 'pending',
           bookingSource: 'artist_request',
           riderTemplateId: defaultRiderId,

@@ -8,7 +8,7 @@ import { resolveScheduleInterval, scheduleDateSchema, bufferedInterval, localDat
 import { getDateOnlyKey } from '../../shared/dateOnly';
 import type { InsertBooking } from '../../drizzle/schema';
 import { ensureBookingWorkflowSchema } from './bookingWorkflowSchemaService';
-import { assertBookingWorkflowReadyOnConnection, getBookingWorkflowOnConnection } from './bookingWorkflowService';
+import { getBookingWorkflowOnConnection } from './bookingWorkflowService';
 import { legacyDepositMinor, legacyUsdMinor, legacyReceipts, legacyMoneyFromReceipts, recordLegacyPaymentEvidence, legacyEvidenceInCurrentAccount, type LegacyPaymentEvidence } from './legacyBookingPayment';
 
 export async function getBookingResourceUserIds(artistId: number, venueId: number, source?: string | null): Promise<number[]> {
@@ -100,9 +100,13 @@ export async function confirmScheduledBooking(bookingId:number, actorUserId:numb
     const booking=rows[0]; if(!booking) throw new TRPCError({code:'NOT_FOUND',message:'Booking not found.'});
     await assertBookingResourceIdentityOnConnection(conn,initial[0],booking,owners);
     authorizeBooking(booking,actorUserId,party,owners); await assertPartyOnConnection(conn,booking,actorUserId,party);
+    // Unversioned compatibility callers cannot select a managed package or confirm as its booker.
+    // Check membership before even the already-confirmed no-op; managed confirmation requires artist CAS.
+    if(await getBookingWorkflowOnConnection(conn,bookingId)) {
+      throw new TRPCError({code:'BAD_REQUEST',message:'Managed bookings must be confirmed by the artist through bookingWorkflow.confirm with the exact package version.'});
+    }
     if(booking.status==='confirmed') return {changed:false};
     if(booking.status!=='pending') throw new TRPCError({code:'BAD_REQUEST',message:'Only a pending request can be confirmed.'});
-    await assertBookingWorkflowReadyOnConnection(conn,booking);
     const interval=getBookingScheduleInterval(booking,booking.scheduleTimezone||'UTC');
     await assertNoScheduleConflict(conn,owners,interval,{bookingId});
     const [result]=await conn.execute<ResultSetHeader>("UPDATE bookings SET status='confirmed' WHERE id=? AND status='pending'",[bookingId]);

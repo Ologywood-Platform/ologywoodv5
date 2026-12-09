@@ -1,5 +1,7 @@
 # Booking lifecycle Dev validation — December 9, 2026
 
+Historical source-validation record for checkpoint `541cc55aac6e5359331865c93ea3ac2d87f34b98`. The subsequent [runtime rollout record](booking-lifecycle-rollout-2026-12-09.md) supersedes the absent-table and unexecuted-genuine-pilot statements below; this original evidence is preserved.
+
 The booking lifecycle implementation has passed its source-validation gates and is ready to save as an unpublished Dev checkpoint. Production remains the published booking-time checkpoint `903a307fae6272e29e83b9dcf9696aac60744b59`. The four-table runtime installation and coordinated deployment remain separate release steps. Auto-publication is disabled.
 
 ## Agreements, owners and next actions

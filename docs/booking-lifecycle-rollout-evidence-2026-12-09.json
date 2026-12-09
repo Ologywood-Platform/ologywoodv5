@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-09",
+  "sourceParent": "541cc55aac6e5359331865c93ea3ac2d87f34b98",
+  "previousPublished": "903a307fae6272e29e83b9dcf9696aac60744b59",
+  "publishedByThisTask": false,
+  "autoPublish": false,
+  "runtime": {
+    "provider": "AWS RDS MySQL8.4.8",
+    "database": "ologywood",
+    "reviewedTablesInstalled": 4,
+    "protectedSchemasUnchanged": true,
+    "backfill": false,
+    "sharedLifecycleRowsAfterPilot": 0,
+    "qaUsersOrBookingsInSharedDatabase": 0
+  },
+  "sourceRepairs": {
+    "server/bookingWorkflow.legacyConfirmation.test.ts": "7a6fd5f48a27e5e32c9066a54a752fad5119bf4a1bb8c1b0c55c80b3656b3838",
+    "server/routers.ts": "71cd017ba0b4a3429a44f0583d4e7fe80d8ea5fc1e66089348d70c40623cdf06",
+    "server/services/bookingScheduleService.ts": "02fd74497494a7616aa6175bc6096931bc4ea7cc779f2fea521f8d1b6a03b968"
+  },
+  "controlledSuite": {
+    "filesPassed": 419,
+    "filesSkipped": 10,
+    "testsPassed": 5559,
+    "testsSkipped": 125,
+    "failed": 0
+  },
+  "separateSql": {
+    "passed": 45,
+    "providerCalls": 0,
+    "cleaned": true
+  },
+  "typeScript": "passed",
+  "productionClientSsrServerBuild": "passed",
+  "unchangedBundleCeilings": "passed",
+  "accountHttpPilotChecks": 42,
+  "parentProviderChecks": 10,
+  "responsiveChecks": 44,
+  "twoOwnerConsentUiChecks": 13,
+  "genuineNonInterceptedBrowserChecks": 57,
+  "genuineBrowserErrors": 0,
+  "originalHostedReturnsCaptured": 2,
+  "testChargedCents": 200,
+  "testRefundedCents": 200,
+  "refundVerifiedNetSequence": [
+    150,
+    100,
+    0
+  ],
+  "manualReplayAfterRefund": "retrieved genuine events; manual signature, not original provider delivery",
+  "originalTestAndLiveEndpointConfigurationsRestored": true,
+  "liveProviderWrites": 0,
+  "inlineStripePrice": "Provider refused archival; immutable inline audit retained with no lookup/recurrence",
+  "qaCleanup": {
+    "schemaAndUserRemoved": true,
+    "temporaryListenersClosed": true,
+    "privateArtifactsRemoved": 10,
+    "knownQaCredentialsRetained": 0,
+    "managedDevRetained": true
+  },
+  "releaseBoundary": "Owner publication during brief booking pause; drain/isolate old mutation, cron and webhook writers before shared managed enrollment; retain lifecycle-aware handlers after enrollment"
+}
