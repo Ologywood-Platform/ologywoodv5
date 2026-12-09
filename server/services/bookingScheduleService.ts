@@ -7,6 +7,9 @@ import { assertNoScheduleConflict, withScheduleLock, getBookingScheduleInterval,
 import { resolveScheduleInterval, scheduleDateSchema, bufferedInterval, localDateAt, addCalendarDays, type ScheduleTimingInput } from '../../shared/schedule';
 import { getDateOnlyKey } from '../../shared/dateOnly';
 import type { InsertBooking } from '../../drizzle/schema';
+import { ensureBookingWorkflowSchema } from './bookingWorkflowSchemaService';
+import { assertBookingWorkflowReadyOnConnection, getBookingWorkflowOnConnection } from './bookingWorkflowService';
+import { legacyDepositMinor, legacyUsdMinor, legacyReceipts, legacyMoneyFromReceipts, recordLegacyPaymentEvidence, legacyEvidenceInCurrentAccount, type LegacyPaymentEvidence } from './legacyBookingPayment';
 
 export async function getBookingResourceUserIds(artistId: number, venueId: number, source?: string | null): Promise<number[]> {
   await getDb(); const pool = getPool();
@@ -21,6 +24,18 @@ export async function getBookingResourceUserIds(artistId: number, venueId: numbe
     otherUserId = venues[0]?.userId;
   }
   return [...new Set([Number(artists[0].userId), otherUserId ? Number(otherUserId) : null].filter((v): v is number => v !== null))].sort((a,b)=>a-b);
+}
+/** Recheck after sorted user locks; never acquire a newly discovered owner lock after the booking lock. */
+export async function assertBookingResourceIdentityOnConnection(conn: ScheduleConnection, initial: Record<string,any>, booking: Record<string,any>, lockedOwners: number[]):Promise<void> {
+  if(Number(initial.artistId)!==Number(booking.artistId)||Number(initial.venueId)!==Number(booking.venueId)||(initial.bookingSource??null)!==(booking.bookingSource??null)) {
+    throw new TRPCError({code:'CONFLICT',message:'Booking identity changed. Refresh and retry.'});
+  }
+  const [artists]=await conn.execute<RowDataPacket[]>('SELECT userId FROM artist_profiles WHERE id=? LIMIT 1',[booking.artistId]);
+  let other:number|undefined;
+  if(['client_booking','client'].includes(booking.bookingSource))other=Number(booking.venueId);
+  else {const [venues]=await conn.execute<RowDataPacket[]>('SELECT userId FROM venue_profiles WHERE id=? LIMIT 1',[booking.venueId]);other=Number(venues[0]?.userId);}
+  const current=[...new Set([Number(artists[0]?.userId),other].filter((id):id is number=>Number.isSafeInteger(id)&&Number(id)>0))].sort((a,b)=>a-b);
+  if(current.join(',')!==[...lockedOwners].sort((a,b)=>a-b).join(','))throw new TRPCError({code:'CONFLICT',message:'Booking ownership changed. Refresh and retry.'});
 }
 export function bookingScheduleFields(eventDate: string, timing?: ScheduleTimingInput): Partial<InsertBooking> {
   scheduleDateSchema.parse(eventDate);
@@ -76,15 +91,18 @@ export async function reconcileBookingDayAvailability(conn: ScheduleConnection, 
 export async function confirmScheduledBooking(bookingId:number, actorUserId:number, party:'artist'|'venue'):Promise<{changed:boolean}> {
   await ensureScheduleSchema(); await getDb(); const pool=getPool();
   if (!pool) throw new TRPCError({code:'INTERNAL_SERVER_ERROR',message:'Schedule is unavailable.'});
+  await ensureBookingWorkflowSchema(pool);
   const [initial] = await pool.execute<RowDataPacket[]>('SELECT artistId,venueId,bookingSource FROM bookings WHERE id=? LIMIT 1',[bookingId]);
   if(!initial[0]) throw new TRPCError({code:'NOT_FOUND',message:'Booking not found.'});
   const owners=await getBookingResourceUserIds(initial[0].artistId,initial[0].venueId,initial[0].bookingSource);
   return withScheduleLock(owners,async conn=>{
     const [rows]=await conn.execute<RowDataPacket[]>('SELECT * FROM bookings WHERE id=? FOR UPDATE',[bookingId]);
     const booking=rows[0]; if(!booking) throw new TRPCError({code:'NOT_FOUND',message:'Booking not found.'});
+    await assertBookingResourceIdentityOnConnection(conn,initial[0],booking,owners);
     authorizeBooking(booking,actorUserId,party,owners); await assertPartyOnConnection(conn,booking,actorUserId,party);
     if(booking.status==='confirmed') return {changed:false};
     if(booking.status!=='pending') throw new TRPCError({code:'BAD_REQUEST',message:'Only a pending request can be confirmed.'});
+    await assertBookingWorkflowReadyOnConnection(conn,booking);
     const interval=getBookingScheduleInterval(booking,booking.scheduleTimezone||'UTC');
     await assertNoScheduleConflict(conn,owners,interval,{bookingId});
     const [result]=await conn.execute<ResultSetHeader>("UPDATE bookings SET status='confirmed' WHERE id=? AND status='pending'",[bookingId]);
@@ -97,17 +115,31 @@ export async function confirmScheduledBooking(bookingId:number, actorUserId:numb
 export async function cancelScheduledBooking(bookingId:number,actorUserId:number,party:'artist'|'venue'):Promise<{changed:boolean}> {
   await ensureScheduleSchema(); await getDb();const pool=getPool();
   if(!pool) throw new TRPCError({code:'INTERNAL_SERVER_ERROR',message:'Schedule is unavailable.'});
+  await ensureBookingWorkflowSchema(pool);
   const [initial]=await pool.execute<RowDataPacket[]>('SELECT artistId,venueId,bookingSource FROM bookings WHERE id=? LIMIT 1',[bookingId]);
   if(!initial[0]) throw new TRPCError({code:'NOT_FOUND',message:'Booking not found.'});
   const owners=await getBookingResourceUserIds(initial[0].artistId,initial[0].venueId,initial[0].bookingSource);
   return withScheduleLock(owners,async conn=>{
     const [rows]=await conn.execute<RowDataPacket[]>('SELECT * FROM bookings WHERE id=? FOR UPDATE',[bookingId]);
     const booking=rows[0];if(!booking) throw new TRPCError({code:'NOT_FOUND',message:'Booking not found.'});
+    await assertBookingResourceIdentityOnConnection(conn,initial[0],booking,owners);
     authorizeBooking(booking,actorUserId,party,owners);await assertPartyOnConnection(conn,booking,actorUserId,party);
     if(booking.status==='cancelled') return {changed:false};
     if(booking.status==='completed') throw new TRPCError({code:'BAD_REQUEST',message:'Completed bookings cannot be cancelled.'});
-    const {cancelBooking}=await import('./bookingCancellation');
-    await cancelBooking(bookingId,party,undefined,{booking,connection:conn});
+    const workflow=await getBookingWorkflowOnConnection(conn,bookingId);
+    if(workflow){
+      // A cancellation is not proof that a provider refund succeeded. Keep actual payment fields intact.
+      await conn.execute("UPDATE bookings SET status='cancelled',cancelledAt=CURRENT_TIMESTAMP,cancelledBy=?,cancellationReason=? WHERE id=?",[party,`Cancelled by ${party}`,bookingId]);
+      if(booking.paymentStatus==='deposit_paid'||booking.paymentStatus==='fully_paid'){
+        for(const userId of owners)await conn.execute("INSERT INTO notifications (userId,type,title,message,actionUrl,isRead) VALUES (?,'payment','Cancelled booking — payment review required',?,?,0)",[userId,'The cancellation is recorded. Paid funds and any refund must be reviewed against the saved agreement; no refund is assumed.',`/booking/${bookingId}`]);
+      }
+    }else{
+      const {cancelBooking}=await import('./bookingCancellation');
+      const result=await cancelBooking(bookingId,party,undefined,{booking,connection:conn});
+      if(result.refundReviewRequired){
+        for(const userId of owners)await conn.execute("INSERT INTO notifications (userId,type,title,message,actionUrl,isRead) VALUES (?,'payment','Cancelled booking — refund review required',?,?,0)",[userId,result.message,`/booking/${bookingId}`]);
+      }
+    }
     // Release only this reservation. Existing confirmed all-day bookings retain the booked flag.
     if(booking.scheduleStartAt==null||booking.scheduleAllDay) await reconcileBookingDayAvailability(conn,booking.artistId,booking.eventDate);
     return {changed:true};
@@ -115,41 +147,75 @@ export async function cancelScheduledBooking(bookingId:number,actorUserId:number
 }
 
 /** Verified payment events preserve paid records, but cannot override a cancelled booking or double-book a calendar. */
-export async function applyScheduledBookingPayment(bookingId:number,paymentStatus:string,stripeSessionId?:string,paymentType?:string):Promise<void> {
+export async function applyScheduledBookingPayment(bookingId:number,paymentStatus:string,providerPaymentId?:string,paymentType?:string,evidence?:LegacyPaymentEvidence,confirmation?:{actorUserId:number;expectedPaymentIntentId:string}):Promise<{changed:boolean;paymentStatus:string;reviewRequired:boolean}> {
+  // Internal compatibility callers must provide the same verified evidence as mounted handlers.
+  // Reject missing evidence and conflicting claims before schema checks, DB access, or locks.
+  if(!evidence)throw new TRPCError({code:'BAD_REQUEST',message:'Verified booking payment evidence is required.'});
+  if(evidence.paymentIntentId!==providerPaymentId)throw new TRPCError({code:'BAD_REQUEST',message:'Payment identity does not match.'});
+  if(!['deposit','final','full'].includes(evidence.paymentType)||(evidence.kind!=null&&!['payment','refund'].includes(evidence.kind)))throw new TRPCError({code:'BAD_REQUEST',message:'Invalid booking payment evidence type.'});
+  const evidenceStatus=evidence.paymentType==='deposit'?'deposit_paid':'fully_paid';
+  const matchingType=paymentType==null||(evidence.paymentType==='deposit'?paymentType==='deposit':paymentType==='final'||paymentType==='final_payment'||(evidence.paymentType==='full'&&paymentType==='full'));
+  // Refund observations retain the booking's current status and may inherit an accepted PI type.
+  if(evidence.kind!=='refund'&&(paymentStatus!==evidenceStatus||!matchingType))throw new TRPCError({code:'BAD_REQUEST',message:'Payment status or type does not match verified evidence.'});
   await ensureScheduleSchema();await getDb();const pool=getPool();
   if(!pool) throw new Error('Schedule database unavailable');
+  await ensureBookingWorkflowSchema(pool);
   const [initial]=await pool.execute<RowDataPacket[]>('SELECT artistId,venueId,bookingSource FROM bookings WHERE id=? LIMIT 1',[bookingId]);
-  if(!initial[0]) return;
+  if(!initial[0]) return {changed:false,paymentStatus:'unpaid',reviewRequired:true};
   const owners=await getBookingResourceUserIds(initial[0].artistId,initial[0].venueId,initial[0].bookingSource);
-  await withScheduleLock(owners,async conn=>{
+  return withScheduleLock(owners,async conn=>{
     const [rows]=await conn.execute<RowDataPacket[]>('SELECT * FROM bookings WHERE id=? FOR UPDATE',[bookingId]);
-    const booking=rows[0];if(!booking||booking.paymentStatus==='refunded') return;
-    const updates: Record<string,unknown>={paymentStatus};
-    const deposit=paymentType==='deposit',final=paymentType==='final_payment'||paymentType==='final';
-    const alreadyRecorded=deposit?!!booking.depositPaidAt:final?!!booking.finalPaidAt:booking.paymentStatus===paymentStatus;
-    if(deposit){updates.depositPaidAt=booking.depositPaidAt||new Date();if(stripeSessionId)updates.stripeDepositPaymentIntentId=stripeSessionId;}
-    else if(final){updates.finalPaidAt=booking.finalPaidAt||new Date();if(stripeSessionId)updates.stripeFinalPaymentIntentId=stripeSessionId;}
-    else if(stripeSessionId)updates.stripePaymentIntentId=stripeSessionId;
+    const booking=rows[0];if(!booking) return {changed:false,paymentStatus:'unpaid',reviewRequired:true};
+    await assertBookingResourceIdentityOnConnection(conn,initial[0],booking,owners);
+    if(await getBookingWorkflowOnConnection(conn,bookingId))throw new TRPCError({code:'BAD_REQUEST',message:'Managed booking payments require verified version-bound receipts.'});
+    if(confirmation){
+      if(!owners.includes(confirmation.actorUserId))throw new TRPCError({code:'FORBIDDEN',message:'Not authorized for this booking'});
+      if(booking.stripePaymentIntentId!==confirmation.expectedPaymentIntentId&&booking.stripeDepositPaymentIntentId!==confirmation.expectedPaymentIntentId)throw new TRPCError({code:'BAD_REQUEST',message:'Payment intent does not belong to this booking'});
+      if(booking.status==='cancelled'||booking.paymentStatus==='refunded')throw new TRPCError({code:'BAD_REQUEST',message:'Cancelled or refunded payments require review.'});
+    }
+    const prior=await legacyReceipts(conn,bookingId);
+    const before=legacyMoneyFromReceipts(booking,prior);
+    const refunded=Math.max(evidence.refundedMinor,...prior.filter(r=>r.providerPaymentId===providerPaymentId&&r.accountModeKey===`${evidence.mode}:${evidence.accountId||'platform'}`).map(r=>Number(r.refundedMinor)||0));
+    const required=evidence.paymentType==='deposit'?legacyDepositMinor(booking):evidence.paymentType==='full'?legacyUsdMinor(booking.totalFee):before.remainingMinor;
+    const duplicate=prior.some(r=>r.providerPaymentId===providerPaymentId&&r.kind==='payment'&&!r.reviewRequired&&r.reviewReason==='LEGACY_VERIFIED_PAYMENT');
+    const extraDeposit=evidence.paymentType==='deposit'&&before.depositPaidMinor>0&&!duplicate;
+    const accepted=evidence.kind!=='refund'&&legacyEvidenceInCurrentAccount(evidence)&&booking.paymentStatus!=='refunded'&&booking.status!=='cancelled'&&refunded===0&&(duplicate||(required!=null&&required>0&&evidence.amountMinor===required))&&!extraDeposit;
+    await recordLegacyPaymentEvidence(conn,booking,evidence,accepted);
+    if(!accepted){
+      if(confirmation)throw new TRPCError({code:'BAD_REQUEST',message:'Net actual payment does not satisfy the agreed deposit. Payment review is required.'});
+      if(evidence.kind==='refund'&&legacyEvidenceInCurrentAccount(evidence)){
+        const after=legacyMoneyFromReceipts(booking,await legacyReceipts(conn,bookingId));
+        // A single refunded charge is not proof that every deposit/final charge was refunded.
+        if(after.refundSeen&&!after.missingPaidEvidence&&after.paidMinor===0)await conn.execute("UPDATE bookings SET paymentStatus='refunded' WHERE id=?",[bookingId]);
+      }
+      return {changed:false,paymentStatus:booking.paymentStatus,reviewRequired:true};
+    }
+    if(booking.paymentStatus==='refunded')return {changed:false,paymentStatus:'refunded',reviewRequired:true};
+    const nextStatus=booking.paymentStatus==='fully_paid'&&evidenceStatus==='deposit_paid'?'fully_paid':evidenceStatus;
+    const updates: Record<string,unknown>={paymentStatus:nextStatus};
+    const deposit=evidence.paymentType==='deposit',final=evidence.paymentType==='final'||evidence.paymentType==='full';
+    const alreadyRecorded=deposit?!!booking.depositPaidAt:!!booking.finalPaidAt;
+    const realIntent=providerPaymentId&&/^pi_[A-Za-z0-9]+$/.test(providerPaymentId)?providerPaymentId:undefined;
+    if(deposit){updates.depositPaidAt=booking.depositPaidAt||new Date();if(realIntent)updates.stripeDepositPaymentIntentId=realIntent;}
+    else if(final){updates.finalPaidAt=booking.finalPaidAt||new Date();if(realIntent)updates.stripeFinalPaymentIntentId=realIntent;}
+    if(realIntent)updates.stripePaymentIntentId=realIntent;
     let conflict=false;
     if((deposit||final)&&booking.status==='pending'){
       try {
         await assertNoScheduleConflict(conn,owners,getBookingScheduleInterval(booking,booking.scheduleTimezone||'UTC'),{bookingId});
-        updates.status=final?'completed':'confirmed';
+        // Receipt and booking acceptance are separate, including for future legacy payments.
       } catch(error) {
         if(!(error instanceof TRPCError)||error.code!=='CONFLICT') throw error;
         conflict=true; // Payment remains real; acceptance needs owner review instead of silently overriding another commitment.
       }
-    }else if(final&&booking.status==='confirmed')updates.status='completed';
+    }
     if(booking.status==='cancelled') conflict=true;
     const keys=Object.keys(updates);
     await conn.execute(`UPDATE bookings SET ${keys.map(key=>'`'+key+'`=?').join(',')} WHERE id=?`,[...keys.map(key=>updates[key]),bookingId]);
-    if(updates.status==='confirmed'||updates.status==='completed'){
-      const interval=getBookingScheduleInterval(booking,booking.scheduleTimezone||'UTC');
-      if(interval.allDay)await reconcileBookingDayAvailability(conn,booking.artistId,booking.eventDate);
-    }
     if(conflict&&!alreadyRecorded){
       for(const userId of owners)await conn.execute("INSERT INTO notifications (userId,type,title,message,actionUrl,isRead) VALUES (?,'payment','Payment received — schedule review required',?,?,0)",[userId,'Payment was recorded, but this booking could not be automatically confirmed. Review its current status and schedule before proceeding.',`/booking/${bookingId}`]);
     }
+    return {changed:!alreadyRecorded||booking.paymentStatus!==nextStatus,paymentStatus:nextStatus,reviewRequired:conflict};
   });
 }
 

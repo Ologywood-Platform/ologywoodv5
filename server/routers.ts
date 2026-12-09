@@ -10,6 +10,9 @@ import { messagingRouter } from "./routers/messaging";
 import { legacyMessagingRouter } from "./routers/legacyMessaging";
 import { checkBookingScheduleRequest, confirmScheduledBooking, cancelScheduledBooking, setScheduledAvailability, deleteScheduledAvailability } from "./services/bookingScheduleService";
 import { ensureScheduleSchema } from "./services/scheduleSchemaService";
+import { bookingWorkflowRouter } from "./routers/bookingWorkflow";
+import { assertLegacyBookingPaymentRoute, isManagedBookingPayment, bookingReceiptFromCheckout, commitVerifiedBookingReceipt } from "./services/bookingWorkflowPaymentService";
+import { getBookingWorkflowSnapshot } from "./services/bookingWorkflowService";
 import * as db from "./db";
 import * as schema from "../drizzle/schema";
 import { eq, gte, and } from "drizzle-orm";
@@ -25,6 +28,9 @@ import { trustedCheckoutOrigin } from './services/trustedOrigin';
 import { paymentIntentWithoutRedirects } from './services/stripePaymentIntentConfig';
 import * as imageOptimization from "./imageOptimization";
 import { handlePhotoUpload } from "./handlers/imageUploadHandler";
+import { getDefaultStripeApiKey, getStripeClientForWebhookMode } from './services/stripeWebhookMode';
+import { getLegacyBookingAmounts, legacyDepositMinor, legacyIntentEvidence, legacyCheckoutEvidence, legacyBookingPayer, withLegacyPaymentBookingLock, legacyReceipts, legacyMoneyFromReceipts, recordLegacyRefundResult } from './services/legacyBookingPayment';
+import { applyScheduledBookingPayment } from './services/bookingScheduleService';
 // ===== MVP ROUTERS ONLY =====
 import { authRouter } from "./routers/auth";
 import { emailPreferencesRouter } from "./routers/emailPreferences";
@@ -350,6 +356,7 @@ export const appRouter = router({
   artistUpdates: artistUpdatesRouter,
   payout: payoutRouter,
   riderContract: riderContractRouter,
+  bookingWorkflow: bookingWorkflowRouter,
   venueContract: venueContractRouter,
   ticketing: ticketingRouter,
   touring: touringRouter,
@@ -1693,12 +1700,11 @@ export const appRouter = router({
         let bookingRole: 'venue' | 'artist' | 'viewer' = 'viewer';
         const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
         const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
-        if (venueProfile && booking.venueId === venueProfile.id) {
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
+        if (isClientBooking ? booking.venueId === ctx.user.id : Boolean(venueProfile && booking.venueId === venueProfile.id)) {
           bookingRole = 'venue';
         } else if (artistProfile && booking.artistId === artistProfile.id) {
           bookingRole = 'artist';
-        } else if (booking.bookingSource === 'client_booking' && booking.venueId === ctx.user.id) {
-          bookingRole = 'venue';
         } else if (ctx.user.role === 'admin') {
           bookingRole = 'venue'; // Admins can act as venue for contract management
         }
@@ -1790,6 +1796,9 @@ export const appRouter = router({
         } else {
           if (booking.status === 'cancelled' || booking.status === 'completed' || input.status === 'pending') {
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking cannot be moved back to a tentative state.' });
+          }
+          if (input.status === 'completed' && booking.status !== 'confirmed') {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Confirm the booking requirements before marking the performance complete.' });
           }
           await db.updateBooking(input.id, { status: input.status });
         }
@@ -2132,18 +2141,24 @@ export const appRouter = router({
         const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
         const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
         
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
         const isBookingParty = ctx.user.role === 'admin'
-          || Boolean(venueProfile && booking.venueId === venueProfile.id)
-          || Boolean(artistProfile && booking.artistId === artistProfile.id)
-          || (booking.bookingSource === 'client_booking' && booking.venueId === ctx.user.id);
+          || (isClientBooking ? booking.venueId === ctx.user.id : Boolean(venueProfile && booking.venueId === venueProfile.id))
+          || Boolean(artistProfile && booking.artistId === artistProfile.id);
         if (!isBookingParty) throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         if (booking.status === 'cancelled' || booking.status === 'completed' || booking.paymentStatus === 'refunded') {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking is not accepting a deposit' });
         }
-        const agreedDeposit = booking.depositAmount ? Number(booking.depositAmount) : null;
-        if (agreedDeposit !== null && Number.isFinite(agreedDeposit) && input.depositAmount !== agreedDeposit) {
+        const agreedDeposit = legacyDepositMinor(booking);
+        if (agreedDeposit === null || agreedDeposit <= 0 || Math.round(input.depositAmount * 100) !== agreedDeposit) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Deposit must match the agreed booking deposit' });
         }
+        await assertLegacyBookingPaymentRoute(input.bookingId);
+        const amounts = await getLegacyBookingAmounts(booking);
+        if (booking.paymentStatus !== 'unpaid' || amounts.paidMinor > 0 || amounts.refundSeen) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'No unpaid deposit is available.' });
+        }
+        const payerUserId = await legacyBookingPayer(booking);
         
         // Create Stripe payment intent
         if (!stripe) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Stripe is not configured' });
@@ -2153,8 +2168,9 @@ export const appRouter = router({
           ...paymentIntentWithoutRedirects,
           metadata: {
             bookingId: String(input.bookingId),
-            userId: String(ctx.user.id),
+            userId: String(payerUserId),
             type: 'booking_deposit',
+            paymentType: 'deposit',
           },
         });
         
@@ -2183,35 +2199,31 @@ export const appRouter = router({
         
         const currentVenueProfile = await db.getVenueProfileByUserId(ctx.user.id);
         const currentArtistProfile = await db.getArtistProfileByUserId(ctx.user.id);
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
         const isBookingParty = ctx.user.role === 'admin'
-          || Boolean(currentVenueProfile && booking.venueId === currentVenueProfile.id)
-          || Boolean(currentArtistProfile && booking.artistId === currentArtistProfile.id)
-          || (booking.bookingSource === 'client_booking' && booking.venueId === ctx.user.id);
+          || (isClientBooking ? booking.venueId === ctx.user.id : Boolean(currentVenueProfile && booking.venueId === currentVenueProfile.id))
+          || Boolean(currentArtistProfile && booking.artistId === currentArtistProfile.id);
         if (!isBookingParty) throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
-        if (booking.stripePaymentIntentId !== input.paymentIntentId) {
+        if (booking.stripePaymentIntentId !== input.paymentIntentId && booking.stripeDepositPaymentIntentId !== input.paymentIntentId) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Payment intent does not belong to this booking' });
+        }
+        await assertLegacyBookingPaymentRoute(input.bookingId);
+        if (booking.status === 'cancelled' || booking.paymentStatus === 'refunded') {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cancelled or refunded payments require review.' });
         }
 
         // Verify payment intent succeeded and is the one created for this booking.
         if (!stripe) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Stripe is not configured' });
-        const paymentIntent = await stripe.paymentIntents.retrieve(input.paymentIntentId);
+        const paymentIntent = await stripe.paymentIntents.retrieve(input.paymentIntentId, { expand: ['latest_charge'] });
         
-        if (paymentIntent.status !== 'succeeded' || paymentIntent.metadata?.bookingId !== String(input.bookingId)) {
+        if (paymentIntent.id !== input.paymentIntentId || paymentIntent.status !== 'succeeded' || paymentIntent.metadata?.bookingId !== String(input.bookingId)) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Payment not completed' });
         }
-        const agreedDeposit = booking.depositAmount ? Number(booking.depositAmount) : null;
-        const expectedDepositCents = agreedDeposit !== null && Number.isFinite(agreedDeposit)
-          ? Math.round(agreedDeposit * 100)
-          : null;
-        if (expectedDepositCents !== null && (typeof paymentIntent.amount_received !== 'number' || paymentIntent.amount_received < expectedDepositCents)) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Payment amount is below the agreed deposit' });
-        }
-        
-        // Update booking payment status
-        await db.updateBooking(input.bookingId, {
-          paymentStatus: 'deposit_paid',
-          depositPaidAt: new Date(),
-        });
+        const evidence = legacyIntentEvidence(paymentIntent, true);
+        if (evidence.paymentType !== 'deposit') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Payment is not a booking deposit.' });
+        const result = await applyScheduledBookingPayment(input.bookingId, 'deposit_paid', paymentIntent.id, 'deposit', evidence,
+          { actorUserId: ctx.user.id, expectedPaymentIntentId: input.paymentIntentId });
+        if (!result.changed) return { success: true };
         
         // Send confirmation emails
         const artistProfile = await db.getArtistProfileById(booking.artistId);
@@ -2225,14 +2237,14 @@ export const appRouter = router({
             await email.sendEmail({
               to: artistUser.email,
               subject: 'Deposit Received for Booking',
-              html: `<p>Deposit of $${booking.depositAmount} has been received for your booking on ${booking.eventDate}.</p>`,
+              html: `<p>Deposit of $${(evidence.amountMinor / 100).toFixed(2)} has been received for your booking on ${booking.eventDate}.</p>`,
             });
           }
           if (venueUser?.email) {
             await email.sendEmail({
               to: venueUser.email,
               subject: 'Deposit Confirmed',
-              html: `<p>Deposit of $${booking.depositAmount} has been confirmed for your booking.</p>`,
+              html: `<p>Deposit of $${(evidence.amountMinor / 100).toFixed(2)} has been confirmed for your booking.</p>`,
             });
           }
         }
@@ -3564,24 +3576,24 @@ export const appRouter = router({
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
         }
         const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
-        if (ctx.user.role !== 'admin' && (!venueProfile || booking.venueId !== venueProfile.id)) {
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
+        if (isClientBooking ? booking.venueId !== ctx.user.id : ctx.user.role !== 'admin' && (!venueProfile || booking.venueId !== venueProfile.id)) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         }
         if (booking.status === 'cancelled' || booking.status === 'completed') {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking is not accepting a deposit' });
         }
-        
-        // Calculate deposit: use stored amount or default to 50% of total fee
-        const depositAmount = booking.depositAmount 
-          ? Number(booking.depositAmount) 
-          : booking.totalFee 
-            ? Math.round(Number(booking.totalFee) / 2 * 100) / 100 
-            : null;
-        
-        if (!depositAmount || depositAmount <= 0 || !Number.isFinite(depositAmount) || depositAmount > 100_000_000) {
+        await assertLegacyBookingPaymentRoute(input.bookingId);
+
+        const amounts = await getLegacyBookingAmounts(booking);
+        const depositAmount = amounts.depositMinor == null ? null : amounts.depositMinor / 100;
+        if (booking.paymentStatus !== 'unpaid' || amounts.paidMinor > 0 || amounts.refundSeen) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'No unpaid deposit is available.' });
+        }
+        if (depositAmount == null || depositAmount <= 0) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'No deposit amount could be determined. Please set a total fee for this booking.' });
         }
-        
+
         // Create Stripe checkout session with Connect routing
         if (!stripe) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Stripe is not configured' });
         const origin = trustedCheckoutOrigin(process.env.BASE_URL, ctx.req.headers.origin);
@@ -3629,7 +3641,7 @@ export const appRouter = router({
           metadata: {
             bookingId: input.bookingId.toString(),
             paymentType: 'deposit',
-            userId: ctx.user.id.toString(),
+            userId: String(await legacyBookingPayer(booking)),
             customer_email: ctx.user.email || '',
             customer_name: ctx.user.name || '',
             platformFeeAmount: platformFeeCents.toString(),
@@ -3639,9 +3651,11 @@ export const appRouter = router({
           },
         };
 
+        sessionParams.payment_intent_data = { metadata: sessionParams.metadata };
         // Route payment to artist's connected Stripe account if available
         if (connectAccountId) {
           sessionParams.payment_intent_data = {
+            metadata: sessionParams.metadata,
             application_fee_amount: platformFeeCents,
             transfer_data: { destination: connectAccountId },
           };
@@ -3664,7 +3678,8 @@ export const appRouter = router({
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
         }
         const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
-        if (ctx.user.role !== 'admin' && (!venueProfile || booking.venueId !== venueProfile.id)) {
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
+        if (isClientBooking ? booking.venueId !== ctx.user.id : ctx.user.role !== 'admin' && (!venueProfile || booking.venueId !== venueProfile.id)) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         }
         if (booking.status === 'cancelled') {
@@ -3674,15 +3689,14 @@ export const appRouter = router({
         if (!booking.totalFee) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'No total fee set' });
         }
+        await assertLegacyBookingPaymentRoute(input.bookingId);
         
-        // Calculate remaining amount if deposit already paid
-        const remainingAmount = booking.paymentStatus === 'deposit_paid' 
-          ? Number(booking.totalFee) - Number(booking.depositAmount || 0)
-          : Number(booking.totalFee);
-        if (!Number.isFinite(remainingAmount) || remainingAmount <= 0 || remainingAmount > 100_000_000) {
+        const amounts = await getLegacyBookingAmounts(booking);
+        const remainingAmount = amounts.remainingMinor == null ? null : amounts.remainingMinor / 100;
+        if (booking.paymentStatus === 'fully_paid' || booking.paymentStatus === 'refunded' || amounts.refundSeen || remainingAmount == null || remainingAmount <= 0) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Remaining payment amount is invalid' });
         }
-        
+
         if (!stripe) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Stripe is not configured' });
         const origin = trustedCheckoutOrigin(process.env.BASE_URL, ctx.req.headers.origin);
         const amountCents = Math.round(remainingAmount * 100);
@@ -3729,7 +3743,7 @@ export const appRouter = router({
           metadata: {
             bookingId: input.bookingId.toString(),
             paymentType: 'final_payment',
-            userId: ctx.user.id.toString(),
+            userId: String(await legacyBookingPayer(booking)),
             customer_email: ctx.user.email || '',
             customer_name: ctx.user.name || '',
             platformFeeAmount: platformFeeCents.toString(),
@@ -3739,9 +3753,11 @@ export const appRouter = router({
           },
         };
 
+        sessionParams.payment_intent_data = { metadata: sessionParams.metadata };
         // Route payment to artist's connected Stripe account if available
         if (connectAccountId) {
           sessionParams.payment_intent_data = {
+            metadata: sessionParams.metadata,
             application_fee_amount: platformFeeCents,
             transfer_data: { destination: connectAccountId },
           };
@@ -3759,6 +3775,7 @@ export const appRouter = router({
     verifyPayment: protectedProcedure
       .input(z.object({
         bookingId: bookingIdInput,
+        sessionId: z.string().trim().regex(/^cs_[A-Za-z0-9_]+$/).max(255).optional(),
       }).strict())
       .mutation(async ({ ctx, input }) => {
         const booking = await db.getBookingById(input.bookingId);
@@ -3767,11 +3784,26 @@ export const appRouter = router({
         }
         const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
         const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
         const isBookingParty = ctx.user.role === 'admin'
-          || Boolean(venueProfile && booking.venueId === venueProfile.id)
+          || (isClientBooking ? booking.venueId === ctx.user.id : Boolean(venueProfile && booking.venueId === venueProfile.id))
           || Boolean(artistProfile && booking.artistId === artistProfile.id);
         if (!isBookingParty) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
+        }
+        if (await isManagedBookingPayment(input.bookingId)) {
+          const workflow = await getBookingWorkflowSnapshot(input.bookingId, ctx.user.id);
+          if (!input.sessionId) return { status: workflow.payment.status, updated: false, reviewRequired: workflow.payment.reviewRequired };
+          const key = getDefaultStripeApiKey();
+          const mode = key.startsWith('sk_live_') ? 'live' : 'test';
+          const client = getStripeClientForWebhookMode(mode, { timeout: 15_000, maxNetworkRetries: 1 });
+          const session = await client.checkout.sessions.retrieve(input.sessionId);
+          if (session.metadata?.bookingId !== String(input.bookingId)) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Checkout session does not belong to this booking.' });
+          }
+          if (session.payment_status !== 'paid') return { status: workflow.payment.status, updated: false, reviewRequired: workflow.payment.reviewRequired };
+          const result = await commitVerifiedBookingReceipt(bookingReceiptFromCheckout(session, mode));
+          return { status: result.paymentStatus, updated: true, reviewRequired: result.reviewRequired };
         }
         
         // If fully paid, nothing more to do
@@ -3779,89 +3811,33 @@ export const appRouter = router({
           return { status: 'fully_paid', updated: false };
         }
         
-        // Check Stripe for recent completed checkout sessions for this booking
+        if (booking.status === 'cancelled' || booking.paymentStatus === 'refunded') {
+          return { status: booking.paymentStatus, updated: false, reviewRequired: true };
+        }
         if (!stripe) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Stripe is not configured' });
-        
         try {
-          const sessions = await stripe.checkout.sessions.list({
-            limit: 10,
-          });
-          
-          // Find ALL completed sessions for this booking (sorted newest first by Stripe)
-          const totalFeeCents = booking.totalFee && Number.isFinite(Number(booking.totalFee))
-            ? Math.round(Number(booking.totalFee) * 100)
-            : null;
-          const depositCents = booking.depositAmount && Number.isFinite(Number(booking.depositAmount))
-            ? Math.round(Number(booking.depositAmount) * 100)
-            : null;
-          const remainingCents = totalFeeCents === null
-            ? null
-            : Math.max(0, totalFeeCents - (depositCents || 0));
-          const bookingSessions = sessions.data.filter((s) => {
-            if (s.metadata?.bookingId !== input.bookingId.toString() || s.payment_status !== 'paid') return false;
-            const sessionAmount = s.amount_total;
-            const paymentType = s.metadata?.paymentType;
-            const expected = paymentType === 'deposit'
-              ? depositCents
-              : paymentType === 'final_payment'
-                ? remainingCents
-                : totalFeeCents;
-            return typeof sessionAmount === 'number' && sessionAmount > 0 && (expected === null || sessionAmount >= expected);
-          });
-          
-          if (bookingSessions.length === 0) {
-            return { status: booking.paymentStatus || 'unpaid', updated: false };
+          // Preserve legacy session discovery only when no exact session was supplied.
+          const sessions = input.sessionId
+            ? { data: [await stripe.checkout.sessions.retrieve(input.sessionId, { expand: ['payment_intent.latest_charge'] })] }
+            : await stripe.checkout.sessions.list({ limit: 10, expand: ['data.payment_intent.latest_charge'] });
+          if (input.sessionId && sessions.data[0]?.id !== input.sessionId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Checkout session identity does not match.' });
+          const bookingSessions = sessions.data.filter(s => s.metadata?.bookingId === String(input.bookingId) && s.payment_status === 'paid');
+          if (input.sessionId && !bookingSessions.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Checkout session does not belong to this booking or is not paid.' });
+          // Deposit first, then balance. Each PI is counted once; no financial-term backfill.
+          bookingSessions.sort((a,b) => Number(b.metadata?.paymentType === 'deposit') - Number(a.metadata?.paymentType === 'deposit'));
+          let result = { status: booking.paymentStatus, updated: false, reviewRequired: false };
+          for (const session of bookingSessions) {
+            if (typeof session.payment_intent !== 'object' || !session.payment_intent) continue;
+            legacyIntentEvidence(session.payment_intent, true);
+            const evidence = legacyCheckoutEvidence(session);
+            const applied = await applyScheduledBookingPayment(input.bookingId, evidence.paymentType === 'deposit' ? 'deposit_paid' : 'fully_paid',
+              evidence.paymentIntentId, evidence.paymentType === 'deposit' ? 'deposit' : 'final_payment', evidence);
+            result = { status: applied.paymentStatus as typeof booking.paymentStatus, updated: result.updated || applied.changed, reviewRequired: result.reviewRequired || applied.reviewRequired };
           }
-          
-          // Check for final_payment session first (most recent sessions come first)
-          const finalSession = bookingSessions.find(s => s.metadata?.paymentType === 'final_payment');
-          const depositSession = bookingSessions.find(s => s.metadata?.paymentType === 'deposit');
-          
-          // If we have a final payment and booking is deposit_paid or has a deposit session, mark fully paid
-          if (finalSession && (booking.paymentStatus === 'deposit_paid' || depositSession)) {
-            await db.updateBookingPaymentStatus(
-              input.bookingId, 
-              'fully_paid', 
-              finalSession.id, 
-              'final_payment'
-            );
-            return { status: 'fully_paid', updated: true };
-          }
-          
-          // If we have a deposit session and booking is unpaid, mark deposit paid
-          if (depositSession && booking.paymentStatus === 'unpaid') {
-            await db.updateBookingPaymentStatus(
-              input.bookingId, 
-              'deposit_paid', 
-              depositSession.id, 
-              'deposit'
-            );
-            
-            // Store the deposit amount if not already set
-            if (!booking.depositAmount) {
-              const depositAmount = (depositSession.amount_total || 0) / 100;
-              await db.updateBooking(input.bookingId, { depositAmount: depositAmount.toString() });
-            }
-            
-            return { status: 'deposit_paid', updated: true };
-          }
-          
-          // If we have a full payment (no type specified) and booking is unpaid
-          const fullPaymentSession = bookingSessions.find(s => !s.metadata?.paymentType);
-          if (fullPaymentSession && booking.paymentStatus === 'unpaid') {
-            await db.updateBookingPaymentStatus(
-              input.bookingId, 
-              'fully_paid', 
-              fullPaymentSession.id, 
-              'full'
-            );
-            return { status: 'fully_paid', updated: true };
-          }
-          
-          return { status: booking.paymentStatus || 'unpaid', updated: false };
+          return result;
         } catch (error) {
           console.error('[Payment Verify] Error checking Stripe sessions:', error);
-          return { status: booking.paymentStatus || 'unpaid', updated: false };
+          return { status: booking.paymentStatus || 'unpaid', updated: false, reviewRequired: true };
         }
       }),
     
@@ -3873,8 +3849,9 @@ export const appRouter = router({
         if (!booking) throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
         const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
         const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
         if (ctx.user.role !== 'admin'
-          && !((venueProfile && booking.venueId === venueProfile.id) || (artistProfile && booking.artistId === artistProfile.id))) {
+          && !((isClientBooking ? booking.venueId === ctx.user.id : venueProfile && booking.venueId === venueProfile.id) || (artistProfile && booking.artistId === artistProfile.id))) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         }
         // Return empty payment history for now
@@ -3893,35 +3870,31 @@ export const appRouter = router({
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
         }
         const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
-        if (ctx.user.role !== 'admin' && (!venueProfile || booking.venueId !== venueProfile.id)) {
+        const isClientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
+        if (isClientBooking ? booking.venueId !== ctx.user.id : ctx.user.role !== 'admin' && (!venueProfile || booking.venueId !== venueProfile.id)) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         }
         if (booking.paymentStatus === 'refunded') {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking has already been refunded' });
         }
-        
-        if (!booking.stripePaymentIntentId) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'No payment to refund' });
-        }
-        
-        if (!stripe) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Stripe is not configured' });
-        const refund = await stripe.refunds.create({
-          payment_intent: booking.stripePaymentIntentId,
-          reason: 'requested_by_customer' as const,
-          metadata: {
-            bookingId: String(input.bookingId),
-            reason: input.reason || '',
-          },
+        await assertLegacyBookingPaymentRoute(input.bookingId);
+        return withLegacyPaymentBookingLock(input.bookingId, ctx.user.id, async (connection, locked) => {
+          if (locked.paymentStatus === 'refunded') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking has already been refunded' });
+          const paymentIntentId = locked.stripePaymentIntentId || locked.stripeFinalPaymentIntentId || locked.stripeDepositPaymentIntentId;
+          if (!paymentIntentId || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'No payment to refund' });
+          if (!stripe) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Stripe is not configured' });
+          const refund = await stripe.refunds.create({ payment_intent: paymentIntentId, reason: 'requested_by_customer',
+            metadata: { bookingId: String(input.bookingId), reason: input.reason || '' } },
+            { idempotencyKey: `legacy-booking-refund-${input.bookingId}-${paymentIntentId}` });
+          const result = await recordLegacyRefundResult(connection, locked, paymentIntentId, refund);
+          if (!result.verified) return { refundId: refund.id, success: false, reviewRequired: true };
+          const amounts = legacyMoneyFromReceipts(locked, await legacyReceipts(connection, locked.id));
+          const fullyRefunded = result.recorded && !amounts.missingPaidEvidence && amounts.refundSeen && amounts.paidMinor === 0;
+          // A refund of one PI does not erase a separate paid deposit or final charge.
+          await connection.execute("UPDATE bookings SET stripeRefundId=?,status='cancelled',paymentStatus=? WHERE id=?",
+            [refund.id, fullyRefunded ? 'refunded' : locked.paymentStatus, locked.id]);
+          return { refundId: refund.id, success: true, reviewRequired: !fullyRefunded };
         });
-        
-        // Record refund in database
-        await db.updateBooking(input.bookingId, {
-          stripeRefundId: refund.id,
-          paymentStatus: 'refunded',
-          status: 'cancelled',
-        });
-        
-        return { refundId: refund.id, success: true };
        }),
   }),
   

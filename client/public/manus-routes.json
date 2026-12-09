@@ -1,0 +1,370 @@
+{
+  "routes": [
+    {
+      "path": "/"
+    },
+    {
+      "path": "/home"
+    },
+    {
+      "path": "/get-started"
+    },
+    {
+      "path": "/onboarding/artist"
+    },
+    {
+      "path": "/profile/edit"
+    },
+    {
+      "path": "/onboarding/venue"
+    },
+    {
+      "path": "/dashboard"
+    },
+    {
+      "path": "/nil-compliance"
+    },
+    {
+      "path": "/venue-dashboard"
+    },
+    {
+      "path": "/verify-email"
+    },
+    {
+      "path": "/revert-email"
+    },
+    {
+      "path": "/reset-password"
+    },
+    {
+      "path": "/earnings"
+    },
+    {
+      "path": "/earnings/breakdown"
+    },
+    {
+      "path": "/merch/:slug"
+    },
+    {
+      "path": "/portfolio-video/:slug"
+    },
+    {
+      "path": "/merch"
+    },
+    {
+      "path": "/merch-orders/success"
+    },
+    {
+      "path": "/merch-orders"
+    },
+    {
+      "path": "/projects"
+    },
+    {
+      "path": "/earnings-dashboard"
+    },
+    {
+      "path": "/venue-invoices"
+    },
+    {
+      "path": "/help"
+    },
+    {
+      "path": "/guides/:slug"
+    },
+    {
+      "path": "/admin"
+    },
+    {
+      "path": "/admin/payouts"
+    },
+    {
+      "path": "/admin/edu"
+    },
+    {
+      "path": "/admin/blog"
+    },
+    {
+      "path": "/blogger-dashboard"
+    },
+    {
+      "path": "/workspace"
+    },
+    {
+      "path": "/my-ology"
+    },
+    {
+      "path": "/artist-tax-reporting"
+    },
+    {
+      "path": "/discover"
+    },
+    {
+      "path": "/experiences"
+    },
+    {
+      "path": "/shop"
+    },
+    {
+      "path": "/community"
+    },
+    {
+      "path": "/browse"
+    },
+    {
+      "path": "/artist/:slug/portfolio"
+    },
+    {
+      "path": "/artist/:slug/sandbox"
+    },
+    {
+      "path": "/artist/:id"
+    },
+    {
+      "path": "/artists/:id/history"
+    },
+    {
+      "path": "/venues"
+    },
+    {
+      "path": "/venue/:id"
+    },
+    {
+      "path": "/venues/:id"
+    },
+    {
+      "path": "/booking/create"
+    },
+    {
+      "path": "/booking/:id"
+    },
+    {
+      "path": "/booking-confirmation/:id"
+    },
+    {
+      "path": "/bookings"
+    },
+    {
+      "path": "/contracts"
+    },
+    {
+      "path": "/events"
+    },
+    {
+      "path": "/events/create"
+    },
+    {
+      "path": "/venue/events/create"
+    },
+    {
+      "path": "/events/:id/edit"
+    },
+    {
+      "path": "/events/:id"
+    },
+    {
+      "path": "/events/:id/tickets"
+    },
+    {
+      "path": "/events/:id/check-in"
+    },
+    {
+      "path": "/tickets/confirmation/:orderNumber"
+    },
+    {
+      "path": "/my-tickets"
+    },
+    {
+      "path": "/tickets/accept/:code"
+    },
+    {
+      "path": "/music/:slug"
+    },
+    {
+      "path": "/releases"
+    },
+    {
+      "path": "/content-releases"
+    },
+    {
+      "path": "/book/:artistId"
+    },
+    {
+      "path": "/my-bookings"
+    },
+    {
+      "path": "/my-purchases"
+    },
+    {
+      "path": "/my-music"
+    },
+    {
+      "path": "/fan-club/success"
+    },
+    {
+      "path": "/fan-club/cancelled"
+    },
+    {
+      "path": "/fan-club-discovery"
+    },
+    {
+      "path": "/fan-club"
+    },
+    {
+      "path": "/ology-live"
+    },
+    {
+      "path": "/ology-live/dashboard"
+    },
+    {
+      "path": "/ology-live/my-sessions"
+    },
+    {
+      "path": "/ology-live/earnings"
+    },
+    {
+      "path": "/ology-live/:id"
+    },
+    {
+      "path": "/purchase-success"
+    },
+    {
+      "path": "/rider-builder"
+    },
+    {
+      "path": "/rider-templates"
+    },
+    {
+      "path": "/saved-riders"
+    },
+    {
+      "path": "/favorites"
+    },
+    {
+      "path": "/riders"
+    },
+    {
+      "path": "/messages"
+    },
+    {
+      "path": "/messages/team/invite"
+    },
+    {
+      "path": "/messages/team"
+    },
+    {
+      "path": "/messages/settings"
+    },
+    {
+      "path": "/messages/new"
+    },
+    {
+      "path": "/messages/thread/:threadId"
+    },
+    {
+      "path": "/messages/:id"
+    },
+    {
+      "path": "/notifications"
+    },
+    {
+      "path": "/following"
+    },
+    {
+      "path": "/availability"
+    },
+    {
+      "path": "/how-it-works"
+    },
+    {
+      "path": "/pricing"
+    },
+    {
+      "path": "/edu"
+    },
+    {
+      "path": "/edu/apply"
+    },
+    {
+      "path": "/edu/verify"
+    },
+    {
+      "path": "/sponsor-opportunities"
+    },
+    {
+      "path": "/sponsor-dashboard"
+    },
+    {
+      "path": "/sponsor-analytics"
+    },
+    {
+      "path": "/media-kit"
+    },
+    {
+      "path": "/contact"
+    },
+    {
+      "path": "/faq"
+    },
+    {
+      "path": "/unsubscribe"
+    },
+    {
+      "path": "/settings"
+    },
+    {
+      "path": "/team"
+    },
+    {
+      "path": "/team/accept"
+    },
+    {
+      "path": "/disputes"
+    },
+    {
+      "path": "/privacy-policy"
+    },
+    {
+      "path": "/privacy"
+    },
+    {
+      "path": "/terms-of-service"
+    },
+    {
+      "path": "/terms"
+    },
+    {
+      "path": "/cookies"
+    },
+    {
+      "path": "/accessibility"
+    },
+    {
+      "path": "/dmca"
+    },
+    {
+      "path": "/disclaimer"
+    },
+    {
+      "path": "/creator-rights"
+    },
+    {
+      "path": "/community-guidelines"
+    },
+    {
+      "path": "/about"
+    },
+    {
+      "path": "/sell-music"
+    },
+    {
+      "path": "/promote"
+    },
+    {
+      "path": "/blog"
+    },
+    {
+      "path": "/blog/:slug"
+    }
+  ]
+}

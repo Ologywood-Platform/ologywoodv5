@@ -176,8 +176,8 @@ export function NILContractViewer({ bookingId, currentUserRole, contractStatus: 
   return (
     <Card className="border-purple-200 bg-gradient-to-br from-purple-50/50 to-white">
       <CardHeader>
-        <div className="flex items-start justify-between">
-          <div>
+        <div className="flex min-w-0 flex-col items-start justify-between gap-3 sm:flex-row">
+          <div className="min-w-0 flex-1">
             <CardTitle className="flex items-center gap-2 text-lg">
               <Scroll className="h-5 w-5 text-purple-600" />
               NIL Engagement Contract
@@ -186,7 +186,7 @@ export function NILContractViewer({ bookingId, currentUserRole, contractStatus: 
               Versioned athlete contract with material terms, separated fees, readiness protections, and signature fields
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
             {/* Status Badge */}
             <Badge className={`${statusConfig.color} hover:${statusConfig.color}`}>
               <StatusIcon className="h-3 w-3 mr-1" />

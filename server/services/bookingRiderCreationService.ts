@@ -7,13 +7,16 @@ import { bookings, type InsertBooking, type Booking } from '../../drizzle/schema
 import { getDb, getPool } from '../db';
 import { ensureRiderDocumentSchema } from './riderDocumentSchemaService';
 import { captureDefaultRiderDocumentForBooking, persistDefaultRiderDocumentForBooking } from './bookingRiderDocumentService';
+import { ensureBookingWorkflowSchema } from './bookingWorkflowSchemaService';
+import { enrollNewBookingOnConnection } from './bookingWorkflowService';
 
-/** The booking and its optional PDF version are committed together, never a failed post-create side effect. */
+/** Booking, optional PDF version, workflow membership and first package commit together. */
 export async function createBookingWithRiderDocument(data: InsertBooking): Promise<Booking> {
   await getDb();
   const pool = getPool();
   if (!pool) throw new Error('Database not available');
   await ensureRiderDocumentSchema(pool);
+  await ensureBookingWorkflowSchema(pool);
   const connection = await pool.getConnection();
   try {
     const [artistRows] = await connection.execute<RowDataPacket[]>('SELECT userId FROM artist_profiles WHERE id = ? LIMIT 1', [data.artistId]);
@@ -42,6 +45,7 @@ export async function createBookingWithRiderDocument(data: InsertBooking): Promi
     if (snapshot) await persistDefaultRiderDocumentForBooking(connection, bookingId, snapshot, ownerUserId);
     const [booking] = await database.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
     if (!booking) throw new Error('Booking could not be loaded');
+    await enrollNewBookingOnConnection(connection, booking);
     await connection.commit();
     return booking;
   } catch (error) {

@@ -160,8 +160,13 @@ describe("NIL readiness implementation boundaries", () => {
   it("stores NIL template and Terms versions with a limited contract-safe snapshot", () => {
     const router = read("server/routers/riderContract.ts");
     const service = read("server/services/nilComplianceService.ts");
-    expect(router).toContain("getNilContractMetadata");
-    expect(router.match(/getNilContractMetadata\(booking\.artistId\)/g)?.length).toBe(3);
+    expect(router).toContain("async function nilMetadata(artistId: number)");
+    expect(router.match(/nilMetadata\(allowed\.booking\.artistId\)/g)?.length).toBe(4);
+    expect(router).toContain("templateVersion: NIL_CONTRACT_TEMPLATE_VERSION, nilTermsVersion: NIL_TERMS_VERSION");
+    expect(router).toContain("complianceSnapshot: await getContractSafeComplianceSnapshot(artistId)");
+    const capture = read("server/services/bookingAgreementNilCaptureService.ts");
+    expect(capture).toContain("nil_athlete_compliance_profiles");
+    expect(capture).not.toContain("guardianEmail");
     expect(service).toContain("getContractSafeComplianceSnapshot");
     expect(service).not.toContain("complianceContactEmail: profile.complianceContactEmail");
     expect(service).not.toContain("guardianEmail: profile.guardianEmail");

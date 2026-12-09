@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, Clock, CreditCard, DollarSign, ArrowRight, S
 import { toast } from 'sonner';
 import { trpc } from '@/lib/trpc';
 import { StripeTestModeBanner } from '@/components/StripeTestModeBanner';
+import type { BookingWorkflowController, BookingPackagePresentation } from '@/hooks/useBookingWorkflow';
 
 interface PaymentSectionProps {
   bookingId: number;
@@ -17,9 +18,56 @@ interface PaymentSectionProps {
   bookingStatus?: string;
   depositPaidAt?: string | null;
   finalPaidAt?: string | null;
+  workflow?: BookingWorkflowController;
 }
 
-export default function PaymentSection({
+export default function PaymentSection(props: PaymentSectionProps) {
+  if (props.workflow && props.workflow.snapshot?.mode !== 'legacy_unmanaged') return <ManagedPaymentSection workflow={props.workflow} />;
+  return <LegacyPaymentSection {...props} />;
+}
+
+function ManagedPaymentSection({ workflow }: { workflow: BookingWorkflowController }) {
+  const [processing, setProcessing] = useState(false);
+  const inFlight = useRef(false);
+  const snapshot = workflow.snapshot;
+  const presentation = workflow.packageQuery.data as BookingPackagePresentation | undefined;
+  const current = !!presentation && presentation.versionId === snapshot?.candidate?.versionId && presentation.hash === snapshot?.candidate?.hash;
+  const available = snapshot?.mode === 'managed' && current && !workflow.error && !workflow.isLoading && !workflow.isRefreshing && !workflow.packageQuery.error && !workflow.packageQuery.isFetching;
+  const deposit = current ? presentation.packageData.policy.deposit : undefined;
+  const financial = current ? presentation.packageData.financial : undefined;
+  const action = (name: 'pay_deposit' | 'pay_final') => available && snapshot?.viewerParty === 'booker' && snapshot.nextActions.some(row => row.action === name && row.actor === 'booker' && row.state === 'needed');
+  const handleCheckout = async (paymentType: 'deposit' | 'final') => {
+    if (inFlight.current || processing || workflow.pending || !action(paymentType === 'deposit' ? 'pay_deposit' : 'pay_final')) return;
+    inFlight.current = true;
+    setProcessing(true);
+    try {
+      const result = await workflow.checkout(paymentType);
+      if (!result?.url) throw new Error('A secure checkout URL is not available. Reload the requirements before retrying.');
+      window.location.assign(result.url);
+    } catch (error: any) { toast.error(error?.message || 'Could not start checkout.'); }
+    finally { inFlight.current = false; setProcessing(false); }
+  };
+  const dollars = (minor: number | null | undefined) => minor == null ? 'Not set' : `$${(minor / 100).toFixed(2)}`;
+  const received = snapshot?.payment;
+  return <Card>
+    <CardHeader><CardTitle className="flex gap-2 items-center"><CreditCard className="h-5 w-5" />Payment</CardTitle><CardDescription>Saved package amounts and verified receipts. Payment does not confirm the booking or mark the performance complete.</CardDescription></CardHeader>
+    <CardContent className="space-y-4">
+      <StripeTestModeBanner />
+      {!available ? <div role="status" className="space-y-2"><p className="text-sm">{workflow.isLoading || workflow.packageQuery.isLoading ? 'Loading saved payment terms…' : 'Saved payment terms are not currently verified. Checkout is disabled.'}</p><Button variant="outline" onClick={() => { void workflow.retry(); void workflow.packageQuery.refetch(); }}>Refresh payment requirements</Button></div> : <>
+        <div className="grid sm:grid-cols-3 gap-3 text-sm"><div className="rounded-lg bg-muted p-3"><p className="text-muted-foreground">Saved total fee</p><p className="font-semibold">{dollars(financial?.totalMinor)}</p></div><div className="rounded-lg bg-muted p-3"><p className="text-muted-foreground">Agreed deposit</p><p className="font-semibold">{deposit?.requiredBeforeConfirmation ? dollars(deposit.amountMinor) : 'No deposit required'}</p></div><div className="rounded-lg bg-muted p-3"><p className="text-muted-foreground">Verified net receipts</p><p className="font-semibold">{dollars(received?.verifiedNetMinor)}</p></div></div>
+        {financial?.totalMinor == null && (financial?.type === 'flat_guarantee' ? <p className="text-sm text-amber-800">The total fee is unset. Propose explicit financial terms in the saved agreement, then both parties must approve and sign.</p> : <p className="text-sm">Percentage-based compensation is saved. No fixed final balance is recorded, so final checkout is unavailable.</p>)}
+        {!deposit?.requiredBeforeConfirmation && <p className="text-sm">This package explicitly requires no deposit before confirmation. No deposit checkout is needed.</p>}
+        <div className="rounded-lg border p-3 space-y-2"><h3 className="text-sm font-semibold">Payment record</h3><p className="text-sm">{received?.status.replaceAll('_', ' ') ?? 'Unknown'}</p>{received?.reviewRequired && <p className="text-sm text-amber-800">A payment requires review. It has not been assumed to satisfy the current package.</p>}{received?.status === 'refunded' && <p className="text-sm">Refunded receipts do not count as paid requirements.</p>}{snapshot?.bookingStatus === 'cancelled' && <p className="text-sm">This booking is cancelled. Payment records remain visible; no checkout is available.</p>}</div>
+        <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-semibold">Saved payment model and fee policy</summary><p className="mt-2">{financial?.type.replaceAll('_', ' ')}</p>{financial?.artistPercent != null && <p>Artist percentage: {financial.artistPercent}%</p>}{financial?.guaranteeMinor != null && <p>Minimum guarantee: {dollars(financial.guaranteeMinor)}</p>}<pre className="whitespace-pre-wrap break-all text-xs mt-2">{JSON.stringify(financial?.feePolicy ?? {}, null, 2)}</pre></details>
+      </>}
+      {action('pay_deposit') && snapshot?.bookingStatus !== 'cancelled' && <Button className="w-full whitespace-normal h-auto min-h-10 py-2" disabled={processing || workflow.pending || !available} onClick={() => void handleCheckout('deposit')}>{processing ? 'Starting secure checkout…' : `Pay agreed deposit — ${dollars(deposit?.amountMinor)}`}</Button>}
+      {action('pay_final') && snapshot?.bookingStatus !== 'cancelled' && <Button className="w-full whitespace-normal h-auto min-h-10 py-2" disabled={processing || workflow.pending || !available} onClick={() => void handleCheckout('final')}>{processing ? 'Starting secure checkout…' : 'Pay remaining agreed balance'}</Button>}
+      {available && snapshot?.viewerParty !== 'booker' && <p className="text-sm text-muted-foreground">The booker (venue or client) is responsible for payment. Both parties can see verified payment evidence.</p>}
+    </CardContent>
+  </Card>;
+}
+
+function LegacyPaymentSection({
   bookingId,
   totalFee = 0,
   depositAmount,
@@ -33,6 +81,7 @@ export default function PaymentSection({
   const [showFeeOverride, setShowFeeOverride] = useState(false);
   const [overrideFee, setOverrideFee] = useState('');
   const [effectiveFee, setEffectiveFee] = useState(totalFee);
+  useEffect(() => { setEffectiveFee(totalFee); setOverrideFee(''); setShowFeeOverride(false); }, [bookingId, totalFee]);
 
   // tRPC mutations for Stripe checkout
   const depositCheckout = trpc.payment.createDepositCheckout.useMutation();
@@ -51,8 +100,8 @@ export default function PaymentSection({
 
   // Calculate amounts
   const fee = effectiveFee || totalFee;
-  const deposit = depositAmount || Math.round(fee / 2 * 100) / 100;
-  const remaining = Math.round((fee - deposit) * 100) / 100;
+  const deposit = depositAmount ?? Math.round(fee / 2 * 100) / 100;
+  const remaining = Math.max(0, Math.round((fee - (paymentStatus === 'fully_paid' ? fee : paymentStatus === 'deposit_paid' ? deposit : 0)) * 100) / 100);
 
   // Handle Stripe checkout redirect
   const handlePayment = async (paymentType: 'deposit' | 'final') => {
@@ -128,7 +177,7 @@ export default function PaymentSection({
         detail: bookingStatus !== 'pending' ? 'Artist confirmed' : 'Awaiting artist response',
       },
       {
-        label: '50% Deposit',
+        label: depositAmount == null ? 'Legacy Deposit Estimate' : deposit === 0 ? 'No Deposit Required' : 'Agreed Deposit',
         amount: deposit,
         status: paymentStatus === 'deposit_paid' || paymentStatus === 'fully_paid' ? 'complete' :
                 bookingStatus !== 'pending' && paymentStatus === 'unpaid' ? 'current' : 'upcoming',
@@ -164,7 +213,7 @@ export default function PaymentSection({
               Payment
             </CardTitle>
             <CardDescription>
-              {isVenue ? 'Make payments to confirm and complete your booking' : 'Track payment status for this booking'}
+              {isVenue ? 'Make payments for this booking. Confirmation and performance completion are separate.' : 'Track payment status for this booking'}
             </CardDescription>
           </div>
           {getStatusBadge()}
@@ -239,7 +288,7 @@ export default function PaymentSection({
             <div className="text-lg font-bold">${fee.toFixed(2)}</div>
           </div>
           <div className={`p-3 rounded-lg text-center ${paymentStatus === 'deposit_paid' || paymentStatus === 'fully_paid' ? 'bg-green-50' : 'bg-gray-50'}`}>
-            <div className="text-xs text-gray-500 mb-1">Deposit (50%)</div>
+            <div className="text-xs text-gray-500 mb-1">{depositAmount == null ? 'Legacy deposit estimate' : 'Agreed deposit'}</div>
             <div className={`text-lg font-bold ${paymentStatus === 'deposit_paid' || paymentStatus === 'fully_paid' ? 'text-green-700' : ''}`}>
               ${deposit.toFixed(2)}
             </div>
@@ -306,10 +355,10 @@ export default function PaymentSection({
         </div>
 
         {/* VENUE: Payment Action Buttons */}
-        {isVenue && (
+        {isVenue && bookingStatus !== 'cancelled' && paymentStatus !== 'refunded' && (
           <div className="space-y-3">
             {/* Pay Deposit Button */}
-            {paymentStatus === 'unpaid' && bookingStatus !== 'pending' && fee > 0 && (
+            {paymentStatus === 'unpaid' && bookingStatus !== 'pending' && fee > 0 && deposit > 0 && (
               <Button
                 onClick={() => handlePayment('deposit')}
                 disabled={isProcessing}

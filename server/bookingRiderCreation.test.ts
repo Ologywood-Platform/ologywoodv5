@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks=vi.hoisted(()=>({getDb:vi.fn(),getPool:vi.fn(),ensureSchema:vi.fn(),capture:vi.fn(),persist:vi.fn(),drizzle:vi.fn()}));
+const mocks=vi.hoisted(()=>({getDb:vi.fn(),getPool:vi.fn(),ensureSchema:vi.fn(),workflowSchema:vi.fn(),enroll:vi.fn(),capture:vi.fn(),persist:vi.fn(),drizzle:vi.fn()}));
 vi.mock('./db',()=>({getDb:mocks.getDb,getPool:mocks.getPool}));
 vi.mock('./services/riderDocumentSchemaService',()=>({ensureRiderDocumentSchema:mocks.ensureSchema}));
+vi.mock('./services/bookingWorkflowSchemaService',()=>({ensureBookingWorkflowSchema:mocks.workflowSchema}));
+vi.mock('./services/bookingWorkflowService',()=>({enrollNewBookingOnConnection:mocks.enroll}));
 vi.mock('./services/bookingRiderDocumentService',()=>({captureDefaultRiderDocumentForBooking:mocks.capture,persistDefaultRiderDocumentForBooking:mocks.persist}));
 vi.mock('drizzle-orm/mysql2',()=>({drizzle:mocks.drizzle}));
 import {createBookingWithRiderDocument} from './services/bookingRiderCreationService';
@@ -19,7 +21,7 @@ function fixture(changed=false){
 }
 const data:any={artistId:11,venueId:4,eventDate:new Date('2026-11-01T00:00:00Z'),status:'pending',bookingSource:'venue',totalFee:'100.00',riderTemplateId:9};
 describe('atomic default PDF on booking creation',()=>{
- beforeEach(()=>vi.clearAllMocks());
+ beforeEach(()=>{vi.clearAllMocks();mocks.enroll.mockReset();mocks.enroll.mockResolvedValue(undefined);});
  it('keeps ordinary bookings and their supplied fields unchanged when no PDF default exists',async()=>{
   const f=fixture();await createBookingWithRiderDocument(data);expect(f.values).toHaveBeenCalledWith(data);expect(mocks.persist).not.toHaveBeenCalled();expect(f.c.commit).toHaveBeenCalledOnce();expect(f.c.release).toHaveBeenCalledOnce();
  });
@@ -41,5 +43,16 @@ describe('atomic default PDF on booking creation',()=>{
  });
  it('treats direct-client venueId as the other participant user ID',async()=>{
   const f=fixture();await createBookingWithRiderDocument({...data,bookingSource:'client_booking',venueId:31});const lock=f.c.execute.mock.calls.find((x:any[])=>x[0].startsWith('SELECT id FROM users'));expect(lock[1]).toEqual([7,31]);expect(f.c.execute.mock.calls.some((x:any[])=>x[0].includes('venue_profiles'))).toBe(false);
+ });
+ it('enrolls the saved booking after its PDF link and before commit on the same connection',async()=>{
+  const f=fixture();mocks.capture.mockResolvedValue({documentId:3,versionId:5,ownerUserId:7,title:'Rider'});
+  await createBookingWithRiderDocument(data);expect(mocks.enroll).toHaveBeenCalledWith(f.c,expect.objectContaining({id:101,status:'pending'}));
+  expect(mocks.persist.mock.invocationCallOrder[0]).toBeLessThan(mocks.enroll.mock.invocationCallOrder[0]);
+  expect(mocks.enroll.mock.invocationCallOrder[0]).toBeLessThan(f.c.commit.mock.invocationCallOrder[0]);
+ });
+ it('rolls back booking and PDF together when immutable package enrollment fails',async()=>{
+  const f=fixture();mocks.capture.mockResolvedValue({documentId:3,versionId:5,ownerUserId:7,title:'Rider'});mocks.enroll.mockRejectedValueOnce(new Error('package capture unavailable'));
+  await expect(createBookingWithRiderDocument(data)).rejects.toThrow('package capture unavailable');
+  expect(f.c.commit).not.toHaveBeenCalled();expect(f.c.rollback).toHaveBeenCalledOnce();expect(f.c.release).toHaveBeenCalledOnce();
  });
 });

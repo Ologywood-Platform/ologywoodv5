@@ -3,6 +3,7 @@ import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
 import { getDb, getPool } from "../db";
 import { ensureRiderDocumentSchema } from "../services/riderDocumentSchemaService";
+import { ensureBookingWorkflowSchema } from "../services/bookingWorkflowSchemaService";
 import {
   attachRiderDocumentToBooking,
   getBookingRiderDocumentContext,
@@ -11,8 +12,8 @@ import {
 } from "../services/bookingRiderDocumentService";
 
 /**
- * Booking-scoped supplemental PDF rider links. This namespace never reads or
- * writes structured booking riders, signing state, terms, or payments.
+ * Booking-scoped immutable PDF links. New managed attachments create a fresh
+ * pending package; they never carry signatures forward or change payments.
  */
 async function openRiderDocumentConnection(): Promise<RiderDocumentConnection & { release(): void }> {
   // Schema installation is intentionally outside an attachment transaction: DDL
@@ -21,6 +22,7 @@ async function openRiderDocumentConnection(): Promise<RiderDocumentConnection & 
   const pool = getPool();
   if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Rider documents are temporarily unavailable" });
   await ensureRiderDocumentSchema(pool as any);
+  await ensureBookingWorkflowSchema(pool);
   return await pool.getConnection() as unknown as RiderDocumentConnection & { release(): void };
 }
 

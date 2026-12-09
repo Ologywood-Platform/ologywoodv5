@@ -224,9 +224,13 @@ describe('Stripe same-URL dual-mode webhook verification', () => {
     expect(webhookSource).toContain('createMerchCheckoutSessionFromPaymentIntent(paymentIntent)');
     expect(webhookSource).toContain('await handleMerchPurchaseCompleted(merchCheckoutSession)');
     expect(webhookSource).toContain("inArray(merchOrders.paymentStatus, ['pending', 'failed'])");
-    expect(webhookSource).toContain("inArray(bookings.paymentStatus, ['unpaid', 'deposit_paid'])");
-    expect(webhookSource).toContain("ne(bookings.paymentStatus, 'fully_paid')");
-    expect(webhookSource).toContain("ne(bookings.paymentStatus, 'refunded')");
+    const bookingWriter = fs.readFileSync(new URL('./services/bookingScheduleService.ts', import.meta.url), 'utf8');
+    expect(webhookSource).toContain('await applyScheduledBookingPayment(Number(bookingId)');
+    expect(webhookSource).toContain('if (await isManagedBookingPayment(Number(bookingId))) return;');
+    expect(bookingWriter).toContain("booking.paymentStatus==='fully_paid'&&evidenceStatus==='deposit_paid'?'fully_paid':evidenceStatus");
+    expect(bookingWriter).toContain("if(booking.paymentStatus==='refunded')return");
+    const failedBooking = webhookSource.slice(webhookSource.indexOf('const bookingId = paymentIntent.metadata?.bookingId;', webhookSource.indexOf('async function handlePaymentIntentFailed')), webhookSource.indexOf('async function handleChargeRefunded'));
+    expect(failedBooking).not.toMatch(/\.update\(|UPDATE bookings/);
     expect(webhookSource).toContain("eq(merchOrders.paymentStatus, 'paid')");
     expect(webhookSource).toContain('await synchronizeSubscription({');
     expect(webhookSource).toContain('stripeClient, subscriptionId: subscription.id, userId: parseInt(userId)');

@@ -22,6 +22,10 @@ import { commitReleasePurchase, validatePaidReleaseCheckout } from '../services/
 import { trustedCheckoutOrigin } from '../services/trustedOrigin';
 import { processPlatformBillingEvent } from '../services/billingWebhookInbox';
 import { synchronizeSubscription } from '../services/subscriptionLifecycleService';
+import { isManagedBookingPayment, bookingReceiptFromCheckout, bookingReceiptFromPaymentIntent, bookingReceiptFromRefund, commitVerifiedBookingReceipt } from '../services/bookingWorkflowPaymentService';
+import type { StripeWebhookMode } from '../services/stripeWebhookMode';
+import { legacyCheckoutEvidence, legacyIntentEvidence, legacyRefundEvidence } from '../services/legacyBookingPayment';
+import { applyScheduledBookingPayment } from '../services/bookingScheduleService';
 
 export async function handleStripeWebhook(req: Request, res: Response) {
   const sig = req.headers['stripe-signature'];
@@ -59,7 +63,7 @@ export async function handleStripeWebhook(req: Request, res: Response) {
         if (session.metadata?.type === 'ology_live_booking') {
           await handleOlogyLiveCheckout(session);
         } else {
-          await handleCheckoutSessionCompleted(session, getStripeClientForWebhookMode(mode));
+          await handleCheckoutSessionCompleted(session, getStripeClientForWebhookMode(mode), mode, event.account || '');
         }
         break;
       }
@@ -69,7 +73,7 @@ export async function handleStripeWebhook(req: Request, res: Response) {
         if (session.metadata?.type === 'ology_live_booking') {
           await handleOlogyLiveCheckout(session);
         } else {
-          await handleCheckoutSessionCompleted(session, getStripeClientForWebhookMode(mode));
+          await handleCheckoutSessionCompleted(session, getStripeClientForWebhookMode(mode), mode, event.account || '');
         }
         break;
       }
@@ -111,7 +115,7 @@ export async function handleStripeWebhook(req: Request, res: Response) {
       case 'payment_intent.succeeded': {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
         if (paymentIntent.metadata?.type !== 'ology_live_booking') {
-          await handlePaymentIntentSucceeded(paymentIntent, getStripeClientForWebhookMode(mode));
+          await handlePaymentIntentSucceeded(paymentIntent, getStripeClientForWebhookMode(mode), mode, event.account || '');
         }
         break;
       }
@@ -129,7 +133,7 @@ export async function handleStripeWebhook(req: Request, res: Response) {
         if (charge.metadata?.type === 'ology_live_booking') {
           await handleOlogyLiveCheckoutRefund(charge);
         } else {
-          await handleChargeRefunded(charge);
+          await handleChargeRefunded(charge, mode, event.account || '');
         }
         break;
       }
@@ -193,7 +197,7 @@ export function createTicketCheckoutSessionFromPaymentIntent(
   } as Stripe.Checkout.Session;
 }
 
-async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session, stripeClient?: Stripe) {
+async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session, stripeClient?: Stripe, verifiedMode?: StripeWebhookMode, accountId = '') {
   if(session.metadata?.type==='content_release_purchase'){await fulfillContentReleaseCheckout(session);return;}
   if (session.metadata?.type === 'fan_club_subscription') {
     if (session.payment_status && session.payment_status !== 'paid') {
@@ -231,6 +235,10 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session, 
     console.log(`[Stripe Webhook] Checkout ${session.id} awaits verified payment`);
     return;
   }
+  if (bookingId && await isManagedBookingPayment(Number(bookingId))) {
+    await commitVerifiedBookingReceipt(bookingReceiptFromCheckout(session, verifiedMode || (session.livemode ? 'live' : 'test'), accountId));
+    return;
+  }
   if (!userId && !isReleasePurchase && !isTicketPurchase && !isMerchPurchase) {
     console.error('[Stripe Webhook] No userId in session metadata');
     return;
@@ -243,19 +251,13 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session, 
     console.log(`[Stripe Webhook] Processing booking payment for booking ${bookingId} (type: ${paymentType || 'full'})`);
     
     try {
-      // Determine payment status based on payment type
-      let paymentStatus = 'fully_paid'; // Default for full payment
-      
-      if (paymentType === 'deposit') {
-        paymentStatus = 'deposit_paid';
-        console.log(`[Stripe Webhook] Deposit paid for booking ${bookingId}`);
-      } else if (paymentType === 'final_payment') {
-        paymentStatus = 'fully_paid';
-        console.log(`[Stripe Webhook] Final payment completed for booking ${bookingId}`);
-      }
-      
-      // Update booking payment status with payment type for proper tracking
-      await db.updateBookingPaymentStatus(parseInt(bookingId), paymentStatus, session.id, paymentType || undefined);
+      const evidence = legacyCheckoutEvidence(session);
+      if (verifiedMode && evidence.mode !== verifiedMode) throw new Error('Booking checkout mode mismatch');
+      evidence.mode = verifiedMode || evidence.mode; evidence.accountId = accountId;
+      const paymentStatus = evidence.paymentType === 'deposit' ? 'deposit_paid' : 'fully_paid';
+      const applied = await applyScheduledBookingPayment(Number(bookingId), paymentStatus, evidence.paymentIntentId,
+        evidence.paymentType === 'deposit' ? 'deposit' : 'final_payment', evidence);
+      if (applied.reviewRequired) return;
       
       // Record artist earnings when payment is fully paid
       if (paymentStatus === 'fully_paid') {
@@ -296,6 +298,7 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session, 
       }
     } catch (error) {
       console.error('[Stripe Webhook] Error processing booking payment:', error);
+      throw error;
     }
   } else if (session.metadata?.releaseId) {
     // Handle release purchase checkout
@@ -663,7 +666,7 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice, stripeClient:
   }
 }
 
-async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent, stripeClient: Stripe) {
+async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent, stripeClient: Stripe, verifiedMode?: StripeWebhookMode, accountId = '') {
   if (paymentIntent.status !== 'succeeded') return;
   if(paymentIntent.metadata?.type==='content_release_purchase'){await fulfillContentReleasePaymentIntent(paymentIntent);return;}
   if (paymentIntent.metadata?.type === 'release_purchase') {
@@ -701,30 +704,18 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent,
 
   const bookingId = paymentIntent.metadata?.bookingId;
   if (!bookingId) return;
-
-  console.log(`[Stripe Webhook] Payment succeeded for booking ${bookingId}`);
-  // Update booking payment status
-  const database = await db.getDb();
-  if (!database) return;
-  
-  const { bookings } = await import('../../drizzle/schema');
-  const { and, eq, inArray } = await import('drizzle-orm');
-  
-  const updateResult = await database
-    .update(bookings)
-    .set({
-      paymentStatus: 'fully_paid',
-      stripePaymentIntentId: paymentIntent.id,
-    })
-    .where(and(
-      eq(bookings.id, parseInt(bookingId)),
-      inArray(bookings.paymentStatus, ['unpaid', 'deposit_paid']),
-    ));
-  const affectedRows = Number((updateResult as any)?.[0]?.affectedRows ?? 0);
-  if (affectedRows === 0) {
-    console.log(`[Stripe Webhook] Booking ${bookingId} is already paid or refunded, skipping success replay`);
+  if (await isManagedBookingPayment(Number(bookingId))) {
+    await commitVerifiedBookingReceipt(bookingReceiptFromPaymentIntent(paymentIntent, verifiedMode || (paymentIntent.livemode ? 'live' : 'test'), accountId));
     return;
   }
+
+  console.log(`[Stripe Webhook] Payment succeeded for booking ${bookingId}`);
+  const evidence = legacyIntentEvidence(paymentIntent);
+  if (verifiedMode && evidence.mode !== verifiedMode) throw new Error('Booking PaymentIntent mode mismatch');
+  evidence.mode = verifiedMode || evidence.mode; evidence.accountId = accountId;
+  const applied = await applyScheduledBookingPayment(Number(bookingId), evidence.paymentType === 'deposit' ? 'deposit_paid' : 'fully_paid',
+    paymentIntent.id, evidence.paymentType === 'deposit' ? 'deposit' : 'final_payment', evidence);
+  if (!applied.changed || applied.reviewRequired) return;
 
   // Send payment receipt email
   try {
@@ -737,8 +728,8 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent,
         const eventDateStr = booking.eventDate instanceof Date
           ? booking.eventDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
           : new Date(booking.eventDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-        const amount = paymentIntent.amount / 100;
-        const paymentType = paymentIntent.metadata?.paymentType === 'deposit' ? 'deposit' as const : 'full_payment' as const;
+        const amount = evidence.amountMinor / 100;
+        const paymentType = evidence.paymentType === 'deposit' ? 'deposit' as const : 'full_payment' as const;
         
         if (venueUser?.email) {
           await email.sendPaymentReceipt(
@@ -806,27 +797,30 @@ async function handlePaymentIntentFailed(paymentIntent: Stripe.PaymentIntent) {
   const bookingId = paymentIntent.metadata?.bookingId;
   if (!bookingId) return;
 
+  if (await isManagedBookingPayment(Number(bookingId))) return;
+  // A failed attempt supplies no settled money. Both managed and legacy paid projections are monotonic.
   console.log(`[Stripe Webhook] Payment failed for booking ${bookingId}`);
-  const database = await db.getDb();
-  if (!database) return;
-  
-  const { bookings } = await import('../../drizzle/schema');
-  const { and, eq, ne } = await import('drizzle-orm');
-  
-  await database
-    .update(bookings)
-    .set({ paymentStatus: 'unpaid' })
-    .where(and(
-      eq(bookings.id, parseInt(bookingId)),
-      ne(bookings.paymentStatus, 'fully_paid'),
-      ne(bookings.paymentStatus, 'refunded'),
-    ));
 }
 
-async function handleChargeRefunded(charge: Stripe.Charge) {
+async function handleChargeRefunded(charge: Stripe.Charge, verifiedMode?: StripeWebhookMode, accountId = '') {
   if(charge.metadata?.type==='content_release_purchase'){await refundContentReleaseCharge(charge);return;}
   const paymentIntentId = charge.payment_intent as string | null;
   if (!paymentIntentId) return;
+  if (charge.metadata?.bookingId && await isManagedBookingPayment(Number(charge.metadata.bookingId))) {
+    await commitVerifiedBookingReceipt(bookingReceiptFromRefund(charge, verifiedMode || (charge.livemode ? 'live' : 'test'), accountId));
+    return;
+  }
+  if (charge.metadata?.bookingId) {
+    const booking = await db.getBookingById(Number(charge.metadata.bookingId));
+    if (booking && charge.amount_refunded > 0) {
+      const evidence = legacyRefundEvidence(charge);
+      if (verifiedMode && evidence.mode !== verifiedMode) throw new Error('Booking refund mode mismatch');
+      evidence.mode = verifiedMode || evidence.mode; evidence.accountId = accountId;
+      await applyScheduledBookingPayment(Number(booking.id), booking.paymentStatus, evidence.paymentIntentId,
+        evidence.paymentType === 'deposit' ? 'deposit' : 'final_payment', evidence);
+    }
+    return;
+  }
   if (!charge.refunded) {
     console.log(`[Stripe Webhook] Partial refund recorded for charge ${charge.id}; merch order remains paid until fully refunded`);
     return;
@@ -837,7 +831,7 @@ async function handleChargeRefunded(charge: Stripe.Charge) {
   if (!database) return;
 
   const { bookDownloadAccess, merchItems, merchOrderItems, merchOrders, ticketOrders, ticketItems, ticketTiers } = await import('../../drizzle/schema');
-  const { and, eq, inArray, sql } = await import('drizzle-orm');
+  const { and, eq, inArray, or, sql } = await import('drizzle-orm');
   const [ticketOrder] = await database.select().from(ticketOrders)
     .where(eq(ticketOrders.stripePaymentIntentId, paymentIntentId)).limit(1);
   if (ticketOrder) {
@@ -902,18 +896,18 @@ async function handleChargeRefunded(charge: Stripe.Charge) {
   const bookingResults = await database
     .select()
     .from(bookings)
-    .where(eq(bookings.stripePaymentIntentId, paymentIntentId))
+    .where(or(eq(bookings.stripePaymentIntentId, paymentIntentId), eq(bookings.stripeDepositPaymentIntentId, paymentIntentId), eq(bookings.stripeFinalPaymentIntentId, paymentIntentId)))
     .limit(1);
   
   if (bookingResults.length > 0) {
     const booking = bookingResults[0];
-    await database
-      .update(bookings)
-      .set({
-        paymentStatus: 'refunded',
-        stripeRefundId: charge.id,
-      })
-      .where(eq(bookings.id, booking.id));
+    // Older charges may lack booking metadata. Never bypass a managed marker or the locked legacy receipt writer.
+    if (await isManagedBookingPayment(Number(booking.id))) return;
+    const evidence = legacyRefundEvidence(charge);
+    if (verifiedMode && evidence.mode !== verifiedMode) throw new Error('Booking refund mode mismatch');
+    evidence.mode = verifiedMode || evidence.mode; evidence.accountId = accountId;
+    await applyScheduledBookingPayment(Number(booking.id), booking.paymentStatus, evidence.paymentIntentId,
+      evidence.paymentType === 'deposit' ? 'deposit' : 'final_payment', evidence);
 
     // Send refund notification email
     try {

@@ -3002,3 +3002,6 @@ export * from "./schema-messaging";
 
 // Additive billing records: manual migration must be reviewed and applied separately.
 export * from "./schema-billing";
+
+// Additive booking lifecycle records; existing bookings and signatures are not backfilled.
+export * from "./bookingWorkflowSchema";

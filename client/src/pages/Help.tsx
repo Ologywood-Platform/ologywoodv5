@@ -157,7 +157,13 @@ const faqItems: FAQItem[] = [
     id: 'booking-1',
     category: 'Booking & Contracts',
     question: 'How do I book an artist?',
-    answer: 'Sign in, browse the artist directory, view a profile, and click the booking button. Choose the event type, then enter the date and location. Date-level reservation reserves the calendar day without assuming a duration. For a Timed appointment, enter both start and end times in the displayed timezone; choose Next Day for an overnight event. Complete your contact information, review the details, and send the request. The artist will review and respond. Once accepted, a digital contract can be generated for both parties to sign.',
+    answer: 'Sign in, browse the artist directory, open a profile, and choose the booking button. Enter the event type, date, location, and contact details. Date-level reservation does not assume a duration. A Timed appointment needs start and end times in the displayed timezone; use Next Day for overnight events. Review and send the request. New bookings open a shared checklist and saved agreement package before confirmation.',
+  },
+  {
+    id: 'booking-next-actions',
+    category: 'Booking & Contracts',
+    question: 'How do I use the booking checklist and saved package?',
+    answer: 'Open My Bookings and select the booking. Next actions lists what you can do and what is waiting on the other party. Use Overview, Schedule, Financials, Documents, and Communication to reach the existing sections. Review the saved package before approval or signing. A changed package resets current-version consent and keeps old evidence in history. If the package changes during an action, refresh and review again; do not repeat an old signature automatically. A payment review warning means real money needs review and is not treated as qualifying evidence for different terms. After a confirmed event has ended, the artist can explicitly mark the performance complete. The platform does not mark new managed bookings completed from payment or the old daily completion job.',
   },
   {
     id: 'booking-time-errors',
@@ -169,19 +175,19 @@ const faqItems: FAQItem[] = [
     id: 'booking-2',
     category: 'Booking & Contracts',
     question: 'What happens after I send a booking request?',
-    answer: 'The artist receives an in-app notification and email about your request. They can accept, decline, or message you to discuss details. Once accepted, you can attach a rider contract with technical requirements. Both parties sign electronically, and the booking is confirmed.',
+    answer: 'Open the booking detail page after sending your request. For a new managed booking, both actual parties review and approve the same saved package, then sign that exact version. The booker pays a deposit before confirmation only when the package records a positive required amount. The artist confirms when the checklist is ready and the schedule passes a fresh conflict check. Paying or signing alone does not confirm a booking. Older bookings are labelled Legacy booking and keep their existing workflow.',
   },
   {
     id: 'booking-3',
     category: 'Booking & Contracts',
     question: 'Can I modify a booking after it\'s confirmed?',
-    answer: 'Yes, you can request modifications to date, time, or terms through the booking detail page. The other party will review and approve or counter-propose. Changes require mutual agreement. You can also cancel a booking from your dashboard.',
+    answer: 'For a pending managed booking, choose Propose new terms version in the saved agreement card. Enter explicit financial terms and a change reason. Earlier packages, approvals, and signatures remain in history; both parties must approve and sign the new version. Confirmed and completed packages are read-only in this first release. Use Communication to discuss later changes; formal amendments are not available yet. Cancellation records the cancellation but does not assume a refund succeeded.',
   },
   {
     id: 'booking-4',
     category: 'Booking & Contracts',
     question: 'What is a rider and how do I create one?',
-    answer: 'A rider lists technical requirements, hospitality needs, and special requests. In My Riders, talent can keep using the existing Rider Builder or upload their own PDF. Creating or uploading riders requires Starter or higher. Uploaded PDFs can be selected as a default for future bookings or attached as supplemental requirements; uploading does not automatically sign a contract or change booking prices. Existing structured rider contracts and e-signatures remain separate.',
+    answer: 'A rider lists technical requirements, hospitality needs, and special requests. In My Riders, use the existing Rider Builder or upload a PDF with Starter or higher. A selected default is captured for future bookings. Adding a PDF to a pending managed booking creates a fresh saved package; both parties must approve and sign again. Replacing a library PDF never changes earlier booking attachments. A new basic booking agreement works without a rider template and requires both actual parties to sign.',
   },
   {
     id: 'rider-upload-guide',
@@ -193,7 +199,7 @@ const faqItems: FAQItem[] = [
     id: 'booking-5',
     category: 'Booking & Contracts',
     question: 'How do contracts and e-signatures work?',
-    answer: 'When a booking is confirmed, a digital contract is generated with all agreed terms including event details, fees, and rider requirements. Both the artist and venue sign electronically with drawn or typed signatures. Signatures are verified with IP logging and timestamps. Contracts are stored securely and accessible from your dashboard. Available on the Professional plan.',
+    answer: 'New bookings store a fixed agreement package before confirmation, including the recorded event, financial terms, structured rider, exact PDF versions, and any captured venue or athlete/NIL evidence. Both actual parties approve the package and provide typed or drawn signatures for its version and hash. Enter your legal name and separately confirm agreement to the terms and authority to sign. Previous-version signatures do not carry forward. Download the exact saved HTML and its separate signature certificate. The basic booking agreement has no paid-plan prerequisite; paid rider-library and venue-contract features retain their existing gates. Older signed contracts are shown as reconstructed stored snapshots, not newly verified original PDFs.',
   },
 
   // Payments & Billing
@@ -225,7 +231,7 @@ const faqItems: FAQItem[] = [
     id: 'payment-3',
     category: 'Payments & Billing',
     question: 'Can I get a refund?',
-    answer: 'Refund policies depend on when the cancellation occurs. Cancellations 30+ days before the event typically receive full refunds. Cancellations within 30 days may have reduced refunds. Check your booking terms for specifics.',
+    answer: 'Review the saved booking terms and discuss any cancellation or refund with the other party. For a managed booking, cancellation does not issue or guarantee an automatic refund. The platform retains verified refund observations and shows when payment review is needed. Older bookings retain their existing cancellation flow. A cancelled booking stays cancelled even if a late payment arrives.',
   },
   {
     id: 'payment-4',
@@ -237,7 +243,7 @@ const faqItems: FAQItem[] = [
     id: 'payment-5',
     category: 'Payments & Billing',
     question: 'How does the deposit payment work for bookings?',
-    answer: 'When you book an artist, you can pay in two stages. First, pay a 50% deposit to secure the booking. The artist is notified and the booking status updates to "Deposit Paid." Before the event, you can pay the remaining 50% balance. Once both payments are complete, the booking status updates to "Paid in Full." You can manage all payments from the My Bookings page by clicking the "Pay Deposit" or "Pay Remaining Balance" buttons.',
+    answer: 'For a new managed booking, the saved package determines whether a deposit is required and its exact amount. A zero or absent deposit means no deposit is required before confirmation; the platform does not substitute 50%. Both parties must approve and sign the package before its booker can use Checkout. A verified required deposit makes the payment requirement ready, but the artist must still confirm the booking. Final balance is available on a confirmed saved package. Paid in full is a payment state, not proof that the event is completed. Older bookings keep their existing payment actions.',
   },
   {
     id: 'payment-6',

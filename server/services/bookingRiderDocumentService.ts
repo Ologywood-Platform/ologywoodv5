@@ -1,14 +1,15 @@
 import { TRPCError } from "@trpc/server";
+import type { PoolConnection } from 'mysql2/promise';
 import type { BookingRiderDocumentSummary, RiderDocumentSummary } from "../../shared/riderDocuments";
 import { assertRiderDocumentAccess } from "./riderDocumentAccessService";
+import { getBookingWorkflowOnConnection, refreshBookingWorkflowDocumentsOnConnection } from "./bookingWorkflowService";
 
 /**
  * This service intentionally uses the caller's raw MySQL connection.  Booking creation
  * and attachment must serialize the booking, profile, team membership and document rows
  * in one transaction; using db.ts helpers here would quietly create a second connection.
  */
-export type RiderDocumentConnection = {
-  execute<T = any>(sql: string, values?: unknown[]): Promise<[T, unknown]>;
+export type RiderDocumentConnection = Pick<PoolConnection, 'execute'> & {
   beginTransaction(): Promise<void>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
@@ -95,7 +96,7 @@ export async function lockRiderDocumentUsers(connection: RiderDocumentConnection
 async function bookingBoundary(connection: RiderDocumentConnection, actorId: number, bookingId: number, lock = false) {
   const suffix = lock ? " FOR UPDATE" : "";
   const bookingRows = await rows(connection,
-    `SELECT b.id, b.artistId, b.venueId, b.bookingSource, ap.userId AS ownerUserId, vp.userId AS venueUserId
+    `SELECT b.id, b.artistId, b.venueId, b.bookingSource, b.status, ap.userId AS ownerUserId, vp.userId AS venueUserId
        FROM bookings b
        INNER JOIN artist_profiles ap ON ap.id = b.artistId
        LEFT JOIN venue_profiles vp ON vp.id = b.venueId AND COALESCE(b.bookingSource, '') NOT IN ('client_booking', 'client')
@@ -146,9 +147,10 @@ export async function getBookingRiderDocumentContext(
 ): Promise<BookingRiderDocumentContext> {
   const boundary = await lockedBookingBoundary(connection, actorId, bookingId);
   if (!boundary.canRead) trpc("FORBIDDEN", "You are not allowed to view rider documents for this booking");
+  const workflow = await getBookingWorkflowOnConnection(connection, bookingId);
   // Plan checks apply only to creating/attaching documents; retained booking links stay readable after downgrade.
   let canAttach = false;
-  if (boundary.artistOwner || boundary.manager) {
+  if ((boundary.artistOwner || boundary.manager) && (!workflow || boundary.booking.status === 'pending')) {
     try {
       const access = await assertRiderDocumentAccess(connection as any, actorId, boundary.ownerUserId, { requirePlan: true });
       canAttach = Boolean((access as any)?.canManage ?? true);
@@ -217,6 +219,9 @@ export async function attachRiderDocumentToBooking(
     // This exact helper owns Starter-or-higher and strict manageRiders enforcement.
     await assertRiderDocumentAccess(connection as any, actorId, boundary.ownerUserId, { requirePlan: true });
 
+    // Workflow precedes document locks. Executed packages may not receive new dependencies.
+    const workflow = await getBookingWorkflowOnConnection(connection, input.bookingId);
+    if (workflow && boundary.booking.status !== 'pending') trpc('CONFLICT', 'This saved agreement is read-only. New rider attachments require a pending package.');
     const document = await lockedCurrentDocument(connection, input.documentId, boundary.ownerUserId);
     if (!document || document.archivedAt) trpc("NOT_FOUND", "Rider document not found");
     if (Number(document.revision) !== input.expectedRevision) trpc("CONFLICT", "This rider document changed. Refresh and review the current version.");
@@ -236,6 +241,7 @@ export async function attachRiderDocumentToBooking(
     }
     const created = await linkedSummary(connection, input.bookingId, Number(document.versionId));
     if (!created) trpc("INTERNAL_SERVER_ERROR", "Could not attach rider document");
+    if (workflow) await refreshBookingWorkflowDocumentsOnConnection(connection, input.bookingId, actorId, `rider-document-link-${created.id}`);
     await connection.commit();
     return created;
   } catch (error) {

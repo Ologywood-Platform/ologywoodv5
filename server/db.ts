@@ -877,11 +877,35 @@ export async function getBookingsByVenueId(venueId: number): Promise<Booking[]> 
 
 export async function updateBooking(id: number, data: Partial<InsertBooking>): Promise<Booking | undefined> {
   await ensureScheduleSchema();
-  const db = await getDb();
-  if (!db) return undefined;
-  
-  await db.update(bookings).set(data).where(eq(bookings.id, id));
-  return await getBookingById(id);
+  const database = await getDb();
+  if (!database) return undefined;
+  const { ensureBookingWorkflowSchema } = await import('./services/bookingWorkflowSchemaService');
+  const { assertBookingWorkflowMutationOnConnection } = await import('./services/bookingWorkflowService');
+  const { getBookingResourceUserIds } = await import('./services/bookingScheduleService');
+  const { withScheduleLock } = await import('./services/scheduleService');
+  await ensureBookingWorkflowSchema();
+  const pool = getPool();
+  if (!pool) throw new Error('Booking workflow database unavailable');
+  const [initial] = await pool.execute<import('mysql2/promise').RowDataPacket[]>(
+    'SELECT artistId,venueId,bookingSource FROM bookings WHERE id=? LIMIT 1', [id]);
+  if (!initial[0]) return undefined;
+  const identity = initial[0];
+  const ownerIds = await getBookingResourceUserIds(identity.artistId, identity.venueId, identity.bookingSource);
+  return withScheduleLock(ownerIds, async connection => {
+    const [rows] = await connection.execute<import('mysql2/promise').RowDataPacket[]>(
+      'SELECT * FROM bookings WHERE id=? FOR UPDATE', [id]);
+    const booking = rows[0];
+    if (!booking) return undefined;
+    if (Number(booking.artistId) !== Number(identity.artistId) || Number(booking.venueId) !== Number(identity.venueId)
+        || booking.bookingSource !== identity.bookingSource) {
+      throw new Error('Booking identity changed. Refresh and retry.');
+    }
+    await assertBookingWorkflowMutationOnConnection(connection, booking, data);
+    const transactionDb = drizzle(connection as any, { schema, mode: 'default' });
+    await transactionDb.update(bookings).set(data).where(eq(bookings.id, id));
+    const [updated] = await transactionDb.select().from(bookings).where(eq(bookings.id, id)).limit(1);
+    return updated;
+  });
 }
 
 export async function updateSubscriptionStatus(userId: number, status: UserSubscription['status'], expectedStripeSubscriptionId?: string): Promise<void> {
@@ -1001,15 +1025,18 @@ export const subscriptionRepository: import('./services/subscriptionLifecycleSer
   },
 };
 
+/** Trusted legacy compatibility only: provider evidence is mandatory; managed payments use their receipt service. */
 export async function updateBookingPaymentStatus(
   bookingId: number, 
   paymentStatus: string,
   stripeSessionId?: string,
-  paymentType?: string
+  paymentType?: string,
+  evidence?: import('./services/legacyBookingPayment').LegacyPaymentEvidence
 ): Promise<void> {
+  if (!evidence) throw new Error('Verified booking payment evidence is required.');
   const { applyScheduledBookingPayment } = await import('./services/bookingScheduleService');
-  await applyScheduledBookingPayment(bookingId, paymentStatus, stripeSessionId, paymentType);
-  console.log(`[DB] Updated booking #${bookingId} payment status to ${paymentStatus} (type: ${paymentType || 'full'})`);
+  const result = await applyScheduledBookingPayment(bookingId, paymentStatus, stripeSessionId, paymentType, evidence);
+  if (result.changed) console.log(`[DB] Updated booking #${bookingId} payment status to ${result.paymentStatus} (type: ${evidence.paymentType})`);
 }
 
 // ============= MESSAGE FUNCTIONS =============
@@ -2458,11 +2485,11 @@ export async function recordRefund(
   if (!db) return { success: false, refundId };
   
   try {
-    // Update the booking's payment status to refunded
-    await db.update(bookings).set({
+    // Legacy-only internal compatibility: managed money requires a verified receipt.
+    await updateBooking(bookingId, {
       paymentStatus: 'refunded',
       stripeRefundId: refundId,
-    }).where(eq(bookings.id, bookingId));
+    });
     
     return { success: true, refundId };
   } catch (error) {

@@ -18,9 +18,10 @@ function productionServerSources(directory: string): string[] {
 describe('raw SQL injection boundaries', () => {
   it('binds dynamic booking cancellation values and quotes only internal column keys', () => {
     const source = read('server/services/bookingCancellation.ts');
-    expect(source).toContain("const updateData: any = {");
+    expect(source).toContain('const updates: Record<string, unknown> = {');
     expect(source).toContain("columns.map(key => '`'+key+'`=?')");
-    expect(source).toContain('[...columns.map(key => updateData[key]), bookingId]');
+    expect(source).toContain('[...columns.map(key => updates[key]), bookingId]');
+    expect(source).toContain('cancellationReason: reason ||');
     expect(source).not.toContain('`UPDATE bookings SET ${reason}');
   });
 

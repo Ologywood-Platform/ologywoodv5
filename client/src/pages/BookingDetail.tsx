@@ -36,6 +36,9 @@ import { useParams, useLocation } from "wouter";
 import { useEffect, useRef } from "react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { buildBookingIcs } from "@shared/bookingCalendar";
+import { BookingWorkflowChecklist } from "@/components/BookingWorkflowChecklist";
+import { BookingAgreementSigning, BookingWorkflowSupplementalAgreements } from "@/components/BookingAgreementSigning";
+import { useBookingWorkflow } from "@/hooks/useBookingWorkflow";
 
 type BookingScheduleDisplay = {
   startAt: number;
@@ -108,6 +111,13 @@ export default function BookingDetail() {
     { enabled: bookingId > 0 }
   );
   const verifyPayment = trpc.payment.verifyPayment.useMutation();
+  const workflow = useBookingWorkflow(bookingId, user?.id);
+  const legacyRules = !workflow.error && workflow.snapshot?.mode === "legacy_unmanaged";
+  const refreshBooking = () => { void refetch(); void workflow.refresh(); };
+  const legacyPreview = trpc.riderContract.getRiderPreview.useQuery(
+    { bookingId },
+    { enabled: bookingId > 0 && !!user && legacyRules && !!booking?.riderTemplateId }
+  );
 
   // Auto-verify payment when returning from Stripe checkout
   useEffect(() => {
@@ -118,20 +128,24 @@ export default function BookingDetail() {
       !paymentVerified.current
     ) {
       paymentVerified.current = true;
+      const sessionId = params.get("session_id") || undefined;
       toast.info("Verifying your payment...");
       verifyPayment
-        .mutateAsync({ bookingId })
+        .mutateAsync({ bookingId, sessionId })
         .then(result => {
-          if (result.updated) {
+          if ("reviewRequired" in result && result.reviewRequired) {
+            toast.info("Payment recorded — review needed.");
+            refreshBooking();
+          } else if (result.updated) {
             toast.success(
               result.status === "deposit_paid"
                 ? "Deposit payment confirmed! The booking has been updated."
                 : "Payment confirmed! The booking is now fully paid."
             );
-            refetch();
+            refreshBooking();
           } else if (result.status !== "unpaid") {
             toast.success("Payment already recorded.");
-            refetch();
+            refreshBooking();
           } else {
             toast.info(
               "Payment is being processed. It may take a moment to update."
@@ -139,11 +153,14 @@ export default function BookingDetail() {
             // Retry after a short delay
             setTimeout(() => {
               verifyPayment
-                .mutateAsync({ bookingId })
+                .mutateAsync({ bookingId, sessionId })
                 .then(retryResult => {
-                  if (retryResult.updated) {
+                  if ("reviewRequired" in retryResult && retryResult.reviewRequired) {
+                    toast.info("Payment recorded — review needed.");
+                    refreshBooking();
+                  } else if (retryResult.updated) {
                     toast.success("Payment confirmed!");
-                    refetch();
+                    refreshBooking();
                   }
                 })
                 .catch(() => {});
@@ -157,6 +174,11 @@ export default function BookingDetail() {
         });
     }
   }, [bookingId]);
+  useEffect(() => {
+    const onFocus = () => { if (user) refreshBooking(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [bookingId, user?.id]);
   const { data: existingReview } = trpc.review.getByBooking.useQuery(
     { bookingId },
     { enabled: bookingId > 0 }
@@ -173,7 +195,7 @@ export default function BookingDetail() {
   const updateStatusMutation = trpc.booking.updateStatus.useMutation({
     onSuccess: () => {
       toast.success("Booking status updated");
-      refetch();
+      refreshBooking();
     },
     onError: error => {
       toast.error(error.message || "Failed to update booking");
@@ -220,6 +242,7 @@ export default function BookingDetail() {
   const canUpdateStatus = isArtist;
 
   const handleStatusUpdate = (status: "confirmed" | "cancelled") => {
+    if (status === "confirmed" && !legacyRules) return;
     if (
       window.confirm(
         `Are you sure you want to ${status === "confirmed" ? "confirm" : "cancel"} this booking?`
@@ -305,8 +328,12 @@ export default function BookingDetail() {
         />
 
         <div className="space-y-6">
+          <nav aria-label="Booking sections" className="flex flex-wrap gap-2 text-sm">
+            {[["overview", "Overview"], ["schedule", "Schedule"], ["financials", "Financials"], ["documents", "Documents"], ["communication", "Communication"]].map(([anchor, label]) => <a key={anchor} href={`#booking-${anchor}`} className="rounded-md border bg-card text-card-foreground px-3 py-2 hover:bg-muted focus-visible:outline focus-visible:outline-2">{label}</a>)}
+          </nav>
+          <BookingWorkflowChecklist snapshot={workflow.snapshot} isLoading={workflow.isLoading} isRefreshing={workflow.isRefreshing} error={workflow.error} pending={workflow.pending} onRetry={() => void workflow.retry()} onConfirm={() => void workflow.confirm()?.catch(() => {})} onComplete={() => void workflow.complete()?.catch(() => {})} />
           {/* Booking Header */}
-          <Card className="p-6">
+          <Card id="booking-overview" className="p-6 scroll-mt-6">
             <div className="flex items-start justify-between mb-4">
               <div>
                 <a
@@ -321,7 +348,7 @@ export default function BookingDetail() {
               </div>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-4 mt-6">
+            <div id="booking-schedule" className="grid md:grid-cols-2 gap-4 mt-6 scroll-mt-6">
               {schedule ? (
                 <>
                   <div className="flex items-center gap-3">
@@ -425,7 +452,7 @@ export default function BookingDetail() {
                 </div>
               )}
 
-              {booking.totalFee && (
+              {booking.totalFee != null && (
                 <div className="flex items-center gap-3">
                   <DollarSign className="h-5 w-5 text-muted-foreground" />
                   <div>
@@ -466,13 +493,13 @@ export default function BookingDetail() {
                         <p className="font-medium text-slate-800">Door Split</p>
                         <p>
                           Artist receives{" "}
-                          {(booking as any).doorSplitArtistPercent || 80}% of
+                          {(booking as any).doorSplitArtistPercent ?? "Not set"}% of
                           door revenue
                         </p>
                         <p>
                           Venue retains{" "}
-                          {100 -
-                            ((booking as any).doorSplitArtistPercent || 80)}
+                          {(booking as any).doorSplitArtistPercent == null ? "Not set" : 100 -
+                            (booking as any).doorSplitArtistPercent}
                           % of door revenue
                         </p>
                       </>
@@ -485,10 +512,10 @@ export default function BookingDetail() {
                         </p>
                         <p>
                           Minimum guarantee: $
-                          {(booking as any).guaranteeAmount || "0"}
+                          {(booking as any).guaranteeAmount ?? "Not set"}
                         </p>
                         <p>
-                          OR {(booking as any).doorSplitArtistPercent || 80}% of
+                          OR {(booking as any).doorSplitArtistPercent ?? "Not set"}% of
                           door — whichever is higher
                         </p>
                       </>
@@ -498,7 +525,7 @@ export default function BookingDetail() {
               )}
 
             {(booking as any).paymentTermsType === "flat_guarantee" &&
-              booking.totalFee && (
+              booking.totalFee != null && (
                 <div className="mt-6 p-4 bg-slate-50 rounded-lg border border-slate-200">
                   <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-2">
                     <DollarSign className="h-4 w-4" />
@@ -518,11 +545,11 @@ export default function BookingDetail() {
             {canUpdateStatus && booking.status === "pending" && (
               <div className="flex gap-3 mt-6">
                 <Button
-                  onClick={() => handleStatusUpdate("confirmed")}
-                  disabled={updateStatusMutation.isPending}
-                  className="flex-1"
+                  onClick={() => legacyRules ? handleStatusUpdate("confirmed") : document.getElementById("booking-requirements")?.scrollIntoView({ behavior: "smooth" })}
+                  disabled={updateStatusMutation.isPending || (!legacyRules && (workflow.isLoading || !!workflow.error || workflow.snapshot?.mode !== "managed"))}
+                  className="flex-1 whitespace-normal h-auto min-h-10 py-2"
                 >
-                  Confirm Booking
+                  {legacyRules ? "Confirm Booking" : "Review booking requirements"}
                 </Button>
                 <Button
                   variant="outline"
@@ -602,11 +629,13 @@ export default function BookingDetail() {
           <TestModeBadge showTestCard />
 
           {/* Payment Section */}
+          <section id="booking-financials" className="scroll-mt-6" aria-label="Financials">
           <PaymentSection
             bookingId={bookingId}
-            totalFee={booking.totalFee ? Number(booking.totalFee) : undefined}
+            workflow={workflow}
+            totalFee={booking.totalFee != null ? Number(booking.totalFee) : undefined}
             depositAmount={
-              booking.depositAmount ? Number(booking.depositAmount) : undefined
+              booking.depositAmount != null ? Number(booking.depositAmount) : undefined
             }
             paymentStatus={booking.paymentStatus || "unpaid"}
             isVenue={booking.bookingRole === "venue"}
@@ -614,60 +643,63 @@ export default function BookingDetail() {
             depositPaidAt={(booking as any).depositPaidAt || null}
             finalPaidAt={(booking as any).finalPaidAt || null}
           />
+          </section>
 
+          <section id="booking-documents" className="space-y-6 scroll-mt-6" aria-label="Documents">
+          <BookingAgreementSigning key={`${bookingId}:${user.id}`} workflow={workflow} viewerUserId={user.id} />
           {/* Rider Attach (for artists without a rider on this booking) */}
-          <RiderAttach
+          {legacyRules && <RiderAttach
             bookingId={bookingId}
             currentUserRole={
               booking.bookingRole === "venue" ? "venue" : "artist"
             }
             hasRider={!!booking.riderTemplateId}
-            onRiderAttached={() => refetch()}
-          />
+            onRiderAttached={refreshBooking}
+          />}
 
-          <BookingRiderDocuments bookingId={bookingId} />
+          <BookingRiderDocuments bookingId={bookingId} managed={workflow.snapshot?.mode === "managed"} readOnly={!legacyRules && (workflow.snapshot?.mode !== "managed" || workflow.snapshot.bookingStatus !== "pending" || !!workflow.error || workflow.isLoading || workflow.isRefreshing || workflow.pending)} onDocumentsChanged={refreshBooking} />
+          <BookingWorkflowSupplementalAgreements workflow={workflow} />
 
           {/* Rider Contract & E-Signature */}
-          {booking.riderTemplateId && (
+          {legacyRules && booking.riderTemplateId && (
             <RiderContractSigning
               bookingId={bookingId}
               currentUserRole={
                 booking.bookingRole === "venue" ? "venue" : "artist"
               }
-              onSigningComplete={() => refetch()}
+              onSigningComplete={refreshBooking}
             />
           )}
 
           {/* Rider Revision Panel - propose/review changes before signing */}
-          {booking.riderTemplateId && (
+          {legacyRules && booking.riderTemplateId && legacyPreview.data && (
             <RiderRevisionPanel
               bookingId={bookingId}
               currentUserRole={
                 booking.bookingRole === "venue" ? "venue" : "artist"
               }
-              riderData={{}}
-              contractStatus={
-                booking.riderStatus === "signed" ? "fully_signed" : undefined
-              }
+              riderData={legacyPreview.data.riderData}
+              contractStatus={legacyPreview.data.contractStatus}
             />
           )}
 
           {/* NIL Engagement Contract */}
-          <NILContractViewer
+          {legacyRules && <NILContractViewer
             bookingId={bookingId}
             currentUserRole={
               booking.bookingRole === "venue" ? "venue" : "artist"
             }
-          />
+          />}
 
           {/* Venue Agreement / Contract */}
-          <VenueContractSection
+          {legacyRules && <VenueContractSection
             bookingId={bookingId}
             currentUserRole={
               booking.bookingRole === "venue" ? "venue" : "artist"
             }
-            onContractChange={() => refetch()}
-          />
+            onContractChange={refreshBooking}
+          />}
+          </section>
 
           {/* Add to Portfolio - Only show for artists on completed bookings */}
           {booking.bookingRole === "artist" &&
@@ -808,7 +840,9 @@ export default function BookingDetail() {
             )}
 
           {/* Messages */}
+          <section id="booking-communication" className="scroll-mt-6" aria-label="Communication">
           <BookingMessages bookingId={bookingId} currentUserId={user.id} />
+          </section>
         </div>
       </div>
     </div>

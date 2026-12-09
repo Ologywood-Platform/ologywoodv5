@@ -4,6 +4,7 @@ import { bookings, users, artistProfiles } from '../../drizzle/schema';
 import { eq, and, lte } from 'drizzle-orm';
 import { sendSettlementReminderEmail } from '../email';
 import { requireVerifiedCronTask } from '../services/cronAuth';
+import { isManagedBookingPayment } from '../services/bookingWorkflowPaymentService';
 
 /**
  * Heartbeat handler: POST /api/scheduled/auto-complete-bookings
@@ -54,14 +55,16 @@ export async function autoCompleteBookingsHandler(req: Request, res: Response) {
     let settlementEmailsSent = 0;
 
     for (const booking of pastBookings) {
-      // Mark as completed
+      // New managed bookings require the artist's explicit elapsed-show completion action.
+      if (await isManagedBookingPayment(booking.id)) continue;
+      // Legacy behavior remains, but a concurrent cancellation may not be overwritten.
       await db
         .update(bookings)
         .set({
           status: 'completed',
           updatedAt: now,
         })
-        .where(eq(bookings.id, booking.id));
+        .where(and(eq(bookings.id, booking.id), eq(bookings.status, 'confirmed')));
 
       completedCount++;
 

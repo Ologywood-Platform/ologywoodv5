@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-type Props = { bookingId: number };
+type Props = { bookingId: number; readOnly?: boolean; managed?: boolean; onDocumentsChanged?: () => void };
 
 function bytes(value: number) {
   if (value < 1024 * 1024) return `${Math.max(1, Math.round(value / 1024))} KB`;
@@ -21,7 +21,7 @@ function bytes(value: number) {
 }
 
 /** Supplemental uploaded rider PDFs only; intentionally separate from contract/signing UI. */
-export function BookingRiderDocuments({ bookingId }: Props) {
+export function BookingRiderDocuments({ bookingId, readOnly = false, managed = false, onDocumentsChanged }: Props) {
   // riderDocuments is mounted concurrently with this feature. The local cast
   // keeps this isolated booking card buildable during router composition.
   const riderDocuments = (trpc as any).riderDocuments;
@@ -42,6 +42,7 @@ export function BookingRiderDocuments({ bookingId }: Props) {
       setConfirming(null);
       setPickerOpen(false);
       void utils.bookingRiderDocuments.list.invalidate({ bookingId });
+      onDocumentsChanged?.();
     },
     onError: (error) => toast.error(error.message || "Could not attach rider document"),
   });
@@ -60,9 +61,9 @@ export function BookingRiderDocuments({ bookingId }: Props) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <CardTitle className="flex items-center gap-2 text-lg"><Paperclip className="h-5 w-5" />Uploaded Rider Documents</CardTitle>
-            <p className="text-sm text-muted-foreground mt-1">Supplemental technical and hospitality PDF requirements. These documents do not alter the booking contract or signatures.</p>
+            <p className="text-sm text-muted-foreground mt-1">{managed ? "Technical and hospitality PDF versions in this booking. Adding a document to a pending booking saves a fresh package version and requires both parties to review, approve and sign again." : "Supplemental technical and hospitality PDF requirements. These documents do not alter the booking contract or signatures."}</p>
           </div>
-          {context.data?.canAttach && <Button size="sm" className="shrink-0 gap-2" onClick={() => setPickerOpen(true)}><Paperclip className="h-4 w-4" />Attach PDF</Button>}
+          {!readOnly && context.data?.canAttach && <Button size="sm" className="shrink-0 gap-2" onClick={() => setPickerOpen(true)}><Paperclip className="h-4 w-4" />Attach PDF</Button>}
         </div>
       </CardHeader>
       <CardContent>
@@ -92,8 +93,8 @@ export function BookingRiderDocuments({ bookingId }: Props) {
     <Dialog open={pickerOpen} onOpenChange={(open) => { setPickerOpen(open); if (!open) setConfirming(null); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader><DialogTitle>Attach an uploaded rider PDF</DialogTitle><DialogDescription>Review the PDF before sharing it with this booking. Attached versions remain locked even if the library document is later replaced.</DialogDescription></DialogHeader>
-        {ownerDocuments.isLoading ? <div className="py-8 flex justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div> : ownerDocuments.error ? <p className="text-sm text-destructive py-4">Could not load your rider library. Please try again.</p> : !ownerDocuments.data?.length ? <p className="text-sm text-muted-foreground py-4">No uploaded rider PDFs are available.</p> : <div className="max-h-80 overflow-y-auto space-y-2">
-          {ownerDocuments.data.map((item: any) => {
+        {ownerDocuments.isLoading ? <div className="py-8 flex justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div> : ownerDocuments.error ? <p className="text-sm text-destructive py-4">Could not load your rider library. Please try again.</p> : !ownerDocuments.data?.documents?.length ? <p className="text-sm text-muted-foreground py-4">No uploaded rider PDFs are available.</p> : <div className="max-h-80 overflow-y-auto space-y-2">
+          {ownerDocuments.data.documents.map((item: any) => {
             const alreadyAttached = attachedVersions.has(item.currentVersionId);
             return <button key={item.id} type="button" disabled={alreadyAttached || attach.isPending} onClick={() => setConfirming(item)} className="w-full rounded-lg border p-3 text-left hover:bg-muted/50 disabled:opacity-50">
               <p className="font-medium text-sm">{item.title}</p>
@@ -107,6 +108,7 @@ export function BookingRiderDocuments({ bookingId }: Props) {
     <Dialog open={!!confirming} onOpenChange={(open) => !open && setConfirming(null)}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>Share rider PDF with this booking?</DialogTitle><DialogDescription><strong>{confirming?.title}</strong> will be shared with everyone who can view this booking. The current PDF version will be retained even if you replace the library document later.</DialogDescription></DialogHeader>
+        {managed && <p className="text-sm text-amber-800">This creates a fresh saved package version. Existing signatures remain historical. Both parties must approve and sign the new version before confirmation.</p>}
         <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirming(null)}>Cancel</Button><Button disabled={attach.isPending} onClick={() => confirming && attach.mutate({ bookingId, documentId: confirming.id, expectedRevision: confirming.revision })}>{attach.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}Confirm attach</Button></div>
       </DialogContent>
     </Dialog>

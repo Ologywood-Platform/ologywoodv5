@@ -53,8 +53,14 @@ describe('legacy router security boundaries', () => {
     expect(section).toContain('trustedCheckoutOrigin(process.env.BASE_URL, ctx.req.headers.origin)');
     expect(section).toContain("booking.status === 'cancelled'");
     expect(section).toContain('Not authorized for this booking');
-    expect(section).toContain('s.amount_total');
-    expect(section).toContain('sessionAmount >= expected');
+    expect(section).toContain("stripe.checkout.sessions.retrieve(input.sessionId, { expand: ['payment_intent.latest_charge'] })");
+    expect(section).toContain('s.metadata?.bookingId === String(input.bookingId)');
+    expect(section).toContain('legacyIntentEvidence(session.payment_intent, true)');
+    expect(section).toContain('legacyCheckoutEvidence(session)');
+    expect(section).toContain('withLegacyPaymentBookingLock(input.bookingId, ctx.user.id');
+    const evidence = readFileSync(resolve(__dirname, 'services/legacyBookingPayment.ts'), 'utf8');
+    expect(evidence).toContain('expanded.amountMinor !== session.amount_total');
+    expect(evidence).toContain('evidence.payerUserId !== payerUserId');
     expect(section).toContain('This booking has already been refunded');
   });
 });

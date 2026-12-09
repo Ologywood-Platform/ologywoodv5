@@ -298,8 +298,8 @@ describe('Rider Contract E-Signature Logic', () => {
       expect(riderContractSource).not.toMatch(/revisionId:\s*z\.number\(\)(?!\.)/);
       expect(riderContractSource).toContain('signatureData: z.string().min(1, "Signature is required").max(8_000_000, "Signature is too large")');
       expect(riderContractSource).toContain('signerName: z.string().trim().min(1, "Name is required").max(200, "Name is too long")');
-      expect(riderContractSource).toContain('Object.keys(changes).length <= 100');
-      expect(riderContractSource).toContain('reason: z.string().trim().max(2_000).optional()');
+      expect(riderContractSource).toContain('Object.keys(v).length <= 100');
+      expect(riderContractSource).toContain('reason: z.string().trim().max(2000).optional()');
     });
 
     it('party-scopes rider previews and contract verification', () => {
@@ -309,12 +309,14 @@ describe('Rider Contract E-Signature Logic', () => {
       );
       const verifyBlock = riderContractSource.slice(
         riderContractSource.indexOf('verify: protectedProcedure'),
-        riderContractSource.indexOf('// ============= RIDER REVISION FLOW ============='),
+        riderContractSource.indexOf('proposeRevision:'),
       );
-      expect(previewBlock).toContain('Not authorized to view this rider preview');
-      expect(previewBlock).toContain('db.getArtistProfileByUserId(ctx.user.id)');
-      expect(verifyBlock).toContain('Not authorized to verify this contract');
-      expect(verifyBlock).toContain('db.getBookingById(contract.bookingId)');
+      expect(previewBlock).toContain('presentation(input.bookingId, ctx.user.id)');
+      expect(verifyBlock).toContain('legacyAccess(contract.bookingId, ctx.user.id)');
+      expect(riderContractSource).toContain('await legacyAccess(bookingId, actorId)');
+      expect(riderContractSource).toContain('Only actual booking parties can access this contract.');
+      expect(riderContractSource).toContain('![artistUserId, bookerUserId].includes(actorId)');
+      expect(riderContractSource).toContain('client ? await db.getUserById(booking.venueId)');
     });
   });
 

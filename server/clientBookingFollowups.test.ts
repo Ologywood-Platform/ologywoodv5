@@ -96,7 +96,10 @@ describe('Follow-up 2: Stripe Deposit/Payment for Client Bookings', () => {
 
     it('creates Stripe checkout sessions for deposits', () => {
       expect(bookingCheckoutSrc).toContain("paymentType === 'deposit'");
-      expect(bookingCheckoutSrc).toContain('50% Deposit');
+      expect(bookingCheckoutSrc).toContain('getLegacyBookingAmounts(booking)');
+      expect(bookingCheckoutSrc).toContain('const depositCents = amounts.depositMinor');
+      expect(bookingCheckoutSrc).toContain('amountCents = depositCents');
+      expect(bookingCheckoutSrc).toContain('Agreed Deposit');
     });
 
     it('creates Stripe checkout sessions for final payments', () => {

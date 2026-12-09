@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const access = vi.hoisted(() => ({ assertRiderDocumentAccess: vi.fn() }));
+const workflow = vi.hoisted(() => ({ refreshBookingWorkflowDocumentsOnConnection: vi.fn() }));
 vi.mock("./services/riderDocumentAccessService", () => access);
+vi.mock("./services/bookingWorkflowService", async importOriginal => ({
+  ...await importOriginal<typeof import("./services/bookingWorkflowService")>(),
+  ...workflow,
+}));
 
 import {
   attachRiderDocumentToBooking,
@@ -14,15 +19,20 @@ import {
 type State = {
   booking?: any; teamPermission?: unknown; planAllowed?: boolean; document?: any; frozen?: boolean;
   links: any[]; failDuplicate?: boolean; defaultDocument?: any; archivedAfterCapture?: boolean;
+  workflow?: { id: number; bookingId: number; policyVersion: number; revision: number; candidateVersionId: number };
 };
 function connection(state: State) {
   const calls: string[] = [];
+  let linksBeforeTransaction: any[] = [];
   const conn: any = {
     calls,
-    beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(),
+    beginTransaction: vi.fn(async () => { calls.push("BEGIN"); linksBeforeTransaction = [...state.links]; }),
+    commit: vi.fn(async () => { calls.push("COMMIT"); }),
+    rollback: vi.fn(async () => { calls.push("ROLLBACK"); state.links.splice(0, state.links.length, ...linksBeforeTransaction); }),
     execute: vi.fn(async (statement: string, values: any[] = []) => {
       calls.push(statement);
       const b = state.booking;
+      if (statement.includes("FROM booking_workflows WHERE bookingId=? FOR UPDATE")) return [state.workflow ? [state.workflow] : [], {}];
       if (statement.includes("SELECT id FROM users WHERE id IN")) return [[], {}];
       if (statement.includes("FROM artist_profiles WHERE userId") && statement.includes("artistName")) return [[{ id: 7, userId: b?.ownerUserId ?? 10, artistName: "Talent" }], {}];
       if (statement.includes("SELECT id, openId, email")) return [[{ id: b?.ownerUserId ?? 10, emailVerified: false }], {}];
@@ -56,7 +66,7 @@ function connection(state: State) {
 }
 function fixture(overrides: Partial<State> = {}) {
   return {
-    booking: { id: 99, artistId: 7, venueId: 31, bookingSource: "marketplace", ownerUserId: 10, venueUserId: 20 },
+    booking: { id: 99, artistId: 7, venueId: 31, bookingSource: "marketplace", status: "pending", ownerUserId: 10, venueUserId: 20 },
     teamPermission: {}, planAllowed: true,
     document: { id: 50, ownerUserId: 10, title: "Tech rider", currentVersionId: 501, versionId: 501, revision: 3, archivedAt: null, fileName: "locked.pdf", byteSize: 2, pageCount: 1, versionNumber: 1 },
     frozen: true, links: [], ...overrides,
@@ -64,6 +74,9 @@ function fixture(overrides: Partial<State> = {}) {
 }
 
 beforeEach(() => {
+  access.assertRiderDocumentAccess.mockReset();
+  workflow.refreshBookingWorkflowDocumentsOnConnection.mockReset();
+  workflow.refreshBookingWorkflowDocumentsOnConnection.mockResolvedValue(undefined);
   access.assertRiderDocumentAccess.mockImplementation(async (_c: any, actorId: number, owner: number) => {
     if (actorId !== owner && actorId !== 11) throw Object.assign(new Error("manager denied"), { code: "FORBIDDEN" });
     return { canManage: true, planAllowed: true };
@@ -112,5 +125,112 @@ describe("booking rider-document service (all persistence mocked)", () => {
     await expect(authorizeBookingRiderDocumentDownload(connection(state), 44, 99, 501)).rejects.toMatchObject({ code: "FORBIDDEN" });
     const client = fixture({ booking: { id: 99, artistId: 7, venueId: 77, bookingSource: "client", ownerUserId: 10, venueUserId: null }, links: state.links });
     await expect(authorizeBookingRiderDocumentDownload(connection(client), 77, 99, 501)).resolves.toMatchObject({ fileName: "locked.pdf" });
+  });
+});
+
+function managedFixture(overrides: Partial<State> = {}) {
+  return fixture({ workflow: { id: 900, bookingId: 99, policyVersion: 1, revision: 5, candidateVersionId: 1001 }, ...overrides });
+}
+
+describe("managed booking PDF attachment transaction (persistence mocked)", () => {
+  const input = { bookingId: 99, documentId: 50, expectedRevision: 3 };
+
+  it("locks the workflow after the booking boundary and before document rows", async () => {
+    const conn = connection(managedFixture());
+    await attachRiderDocumentToBooking(conn, 10, input);
+    const bookingLock = conn.calls.findIndex((sql: string) => sql.includes("FROM bookings b") && sql.includes("venueUserId") && sql.includes("FOR UPDATE"));
+    const workflowLock = conn.calls.findIndex((sql: string) => sql.includes("FROM booking_workflows") && sql.includes("FOR UPDATE"));
+    const documentLock = conn.calls.findIndex((sql: string) => sql.includes("FROM rider_documents d") && sql.includes("FOR UPDATE"));
+    expect(bookingLock).toBeGreaterThan(-1);
+    expect(workflowLock).toBeGreaterThan(bookingLock);
+    expect(documentLock).toBeGreaterThan(workflowLock);
+    expect(conn.beginTransaction).toHaveBeenCalledOnce();
+    expect(conn.calls.indexOf("BEGIN")).toBeLessThan(bookingLock);
+  });
+
+  it.each(["confirmed", "completed", "cancelled"])("rejects a %s managed package before document access or link insertion", async status => {
+    const state = managedFixture();
+    state.booking.status = status;
+    const conn = connection(state);
+    await expect(attachRiderDocumentToBooking(conn, 10, input)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(conn.calls.some((sql: string) => sql.includes("FROM booking_workflows") && sql.includes("FOR UPDATE"))).toBe(true);
+    expect(conn.calls.some((sql: string) => sql.includes("FROM rider_documents d"))).toBe(false);
+    expect(conn.calls.some((sql: string) => sql.includes("INSERT INTO booking_rider_document_links"))).toBe(false);
+    expect(state.links).toEqual([]);
+    expect(workflow.refreshBookingWorkflowDocumentsOnConnection).not.toHaveBeenCalled();
+    expect(conn.commit).not.toHaveBeenCalled();
+    expect(conn.rollback).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes a newly inserted link on the exact caller connection before commit", async () => {
+    const state = managedFixture();
+    const conn = connection(state);
+    let finishRefresh!: () => void;
+    const refreshFinished = new Promise<void>(resolve => { finishRefresh = resolve; });
+    workflow.refreshBookingWorkflowDocumentsOnConnection.mockImplementationOnce(async (caller, bookingId, actorId, requestId) => {
+      expect(caller).toBe(conn);
+      expect(bookingId).toBe(99);
+      expect(actorId).toBe(10);
+      expect(requestId).toBe("rider-document-link-1");
+      expect(state.links).toHaveLength(1);
+      expect(state.links[0]).toMatchObject({ documentId: 50, versionId: 501 });
+      expect(conn.commit).not.toHaveBeenCalled();
+      conn.calls.push("REFRESH");
+      await refreshFinished;
+      conn.calls.push("REFRESH_FINISHED");
+    });
+    const attaching = attachRiderDocumentToBooking(conn, 10, input);
+    try {
+      await vi.waitFor(() => expect(workflow.refreshBookingWorkflowDocumentsOnConnection).toHaveBeenCalledOnce());
+      expect(conn.commit).not.toHaveBeenCalled();
+    } finally { finishRefresh(); }
+    await expect(attaching).resolves.toMatchObject({ id: 1, versionId: 501 });
+    const insert = conn.calls.findIndex((sql: string) => sql.includes("INSERT INTO booking_rider_document_links"));
+    expect(conn.calls.indexOf("REFRESH")).toBeGreaterThan(insert);
+    expect(conn.calls.indexOf("COMMIT")).toBeGreaterThan(conn.calls.indexOf("REFRESH_FINISHED"));
+    expect(workflow.refreshBookingWorkflowDocumentsOnConnection).toHaveBeenCalledOnce();
+    expect(conn.commit).toHaveBeenCalledOnce();
+    expect(conn.rollback).not.toHaveBeenCalled();
+  });
+
+  it("replays an existing link without another refresh, candidate version, or revision", async () => {
+    const state = managedFixture();
+    const conn = connection(state);
+    const versions = [1001];
+    workflow.refreshBookingWorkflowDocumentsOnConnection.mockImplementation(async caller => {
+      expect(caller).toBe(conn);
+      versions.push(1002);
+      state.workflow!.candidateVersionId = 1002;
+      state.workflow!.revision += 1;
+    });
+    const attached = await attachRiderDocumentToBooking(conn, 10, input);
+    const afterFirst = { ...state.workflow };
+    expect(versions).toEqual([1001, 1002]);
+    expect(await attachRiderDocumentToBooking(conn, 10, input)).toEqual(attached);
+    expect(state.links).toHaveLength(1);
+    expect(state.workflow).toEqual(afterFirst);
+    expect(versions).toEqual([1001, 1002]);
+    expect(conn.calls.filter((sql: string) => sql.includes("INSERT INTO booking_rider_document_links"))).toHaveLength(1);
+    expect(workflow.refreshBookingWorkflowDocumentsOnConnection).toHaveBeenCalledOnce();
+    expect(conn.commit).toHaveBeenCalledTimes(2);
+    expect(conn.rollback).not.toHaveBeenCalled();
+  });
+
+  it("rolls back the inserted link when refreshing the candidate fails", async () => {
+    const state = managedFixture();
+    const conn = connection(state);
+    const failure = new Error("injected candidate refresh failure");
+    workflow.refreshBookingWorkflowDocumentsOnConnection.mockImplementationOnce(async caller => {
+      expect(caller).toBe(conn);
+      expect(state.links).toHaveLength(1);
+      throw failure;
+    });
+    await expect(attachRiderDocumentToBooking(conn, 10, input)).rejects.toBe(failure);
+    expect(workflow.refreshBookingWorkflowDocumentsOnConnection).toHaveBeenCalledWith(conn, 99, 10, "rider-document-link-1");
+    expect(conn.commit).not.toHaveBeenCalled();
+    expect(conn.rollback).toHaveBeenCalledOnce();
+    expect(conn.calls.at(-1)).toBe("ROLLBACK");
+    expect(state.links).toEqual([]);
+    expect(state.workflow).toMatchObject({ candidateVersionId: 1001, revision: 5 });
   });
 });

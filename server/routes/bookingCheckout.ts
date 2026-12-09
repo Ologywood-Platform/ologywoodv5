@@ -20,6 +20,10 @@ import { bookings, stripeConnectAccounts, artistProfiles } from '../../drizzle/s
 import { eq, and } from 'drizzle-orm';
 import { positiveRouteId } from './routeInput';
 import { trustedCheckoutOrigin } from '../services/trustedOrigin';
+import { assertLegacyBookingPaymentRoute } from '../services/bookingWorkflowPaymentService';
+import { getBookingWorkflowSnapshot, getBookingWorkflowPackage } from '../services/bookingWorkflowService';
+import { getVenueProfileByUserId } from '../db';
+import { getLegacyBookingAmounts } from '../services/legacyBookingPayment';
 
 const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: '2025-12-15.clover',
@@ -76,11 +80,13 @@ bookingCheckoutRouter.post('/api/booking-checkout', async (req, res) => {
       return res.status(404).json({ error: 'Booking not found' });
     }
 
-    // Verify the user is the venue/client for this booking
-    // For client bookings, venueId stores the client's user ID
-    if (booking.venueId !== userId) {
+    // A client booking stores a user ID; ordinary bookings store a venue-profile ID.
+    const clientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
+    const venueProfile = clientBooking ? null : await getVenueProfileByUserId(userId);
+    if (clientBooking ? booking.venueId !== userId : booking.venueId !== venueProfile?.id) {
       return res.status(403).json({ error: 'Only the booking owner can make payments for this booking' });
     }
+    await assertLegacyBookingPaymentRoute(bookingId);
 
     // Validate booking status
     if (booking.status === 'cancelled') {
@@ -92,25 +98,27 @@ bookingCheckoutRouter.post('/api/booking-checkout', async (req, res) => {
       return res.status(400).json({ error: 'Booking fee must be at least $0.50' });
     }
 
-    // Calculate deposit (50%) and remaining amounts
-    const depositCents = Math.round(totalFeeCents / 2);
-    const remainingCents = totalFeeCents - depositCents;
+    const amounts = await getLegacyBookingAmounts(booking);
+    const depositCents = amounts.depositMinor;
+    const remainingCents = amounts.remainingMinor;
 
     // Determine the amount based on payment type
     let amountCents: number;
     let description: string;
 
     if (paymentType === 'deposit') {
-      if (booking.paymentStatus !== 'unpaid') {
+      if (booking.paymentStatus !== 'unpaid' || amounts.paidMinor > 0 || amounts.refundSeen) {
         return res.status(400).json({ error: 'Deposit has already been paid' });
       }
+      if (depositCents == null || depositCents < 50) return res.status(400).json({ error: 'No payable deposit is due' });
       amountCents = depositCents;
-      description = `Booking #${bookingId} — 50% Deposit`;
+      description = `Booking #${bookingId} — Agreed Deposit`;
     } else {
       // final payment
-      if (booking.paymentStatus !== 'deposit_paid') {
+      if (booking.paymentStatus !== 'deposit_paid' && !(booking.paymentStatus === 'unpaid' && depositCents === 0)) {
         return res.status(400).json({ error: 'Deposit must be paid before final payment' });
       }
+      if (remainingCents == null || remainingCents < 50 || amounts.refundSeen) return res.status(400).json({ error: 'Remaining payment requires review' });
       amountCents = remainingCents;
       description = `Booking #${bookingId} — Final Payment (Remaining Balance)`;
     }
@@ -153,7 +161,8 @@ bookingCheckoutRouter.post('/api/booking-checkout', async (req, res) => {
       }],
       metadata: {
         bookingId: bookingId.toString(),
-        paymentType,
+        paymentType: paymentType === 'final' ? 'final_payment' : 'deposit',
+        userId: userId.toString(),
         venueId: userId.toString(),
         artistId: booking.artistId.toString(),
         platformFeeAmount: platformFeeCents.toString(),
@@ -167,9 +176,11 @@ bookingCheckoutRouter.post('/api/booking-checkout', async (req, res) => {
       allow_promotion_codes: true,
     };
 
+    sessionParams.payment_intent_data = { metadata: sessionParams.metadata };
     // If artist has a connected Stripe account with charges enabled, use Connect
     if (connectAccount && connectAccount.chargesEnabled && connectAccount.stripeAccountId) {
       sessionParams.payment_intent_data = {
+        metadata: sessionParams.metadata,
         application_fee_amount: platformFeeCents,
         transfer_data: {
           destination: connectAccount.stripeAccountId,
@@ -227,7 +238,9 @@ bookingCheckoutRouter.get('/api/booking-payment-status/:bookingId', async (req, 
       .from(artistProfiles)
       .where(eq(artistProfiles.id, booking.artistId))
       .limit(1);
-    const isVenue = booking.venueId === userId;
+    const clientBooking = ['client_booking', 'client'].includes(booking.bookingSource || '');
+    const venueProfile = clientBooking ? null : await getVenueProfileByUserId(userId);
+    const isVenue = clientBooking ? booking.venueId === userId : booking.venueId === venueProfile?.id;
     const isArtist = artistProfile?.userId === userId;
 
     // Only venue or artist can view payment status.
@@ -235,13 +248,28 @@ bookingCheckoutRouter.get('/api/booking-payment-status/:bookingId', async (req, 
       return res.status(403).json({ error: 'Not authorized to view this booking' });
     }
 
+    const workflow = await getBookingWorkflowSnapshot(bookingId, userId);
+    if (workflow.mode === 'managed') {
+      const saved = await getBookingWorkflowPackage(bookingId, userId);
+      const totalMinor = saved.packageData.financial.totalMinor;
+      return res.json({
+        bookingId: booking.id, workflowMode: 'managed', versionId: saved.versionId,
+        totalFee: totalMinor == null ? null : totalMinor / 100,
+        depositAmount: (saved.packageData.policy.deposit.amountMinor ?? 0) / 100,
+        remainingAmount: totalMinor == null ? null : Math.max(0, totalMinor - workflow.payment.verifiedNetMinor) / 100,
+        paymentStatus: workflow.payment.status, reviewRequired: workflow.payment.reviewRequired,
+        depositRequired: saved.packageData.policy.deposit.requiredBeforeConfirmation,
+        status: workflow.bookingStatus, isVenue, isArtist,
+      });
+    }
     const totalFeeCents = parseUsdCents(booking.totalFee);
     if (totalFeeCents === null) {
       return res.status(500).json({ error: 'Booking fee is invalid' });
     }
     const totalFee = totalFeeCents / 100;
-    const depositAmount = Math.round(totalFee / 2 * 100) / 100;
-    const remainingAmount = Math.round((totalFee - depositAmount) * 100) / 100;
+    const amounts = await getLegacyBookingAmounts(booking);
+    const depositAmount = amounts.depositMinor == null ? null : amounts.depositMinor / 100;
+    const remainingAmount = amounts.remainingMinor == null ? null : amounts.remainingMinor / 100;
 
     return res.json({
       bookingId: booking.id,
@@ -251,6 +279,7 @@ bookingCheckoutRouter.get('/api/booking-payment-status/:bookingId', async (req, 
       paymentStatus: booking.paymentStatus,
       depositPaidAt: booking.depositPaidAt,
       finalPaidAt: booking.finalPaidAt,
+      reviewRequired: amounts.missingPaidEvidence || amounts.refundSeen,
       status: booking.status,
       isVenue,
       isArtist,
