@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installHttpsRedirect } from './middleware/httpsRedirect';
+import { configureServer } from './middleware/serverConfig';
 import { createRateLimiter } from './middleware/rateLimiter';
 import { getRequestClientIp } from './utils/clientIp';
 import { signupLimiter, loginLimiter } from './utils/rateLimiter';
@@ -52,10 +53,26 @@ describe('deployment ingress and client-IP boundary', () => {
 
   it.each([undefined, 'false', '1', 'TRUE'])('does not enable trust for %s', value => {
     expect(limitedApp(value).get('trust proxy')).toBe(false);
+    const app = express();
+    configureServer(app);
+    expect(app.get('trust proxy')).toBe(false);
   });
 
-  it('characterizes the existing opt-in as numeric one, not trust-all', () => {
+  it('preserves the non-production opt-in as numeric one, not trust-all', () => {
     expect(limitedApp('true').get('trust proxy')).toBe(1);
+    const app = express();
+    configureServer(app);
+    expect(app.get('trust proxy')).toBe(1);
+  });
+
+  it.each([undefined, 'false', 'true', '1', '2', 'TRUE'])('uses fixed production two-hop trust regardless of TRUST_PROXY=%s', value => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('TRUST_PROXY', value);
+    for (const install of [installHttpsRedirect, configureServer]) {
+      const app = express();
+      install(app);
+      expect(app.get('trust proxy')).toBe(2);
+    }
   });
 
   it('does not let an untrusted caller reset its bucket by changing a forwarded prefix', async () => {
@@ -113,7 +130,7 @@ describe('deployment ingress and client-IP boundary', () => {
     }
   });
 
-  it('characterizes a remaining raw-scheme fallback: redirect success does not prove Express trust', async () => {
+  it('uses production two-hop trust for HTTPS and the visitor IP without accepting an injected prefix', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     const app = express();
     installHttpsRedirect(app);
@@ -122,13 +139,14 @@ describe('deployment ingress and client-IP boundary', () => {
       observed = { secure: req.secure, protocol: req.protocol, ip: req.ip, peer: req.socket.remoteAddress };
       res.json({ ok: true });
     });
-    const response = await request(app).get('/health').set('X-Forwarded-Proto', 'https').set('X-Forwarded-For', '198.51.100.40');
+    const response = await request(app).get('/health').set('X-Forwarded-Proto', 'https').set('X-Forwarded-For', '192.0.2.99, 198.51.100.40, 203.0.113.70');
     expect(response.status).toBe(200);
-    expect(app.get('trust proxy')).toBe(false);
-    expect(observed?.secure).toBe(false);
-    expect(observed?.protocol).toBe('http');
-    expect(observed?.ip).toBe(observed?.peer);
-    expect(observed?.ip).not.toBe('198.51.100.40');
+    expect(app.get('trust proxy')).toBe(2);
+    expect(observed?.secure).toBe(true);
+    expect(observed?.protocol).toBe('https');
+    expect(observed?.ip).not.toBe(observed?.peer);
+    expect(observed?.ip).toBe('198.51.100.40');
+    expect(observed?.ip).not.toBe('192.0.2.99');
     // Observations stay inside the test; no request metadata is returned.
     expect(response.body).toEqual({ ok: true });
   });

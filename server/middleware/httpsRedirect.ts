@@ -6,7 +6,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
  * response instead of losing request bodies during a redirect.
  */
 export function installHttpsRedirect(app: Express): void {
-  app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
+  app.set('trust proxy', process.env.NODE_ENV === 'production' ? 2 : (process.env.TRUST_PROXY === 'true' ? 1 : false));
 
   if (process.env.NODE_ENV !== 'production') return;
 
