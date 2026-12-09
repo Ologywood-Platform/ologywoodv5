@@ -9,10 +9,13 @@ import { AcceptedPaymentMethods } from "./AcceptedPaymentMethods";
 import BookingScheduleFields, {
   getBrowserTimezone,
 } from "./BookingScheduleFields";
+import type { ScheduleTimingInput } from "@shared/schedule";
 import {
-  resolveScheduleInterval,
-  type ScheduleTimingInput,
-} from "@shared/schedule";
+  bookingErrorMessage,
+  bookingEventTime,
+  validateBookingSchedule,
+  type BookingScheduleErrors,
+} from "@/lib/bookingSchedule";
 
 interface QuickBookingModalProps {
   venue: {
@@ -27,7 +30,7 @@ interface QuickBookingModalProps {
 
 export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
   const [eventDate, setEventDate] = useState("");
-  const [eventTime, setEventTime] = useState("19:00");
+  const [eventTime, setEventTime] = useState("");
   const [schedule, setSchedule] = useState<ScheduleTimingInput>(() => ({
     date: "",
     allDay: true,
@@ -42,6 +45,7 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
   >("flat");
   const [fee, setFee] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [scheduleErrors, setScheduleErrors] = useState<BookingScheduleErrors>();
 
   const requestToPerform = trpc.booking.requestToPerform.useMutation({
     onSuccess: () => {
@@ -49,7 +53,7 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
       toast.success("Request sent to venue!");
     },
     onError: err => {
-      toast.error(err.message || "Failed to send request");
+      toast.error(bookingErrorMessage(err, "Failed to send request. Please try again."));
     },
   });
 
@@ -60,16 +64,13 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
       return;
     }
 
-    try {
-      resolveScheduleInterval(schedule);
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Please provide a valid performance schedule"
-      );
+    const timing = validateBookingSchedule(schedule);
+    if (!timing.success) {
+      setScheduleErrors(timing.errors);
+      toast.error(timing.message);
       return;
     }
+    setScheduleErrors(undefined);
 
     const paymentTermsMap = {
       flat: "flat_guarantee" as const,
@@ -81,8 +82,8 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
       venueId: venue.id,
       eventName,
       eventDate,
-      eventTime,
-      schedule,
+      eventTime: bookingEventTime(eventTime),
+      schedule: timing.schedule,
       message: message || undefined,
       paymentTermsType: paymentTermsMap[paymentTerms],
       proposedFee: fee ? parseFloat(fee) : undefined,
@@ -93,7 +94,8 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
 
   const resetAndClose = () => {
     setEventDate("");
-    setEventTime("19:00");
+    setEventTime("");
+    setScheduleErrors(undefined);
     setSchedule({
       date: "",
       allDay: true,
@@ -193,7 +195,9 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
               value={schedule}
               legacyEventTime={eventTime}
               disabled={requestToPerform.isPending}
+              errors={scheduleErrors}
               onChange={nextSchedule => {
+                setScheduleErrors(undefined);
                 setSchedule(nextSchedule);
                 setEventDate(nextSchedule.date);
                 setEventTime(

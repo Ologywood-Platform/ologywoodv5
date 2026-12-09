@@ -1,4 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  canonicalBookingSchedule,
+  type BookingScheduleErrors,
+  type BookingScheduleField,
+} from "@/lib/bookingSchedule";
 import {
   addCalendarDays,
   localDateAt,
@@ -43,6 +48,7 @@ export interface BookingScheduleFieldsProps {
   legacyEventTime?: string;
   idPrefix?: string;
   className?: string;
+  errors?: BookingScheduleErrors;
 }
 
 /**
@@ -56,9 +62,26 @@ export function BookingScheduleFields({
   legacyEventTime,
   idPrefix = "booking-schedule",
   className = "",
+  errors,
 }: BookingScheduleFieldsProps) {
   // Lazy browser lookup avoids module-time access to browser-only Intl settings.
   const [browserTimezone] = useState(getBrowserTimezone);
+  const fieldRefs = useRef<Partial<Record<BookingScheduleField, HTMLInputElement | HTMLSelectElement | null>>>({});
+  useEffect(() => {
+    const firstInvalid = (["date", "timezone", "endDate", "startTime", "endTime", "preparationMinutes", "travelMinutes"] as const)
+      .find(field => errors?.[field]);
+    if (firstInvalid) fieldRefs.current[firstInvalid]?.focus();
+  }, [errors]);
+  const validationProps = (field: BookingScheduleField) => ({
+    ref: (node: HTMLInputElement | HTMLSelectElement | null) => { fieldRefs.current[field] = node; },
+    "aria-invalid": Boolean(errors?.[field]),
+    "aria-describedby": errors?.[field] ? `${idPrefix}-${field}-error` : undefined,
+  });
+  const fieldError = (field: BookingScheduleField) => errors?.[field] && (
+    <p id={`${idPrefix}-${field}-error`} className="text-xs text-destructive">
+      {errors[field]}
+    </p>
+  );
   const schedule = {
     date: value.date || "",
     endDate: value.endDate,
@@ -74,13 +97,19 @@ export function BookingScheduleFields({
   )
     ? MAJOR_TIMEZONES
     : [browserTimezone, ...MAJOR_TIMEZONES];
-  const minimumDate = localDateAt(Date.now(), schedule.timezone);
+  // Invalid fixture/imported drafts must remain editable instead of throwing in render.
+  let minimumDate: string;
+  try { minimumDate = localDateAt(Date.now(), schedule.timezone); }
+  catch { minimumDate = localDateAt(Date.now(), browserTimezone); }
   const displayedEndDate = schedule.endDate || schedule.date;
-  const nextDay = schedule.date ? addCalendarDays(schedule.date, 1) : "";
+  let nextDay = "";
+  try { nextDay = schedule.date ? addCalendarDays(schedule.date, 1) : ""; }
+  catch { /* Invalid dates are reported on validation, never silently replaced. */ }
   const isNextDay = Boolean(nextDay && displayedEndDate === nextDay);
 
   const update = (patch: Partial<ScheduleTimingInput>) => {
-    onChange({ ...schedule, ...patch });
+    // Never copy display-only empty clocks back into the parent's optional fields.
+    onChange(canonicalBookingSchedule({ ...value, ...patch }));
   };
 
   const updateStartDate = (date: string) => {
@@ -111,7 +140,7 @@ export function BookingScheduleFields({
   return (
     <fieldset
       disabled={disabled}
-      className={`space-y-4 rounded-lg border border-border bg-muted/20 p-4 ${className}`}
+      className={`space-y-4 rounded-lg border border-border bg-muted/20 p-4 [&_input[aria-invalid=true]]:border-destructive [&_select[aria-invalid=true]]:border-destructive ${className}`}
     >
       <legend className="px-1 text-sm font-semibold text-foreground">
         Booking timing
@@ -175,6 +204,7 @@ export function BookingScheduleFields({
             <span aria-hidden="true">*</span>
           </label>
           <input
+            {...validationProps("date")}
             id={`${idPrefix}-date`}
             name="scheduleDate"
             type="date"
@@ -185,6 +215,7 @@ export function BookingScheduleFields({
             required
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           />
+          {fieldError("date")}
         </div>
         <div className="space-y-1.5">
           <label
@@ -194,6 +225,7 @@ export function BookingScheduleFields({
             Timezone <span aria-hidden="true">*</span>
           </label>
           <select
+            {...validationProps("timezone")}
             id={`${idPrefix}-timezone`}
             name="scheduleTimezone"
             value={schedule.timezone}
@@ -209,6 +241,7 @@ export function BookingScheduleFields({
               </option>
             ))}
           </select>
+          {fieldError("timezone")}
           <p className="text-xs text-muted-foreground">
             All dates and times shown here are in this timezone.
           </p>
@@ -224,6 +257,7 @@ export function BookingScheduleFields({
             {schedule.allDay ? "Ends on" : "End date"}
           </label>
           <input
+            {...validationProps("endDate")}
             id={`${idPrefix}-end-date`}
             name="scheduleEndDate"
             type="date"
@@ -233,6 +267,7 @@ export function BookingScheduleFields({
             disabled={disabled || !schedule.date}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           />
+          {fieldError("endDate")}
           <p className="text-xs text-muted-foreground">
             Leave on the same date for a one-day reservation.
           </p>
@@ -251,7 +286,7 @@ export function BookingScheduleFields({
                   update({
                     endDate:
                       event.target.checked && schedule.date
-                        ? addCalendarDays(schedule.date, 1)
+                        ? nextDay || undefined
                         : undefined,
                   })
                 }
@@ -276,15 +311,18 @@ export function BookingScheduleFields({
                 Start time <span aria-hidden="true">*</span>
               </label>
               <input
+                {...validationProps("startTime")}
                 id={`${idPrefix}-start-time`}
                 name="scheduleStartTime"
                 type="time"
+                step={60}
                 value={schedule.startTime}
                 onChange={event => update({ startTime: event.target.value })}
                 disabled={disabled}
                 required
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               />
+              {fieldError("startTime")}
             </div>
             <div className="space-y-1.5">
               <label
@@ -294,15 +332,18 @@ export function BookingScheduleFields({
                 End time <span aria-hidden="true">*</span>
               </label>
               <input
+                {...validationProps("endTime")}
                 id={`${idPrefix}-end-time`}
                 name="scheduleEndTime"
                 type="time"
+                step={60}
                 value={schedule.endTime}
                 onChange={event => update({ endTime: event.target.value })}
                 disabled={disabled}
                 required
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               />
+              {fieldError("endTime")}
             </div>
           </div>
 
@@ -315,6 +356,7 @@ export function BookingScheduleFields({
                 Preparation before (minutes)
               </label>
               <input
+                {...validationProps("preparationMinutes")}
                 id={`${idPrefix}-preparation`}
                 name="preparationMinutes"
                 type="number"
@@ -328,6 +370,7 @@ export function BookingScheduleFields({
                 disabled={disabled}
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               />
+              {fieldError("preparationMinutes")}
             </div>
             <div className="space-y-1.5">
               <label
@@ -337,6 +380,7 @@ export function BookingScheduleFields({
                 Travel after (minutes)
               </label>
               <input
+                {...validationProps("travelMinutes")}
                 id={`${idPrefix}-travel`}
                 name="travelMinutes"
                 type="number"
@@ -350,6 +394,7 @@ export function BookingScheduleFields({
                 disabled={disabled}
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               />
+              {fieldError("travelMinutes")}
             </div>
           </div>
         </>

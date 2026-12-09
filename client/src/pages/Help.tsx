@@ -157,7 +157,13 @@ const faqItems: FAQItem[] = [
     id: 'booking-1',
     category: 'Booking & Contracts',
     question: 'How do I book an artist?',
-    answer: 'Browse the artist directory, view profiles and availability, and click the booking button. Fill in the event date, time, venue address (street, city, state, zip), offered fee, and event details. The artist will review your request and respond. Once accepted, a digital contract can be generated for both parties to sign.',
+    answer: 'Sign in, browse the artist directory, view a profile, and click the booking button. Choose the event type, then enter the date and location. Date-level reservation reserves the calendar day without assuming a duration. For a Timed appointment, enter both start and end times in the displayed timezone; choose Next Day for an overnight event. Complete your contact information, review the details, and send the request. The artist will review and respond. Once accepted, a digital contract can be generated for both parties to sign.',
+  },
+  {
+    id: 'booking-time-errors',
+    category: 'Booking & Contracts',
+    question: 'Why does my booking ask me to check the start or end time?',
+    answer: 'A Timed appointment needs both a complete start time and a complete end time. Use the time picker and finish every part, including AM or PM when shown. Check the displayed timezone. If the event ends after midnight, select Next Day or set the later end date; the end must be after the start. Correct the highlighted fields and choose Next again. Your entered booking details remain in the form after a validation error. Date-level reservation does not require clock times. Times skipped or repeated during daylight-saving changes need a different, unambiguous time. A conflicting commitment still blocks the booking; choose a different interval rather than changing the timezone to bypass it.',
   },
   {
     id: 'booking-2',

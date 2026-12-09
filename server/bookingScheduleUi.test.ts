@@ -31,11 +31,12 @@ describe("ordinary booking schedule UI", () => {
     ]) {
       const file = source(relativePath);
       expect(file).toContain("BookingScheduleFields");
-      expect(file).toContain("resolveScheduleInterval");
+      expect(file).toContain("validateBookingSchedule");
       expect(file).toMatch(
-        /schedule(?:\s*:\s*(formData\.schedule|form\.schedule|schedule)|\s*,)/
+        /schedule\s*:\s*(timing\.schedule|bookingSchedulePayload\(form\.schedule\))/
       );
     }
+    expect(source("client/src/lib/bookingSchedule.ts")).toContain("resolveScheduleInterval(schedule)");
   });
 
   it("resolves all-day and overnight timed booking intervals without guessing a duration", () => {

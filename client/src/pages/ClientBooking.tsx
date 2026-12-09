@@ -21,10 +21,14 @@ import { SiteHeader } from "@/components/SiteHeader";
 import BookingScheduleFields, {
   getBrowserTimezone,
 } from "@/components/BookingScheduleFields";
+import type { ScheduleTimingInput } from "@shared/schedule";
 import {
-  resolveScheduleInterval,
-  type ScheduleTimingInput,
-} from "@shared/schedule";
+  bookingErrorMessage,
+  bookingEventTime,
+  bookingSchedulePayload,
+  validateBookingSchedule,
+  type BookingScheduleErrors,
+} from "@/lib/bookingSchedule";
 
 const EVENT_TYPES = [
   { value: "wedding", label: "Wedding", icon: "💒" },
@@ -120,6 +124,7 @@ export default function ClientBooking() {
   const [success, setSuccess] = useState(false);
   const [bookingId, setBookingId] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [scheduleErrors, setScheduleErrors] = useState<BookingScheduleErrors>();
 
   const [form, setForm] = useState<FormData>(() => ({
     eventType: "",
@@ -215,24 +220,23 @@ export default function ClientBooking() {
       eventTime: schedule.allDay ? prev.eventTime : schedule.startTime || "",
     }));
     setError("");
+    setScheduleErrors(undefined);
   };
 
   const validateSchedule = () => {
-    try {
-      resolveScheduleInterval(form.schedule);
-      return true;
-    } catch (scheduleError) {
-      setError(
-        scheduleError instanceof Error
-          ? scheduleError.message
-          : "Please provide a valid event schedule."
-      );
+    const result = validateBookingSchedule(form.schedule);
+    if (!result.success) {
+      setScheduleErrors(result.errors);
+      setError(result.message);
+      setStep(2);
       return false;
     }
+    setScheduleErrors(undefined);
+    return true;
   };
 
   const handleSubmit = async () => {
-    if (!form.eventType) return;
+    if (submitting || !form.eventType) return;
     if (!validateSchedule()) return;
     setSubmitting(true);
     setError("");
@@ -247,8 +251,8 @@ export default function ClientBooking() {
       const result = await clientCreateMutation.mutateAsync({
         artistId,
         eventDate: form.eventDate,
-        eventTime: form.eventTime || undefined,
-        schedule: form.schedule,
+        eventTime: bookingEventTime(form.eventTime),
+        schedule: bookingSchedulePayload(form.schedule),
         eventType: form.eventType as EventType,
         venueName: form.venueName,
         venueAddress: addressParts.join(", ") || undefined,
@@ -260,9 +264,9 @@ export default function ClientBooking() {
       });
       setSuccess(true);
       setBookingId(result.bookingId);
-    } catch (err: any) {
+    } catch (err) {
       setError(
-        err.message || "Failed to submit booking request. Please try again."
+        bookingErrorMessage(err, "Failed to submit booking request. Please try again.")
       );
     } finally {
       setSubmitting(false);
@@ -392,7 +396,7 @@ export default function ClientBooking() {
       {/* Form Content */}
       <div className="max-w-2xl mx-auto px-4 py-8">
         {error && (
-          <div className="mb-6 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4 text-red-700 dark:text-red-400 text-sm">
+          <div role="alert" className="mb-6 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4 text-red-700 dark:text-red-400 text-sm">
             {error}
           </div>
         )}
@@ -457,6 +461,7 @@ export default function ClientBooking() {
                 value={form.schedule}
                 legacyEventTime={form.eventTime || undefined}
                 disabled={submitting}
+                errors={scheduleErrors}
                 onChange={updateSchedule}
               />
 

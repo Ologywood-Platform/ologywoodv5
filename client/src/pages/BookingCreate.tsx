@@ -30,10 +30,13 @@ import { SiteHeader } from "@/components/SiteHeader";
 import BookingScheduleFields, {
   getBrowserTimezone,
 } from "@/components/BookingScheduleFields";
+import type { ScheduleTimingInput } from "@shared/schedule";
 import {
-  resolveScheduleInterval,
-  type ScheduleTimingInput,
-} from "@shared/schedule";
+  bookingErrorMessage,
+  bookingEventTime,
+  validateBookingSchedule,
+  type BookingScheduleErrors,
+} from "@/lib/bookingSchedule";
 
 export default function BookingCreate() {
   const { user, isAuthenticated } = useAuth();
@@ -77,6 +80,7 @@ export default function BookingCreate() {
   );
 
   const [bookingConfirmed, setBookingConfirmed] = useState(false);
+  const [scheduleErrors, setScheduleErrors] = useState<BookingScheduleErrors>();
 
   // The real booking create mutation
   const createBookingMutation = trpc.booking.create.useMutation({
@@ -85,7 +89,7 @@ export default function BookingCreate() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
     onError: error => {
-      toast.error(error.message || "Failed to create booking");
+      toast.error(bookingErrorMessage(error, "Failed to create booking. Please try again."));
     },
   });
 
@@ -122,16 +126,13 @@ export default function BookingCreate() {
       return;
     }
 
-    try {
-      resolveScheduleInterval(formData.schedule);
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Please provide a valid booking schedule"
-      );
+    const timing = validateBookingSchedule(formData.schedule);
+    if (!timing.success) {
+      setScheduleErrors(timing.errors);
+      toast.error(timing.message);
       return;
     }
+    setScheduleErrors(undefined);
 
     if (!venueProfile) {
       toast.error("Please complete your venue profile first");
@@ -142,8 +143,8 @@ export default function BookingCreate() {
     createBookingMutation.mutate({
       artistId: Number(artistId),
       eventDate: formData.eventDate,
-      eventTime: formData.eventTime || undefined,
-      schedule: formData.schedule,
+      eventTime: bookingEventTime(formData.eventTime),
+      schedule: timing.schedule,
       venueName: venueProfile.organizationName || "Unknown Venue",
       venueAddress: venueProfile.location || undefined,
       eventDetails:
@@ -263,7 +264,9 @@ export default function BookingCreate() {
                     value={formData.schedule}
                     legacyEventTime={formData.eventTime || undefined}
                     disabled={createBookingMutation.isPending}
-                    onChange={schedule =>
+                    errors={scheduleErrors}
+                    onChange={schedule => {
+                      setScheduleErrors(undefined);
                       setFormData(prev => ({
                         ...prev,
                         schedule,
@@ -272,8 +275,8 @@ export default function BookingCreate() {
                         eventTime: schedule.allDay
                           ? prev.eventTime
                           : schedule.startTime || "",
-                      }))
-                    }
+                      }));
+                    }}
                   />
 
                   <div className="space-y-2">
