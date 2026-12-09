@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
-import { Search, Filter, X, MapPin, Music, DollarSign, Calendar as CalendarIcon } from 'lucide-react';
+import { Search, Filter, X, MapPin, Music, Calendar as CalendarIcon } from 'lucide-react';
 
 interface ArtistFiltersProps {
   onFilterChange: (filters: ArtistFilterValues) => void;
@@ -13,8 +13,6 @@ export interface ArtistFilterValues {
   searchQuery: string;
   genre: string[];
   location: string;
-  minFee?: number;
-  maxFee?: number;
   availableDate?: string;
 }
 
@@ -29,19 +27,15 @@ export default function ArtistFilters({ onFilterChange, isLoading }: ArtistFilte
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
   const [location, setLocation] = useState('');
-  const [minFee, setMinFee] = useState('');
-  const [maxFee, setMaxFee] = useState('');
   const [availableDate, setAvailableDate] = useState('');
 
-  const hasActiveFilters = selectedGenres.length > 0 || location || minFee || maxFee || availableDate;
+  const hasActiveFilters = selectedGenres.length > 0 || location || availableDate;
 
   const applyFilters = () => {
     onFilterChange({
       searchQuery,
       genre: selectedGenres,
       location,
-      minFee: minFee ? parseInt(minFee) : undefined,
-      maxFee: maxFee ? parseInt(maxFee) : undefined,
       availableDate: availableDate || undefined,
     });
   };
@@ -50,8 +44,6 @@ export default function ArtistFilters({ onFilterChange, isLoading }: ArtistFilte
     setSearchQuery('');
     setSelectedGenres([]);
     setLocation('');
-    setMinFee('');
-    setMaxFee('');
     setAvailableDate('');
     onFilterChange({ searchQuery: '', genre: [], location: '' });
   };
@@ -70,8 +62,6 @@ export default function ArtistFilters({ onFilterChange, isLoading }: ArtistFilte
       searchQuery: value,
       genre: selectedGenres,
       location,
-      minFee: minFee ? parseInt(minFee) : undefined,
-      maxFee: maxFee ? parseInt(maxFee) : undefined,
       availableDate: availableDate || undefined,
     });
   };
@@ -101,7 +91,7 @@ export default function ArtistFilters({ onFilterChange, isLoading }: ArtistFilte
           <span className="hidden sm:inline">Filters</span>
           {hasActiveFilters && (
             <span className="bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300 text-xs px-1.5 py-0.5 rounded-full">
-              {selectedGenres.length + (location ? 1 : 0) + (minFee || maxFee ? 1 : 0) + (availableDate ? 1 : 0)}
+              {selectedGenres.length + (location ? 1 : 0) + (availableDate ? 1 : 0)}
             </span>
           )}
         </Button>
@@ -155,35 +145,6 @@ export default function ArtistFilters({ onFilterChange, isLoading }: ArtistFilte
               onChange={(e) => setLocation(e.target.value)}
               className="max-w-xs"
             />
-          </div>
-
-          {/* Fee Range */}
-          <div>
-            <Label className="flex items-center gap-1.5 text-sm font-medium mb-2">
-              <DollarSign className="h-3.5 w-3.5" />
-              Fee Range
-            </Label>
-            <div className="flex items-center gap-2 max-w-xs">
-              <Input
-                id="min-fee"
-                name="min-fee"
-                type="number"
-                placeholder="Min"
-                value={minFee}
-                onChange={(e) => setMinFee(e.target.value)}
-                className="w-24"
-              />
-              <span className="text-gray-400">—</span>
-              <Input
-                id="max-fee"
-                name="max-fee"
-                type="number"
-                placeholder="Max"
-                value={maxFee}
-                onChange={(e) => setMaxFee(e.target.value)}
-                className="w-24"
-              />
-            </div>
           </div>
 
           {/* Available Date */}

@@ -24,6 +24,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("../client/src/lib/trpc", () => ({
   trpc: {
     artist: {
+      getBookingEstimate: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
       getProfile: {
         useQuery: () => ({ data: { id: 7, artistName: "Adonis" } }),
       },

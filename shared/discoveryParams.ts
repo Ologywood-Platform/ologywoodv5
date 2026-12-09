@@ -6,8 +6,6 @@ export interface ArtistDiscoveryFilters {
   city?: string;
   state?: string;
   region?: string;
-  minFee?: number;
-  maxFee?: number;
   availableFrom?: string;
   availableTo?: string;
   availableDate?: string;
@@ -16,7 +14,7 @@ export interface ArtistDiscoveryFilters {
   crmOnly?: boolean;
 }
 
-export const ARTIST_FILTER_KEYS = ['genre', 'location', 'city', 'state', 'region', 'minFee', 'maxFee', 'availableFrom', 'availableTo', 'availableDate', 'verifiedOnly', 'touringOnly', 'crmOnly'] as const;
+export const ARTIST_FILTER_KEYS = ['genre', 'location', 'city', 'state', 'region', 'availableFrom', 'availableTo', 'availableDate', 'verifiedOnly', 'touringOnly', 'crmOnly'] as const;
 
 /** URLs are untrusted input; do not forward arbitrary parameters to strict RPC inputs. */
 export function readPage(value: string | null): number {
@@ -42,15 +40,6 @@ export function readArtistFilters(params: URLSearchParams): ArtistDiscoveryFilte
   }
   const genre = params.getAll('genre').map(value => value.trim().slice(0, 100)).filter(Boolean).slice(0, 20);
   if (genre.length) filters.genre = genre;
-  for (const key of ['minFee', 'maxFee'] as const) {
-    const raw = params.get(key);
-    const value = raw?.trim() ? Number(raw) : NaN;
-    if (Number.isFinite(value) && value >= 0 && value <= 10_000_000) filters[key] = value;
-  }
-  if (filters.minFee !== undefined && filters.maxFee !== undefined && filters.minFee > filters.maxFee) {
-    delete filters.minFee;
-    delete filters.maxFee;
-  }
   for (const key of ['availableFrom', 'availableTo', 'availableDate'] as const) {
     const value = readDate(params.get(key));
     if (value) filters[key] = value;
@@ -74,9 +63,12 @@ type ParamValue = string | number | boolean | string[] | null | undefined;
 /** Preserve unrelated parameters, encode values, and only ever produce a local fixed-path URL. */
 export function discoveryPath(path: '/browse' | '/blog', search: string, updates: Record<string, ParamValue>): string {
   const params = new URLSearchParams(search);
+  // Legacy public price links no longer infer private artist booking estimates.
+  if (path === "/browse") { params.delete("minFee"); params.delete("maxFee"); }
   for (const [key, value] of Object.entries(updates)) {
     params.delete(key);
     if (value === undefined || value === null || value === '' || value === false || (key === 'page' && value === 1)) continue;
+    if (path === '/browse' && (key === 'minFee' || key === 'maxFee')) continue;
     for (const entry of Array.isArray(value) ? value : [value === true ? '1' : String(value)]) params.append(key, entry);
   }
   const query = params.toString();

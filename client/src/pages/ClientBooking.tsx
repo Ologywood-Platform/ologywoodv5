@@ -1,3 +1,6 @@
+import { BookingEstimate } from "@/components/BookingEstimate";
+import { EventArrangementFields, BookingEventDetailsReview } from "@/components/EventArrangement";
+import { buildBookingEventDetails } from "@/lib/bookingEventDetails";
 import { toSlug } from "@/lib/slugify";
 import { useState, useEffect } from "react";
 import { useRoute, useLocation } from "wouter";
@@ -58,6 +61,8 @@ interface FormData {
   clientPhone: string;
   totalFee: string;
   eventDetails: string;
+  performersAndCrew: string;
+  expectedAudience: string;
 }
 
 const US_STATES = [
@@ -147,6 +152,8 @@ export default function ClientBooking() {
     clientPhone: "",
     totalFee: "",
     eventDetails: "",
+    performersAndCrew: "",
+    expectedAudience: "",
   }));
 
   // Fetch artist info
@@ -238,6 +245,12 @@ export default function ClientBooking() {
   const handleSubmit = async () => {
     if (submitting || !form.eventType) return;
     if (!validateSchedule()) return;
+    const details = buildBookingEventDetails(form.eventDetails, form);
+    if (!details.success) {
+      setError(details.message);
+      setStep(3);
+      return;
+    }
     setSubmitting(true);
     setError("");
 
@@ -256,7 +269,7 @@ export default function ClientBooking() {
         eventType: form.eventType as EventType,
         venueName: form.venueName,
         venueAddress: addressParts.join(", ") || undefined,
-        eventDetails: form.eventDetails || undefined,
+        eventDetails: details.eventDetails || undefined,
         totalFee: form.totalFee ? parseFloat(form.totalFee) : undefined,
         clientName: form.clientName,
         clientEmail: form.clientEmail,
@@ -395,6 +408,7 @@ export default function ClientBooking() {
 
       {/* Form Content */}
       <div className="max-w-2xl mx-auto px-4 py-8">
+        {!success && <div className="mb-6"><BookingEstimate artistId={artistId} /></div>}
         {error && (
           <div role="alert" className="mb-6 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4 text-red-700 dark:text-red-400 text-sm">
             {error}
@@ -610,8 +624,7 @@ export default function ClientBooking() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  <DollarSign className="w-4 h-4 inline mr-1" /> Budget /
-                  Offered Fee (optional)
+                  <DollarSign className="w-4 h-4 inline mr-1" /> Your offer ($) (optional)
                 </label>
                 <input
                   type="number"
@@ -621,14 +634,10 @@ export default function ClientBooking() {
                   min="0"
                   className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                 />
-                {(artist?.feeRangeMin || artist?.feeRangeMax) && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    Artist's listed rate: $
-                    {artist.feeRangeMin?.toLocaleString() || "?"} - $
-                    {artist.feeRangeMax?.toLocaleString() || "?"}
-                  </p>
-                )}
+                <p className="text-xs text-gray-500 mt-1">Your starting offer is separate from the estimate. You can leave it blank and request a quote.</p>
               </div>
+
+              <EventArrangementFields idPrefix="client-booking" value={form} onChange={value => { setForm(prev => ({ ...prev, ...value })); setError(""); }} disabled={submitting} />
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -652,7 +661,12 @@ export default function ClientBooking() {
                 <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button
-                onClick={() => setStep(4)}
+                onClick={() => {
+                  const details = buildBookingEventDetails(form.eventDetails, form);
+                  if (!details.success) { setError(details.message); return; }
+                  setError("");
+                  setStep(4);
+                }}
                 disabled={!canProceedStep3}
                 className="flex items-center gap-2 bg-purple-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
               >
@@ -788,18 +802,9 @@ export default function ClientBooking() {
                 </div>
               </div>
 
-              {/* Event Details */}
-              {form.eventDetails && (
-                <div className="p-4 space-y-2">
-                  <h3 className="font-semibold text-gray-900 dark:text-white text-sm uppercase tracking-wide">
-                    Event Details
-                  </h3>
-                  <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
-                    {form.eventDetails}
-                  </p>
-                </div>
-              )}
             </div>
+
+            <BookingEventDetailsReview notes={form.eventDetails} value={form} />
 
             <div className="mt-8 flex justify-between">
               <button

@@ -1,3 +1,6 @@
+import { BookingEstimate } from "@/components/BookingEstimate";
+import { EventArrangementFields, BookingEventDetailsReview } from "@/components/EventArrangement";
+import { buildBookingEventDetails } from "@/lib/bookingEventDetails";
 import { useState, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -58,6 +61,8 @@ export default function BookingCreate() {
       travelMinutes: 0,
     } as ScheduleTimingInput,
     eventDetails: "",
+    performersAndCrew: "",
+    expectedAudience: "",
     budget: params.get("totalFee") || "",
     notes: isRebook ? "Rebooking from a previous engagement" : "",
     paymentTermsType: (params.get("paymentTermsType") || "flat_guarantee") as
@@ -140,6 +145,11 @@ export default function BookingCreate() {
       return;
     }
 
+    const details = buildBookingEventDetails(
+      formData.eventDetails + (formData.notes ? `\n\nAdditional Notes: ${formData.notes}` : ""),
+      formData
+    );
+    if (!details.success) { toast.error(details.message); return; }
     createBookingMutation.mutate({
       artistId: Number(artistId),
       eventDate: formData.eventDate,
@@ -147,9 +157,7 @@ export default function BookingCreate() {
       schedule: timing.schedule,
       venueName: venueProfile.organizationName || "Unknown Venue",
       venueAddress: venueProfile.location || undefined,
-      eventDetails:
-        formData.eventDetails +
-        (formData.notes ? `\n\nAdditional Notes: ${formData.notes}` : ""),
+      eventDetails: details.eventDetails,
       totalFee: formData.budget ? Number(formData.budget) : undefined,
       paymentTermsType: formData.paymentTermsType,
       doorSplitArtistPercent:
@@ -259,6 +267,7 @@ export default function BookingCreate() {
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-6">
+                  {user && <BookingEstimate artistId={Number(artistId)} />}
                   <BookingScheduleFields
                     idPrefix="venue-booking"
                     value={formData.schedule}
@@ -302,6 +311,8 @@ export default function BookingCreate() {
                       faster artists respond.
                     </p>
                   </div>
+
+                  <EventArrangementFields idPrefix="create-booking" value={formData} onChange={value => setFormData(prev => ({ ...prev, ...value }))} disabled={createBookingMutation.isPending} />
 
                   {/* Payment Terms Section */}
                   <div className="space-y-4 border-t pt-6">
@@ -353,7 +364,7 @@ export default function BookingCreate() {
 
                     {formData.paymentTermsType === "flat_guarantee" && (
                       <div className="space-y-2">
-                        <Label htmlFor="budget">Guaranteed Fee (USD)</Label>
+                        <Label htmlFor="budget">Your offer — guaranteed fee (USD)</Label>
                         <Input
                           id="budget"
                           type="number"
@@ -445,6 +456,8 @@ export default function BookingCreate() {
                       rows={3}
                     />
                   </div>
+
+                  <BookingEventDetailsReview notes={formData.eventDetails + (formData.notes ? `\n\nAdditional Notes: ${formData.notes}` : "")} value={formData} />
 
                   <div className="flex gap-3 pt-6">
                     <Button

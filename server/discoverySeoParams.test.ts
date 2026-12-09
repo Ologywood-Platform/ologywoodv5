@@ -15,7 +15,12 @@ describe('safe public discovery URL state', () => {
     expect(output.get('q')).toBe('Rock & Roll');
     expect(output.get('utm_source')).toBe('shared');
     expect(readArtistFilters(output)).toEqual(readArtistFilters(params(input)));
-    expect(readArtistFilters(output)).toMatchObject({ minFee: 0, maxFee: 500, touringOnly: true, crmOnly: true, genre: ['R&B', 'Jazz'] });
+    expect(readArtistFilters(output)).toMatchObject({ touringOnly: true, crmOnly: true, genre: ['R&B', 'Jazz'] });
+    expect(output.get('minFee')).toBeNull();
+    expect(output.get('maxFee')).toBeNull();
+    expect(discoveryPath('/browse', 'genre=Jazz', { minFee: 100, maxFee: 300 })).toBe('/browse?genre=Jazz');
+    expect(readArtistFilters(output)).not.toHaveProperty('minFee');
+    expect(readArtistFilters(output)).not.toHaveProperty('maxFee');
     expect(readTalentType(output)).toBe('artist');
   });
 

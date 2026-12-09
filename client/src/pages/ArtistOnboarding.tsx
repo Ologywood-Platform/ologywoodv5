@@ -971,7 +971,7 @@ export default function ArtistOnboarding() {
                   />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground -mt-2">Your fee range for appearances, signings, and events. A wider range shows flexibility.</p>
+              <p className="text-xs text-muted-foreground -mt-2">Private booking estimate for appearances, signings and events. Only signed-in booking flows show this range; confirm each final quote.</p>
             </div>
           )}
 
@@ -1043,7 +1043,7 @@ export default function ArtistOnboarding() {
                   />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground -mt-2">{isAuthorWriter ? 'Optional fee range for readings, signings, panels, workshops, school visits, and speaking appearances.' : 'Bookers see this when deciding whether to hire you. A wider range shows flexibility for different project and event sizes.'}</p>
+              <p className="text-xs text-muted-foreground -mt-2">Private booking estimate. Only signed-in booking flows show this range; confirm the final quote for each event.</p>
 
               <div>
                 <Label htmlFor="partySize">{isVisualArtist ? 'Team Size' : isAuthorWriter ? 'Appearance Team Size' : 'Touring Party Size'}</Label>
@@ -1056,7 +1056,7 @@ export default function ArtistOnboarding() {
                   className="mt-1"
                 />
                 <p className="text-xs text-muted-foreground mt-1">
-                  {isVisualArtist ? 'How many people usually work with you on installations, appearances, or commissioned projects, including yourself.' : isAuthorWriter ? 'How many people usually attend readings, signings, workshops, or speaking engagements with you, including yourself.' : 'How many people travel with you (including yourself). Venues use this for hospitality planning (green room, meals, parking).'}
+                  Typical performers and crew—confirm per event. This default is not an agreed event lineup.
                 </p>
               </div>
             </div>

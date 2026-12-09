@@ -1,3 +1,5 @@
+import { EventArrangementFields, BookingEventDetailsReview } from "@/components/EventArrangement";
+import { buildBookingEventDetails, type EventArrangementInput } from "@/lib/bookingEventDetails";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +42,7 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
   }));
   const [eventName, setEventName] = useState("");
   const [message, setMessage] = useState("");
+  const [arrangement, setArrangement] = useState<EventArrangementInput>({ performersAndCrew: "", expectedAudience: "" });
   const [paymentTerms, setPaymentTerms] = useState<
     "flat" | "door_split" | "guarantee_vs_percentage"
   >("flat");
@@ -78,13 +81,15 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
       guarantee_vs_percentage: "guarantee_vs_percentage" as const,
     };
 
+    const details = buildBookingEventDetails(message, arrangement, `${eventName}\n\n`);
+    if (!details.success) { toast.error(details.message); return; }
     requestToPerform.mutate({
       venueId: venue.id,
       eventName,
       eventDate,
       eventTime: bookingEventTime(eventTime),
       schedule: timing.schedule,
-      message: message || undefined,
+      message: details.eventDetails || undefined,
       paymentTermsType: paymentTermsMap[paymentTerms],
       proposedFee: fee ? parseFloat(fee) : undefined,
     });
@@ -105,6 +110,7 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
     });
     setEventName("");
     setMessage("");
+    setArrangement({ performersAndCrew: "", expectedAudience: "" });
     setPaymentTerms("flat");
     setFee("");
     setSubmitted(false);
@@ -206,6 +212,8 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
               }}
             />
 
+            <EventArrangementFields idPrefix="quick-booking" value={arrangement} onChange={setArrangement} disabled={requestToPerform.isPending} />
+
             {/* Payment Terms */}
             <div>
               <label className="block text-sm font-medium mb-1">
@@ -239,7 +247,7 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
             {paymentTerms === "flat" && (
               <div>
                 <label className="block text-sm font-medium mb-1">
-                  Your Rate ($)
+                  Your offer — proposed fee ($)
                 </label>
                 <input
                   id="proposedFee"
@@ -268,10 +276,9 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
                 id="performMessage"
                 name="performMessage"
                 value={message}
-                onChange={e => setMessage(e.target.value.slice(0, 500))}
+                onChange={e => setMessage(e.target.value)}
                 placeholder="Tell the venue about your act, expected draw, genre, or any special requirements..."
                 rows={3}
-                maxLength={500}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 resize-none max-h-[120px] overflow-y-auto"
               />
               <div className="flex justify-between items-center mt-1">
@@ -280,12 +287,14 @@ export function QuickBookingModal({ venue, onClose }: QuickBookingModalProps) {
                   good fit.
                 </p>
                 <p
-                  className={`text-xs ${message.length >= 450 ? "text-orange-500" : "text-gray-400"}`}
+                  className={`text-xs ${message.length >= 9000 ? "text-orange-500" : "text-gray-400"}`}
                 >
-                  {message.length}/500
+                  {message.length} characters; notes and counts together must fit within 10,000
                 </p>
               </div>
             </div>
+
+            <BookingEventDetailsReview notes={message} value={arrangement} prefix={`${eventName}\n\n`} />
 
             {/* Submit */}
             <Button

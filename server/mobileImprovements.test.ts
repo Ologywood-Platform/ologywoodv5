@@ -15,8 +15,8 @@ describe('Sticky Booking Bar', () => {
   it('StickyBookingBar accepts required props', () => {
     const src = fs.readFileSync(stickyBarPath, 'utf-8');
     expect(src).toContain('artistName');
-    expect(src).toContain('feeRangeMin');
-    expect(src).toContain('feeRangeMax');
+    expect(src).not.toContain('feeRangeMin');
+    expect(src).not.toContain('feeRangeMax');
     expect(src).toContain('onBookClick');
     expect(src).toContain('heroRef');
   });
@@ -41,10 +41,11 @@ describe('Sticky Booking Bar', () => {
     expect(src).toContain('Request Booking');
   });
 
-  it('StickyBookingBar shows price range when available', () => {
+  it('StickyBookingBar requests booking details without exposing pricing', () => {
     const src = fs.readFileSync(stickyBarPath, 'utf-8');
-    expect(src).toContain('feeText');
-    expect(src).toContain('DollarSign');
+    expect(src).toContain('Request booking details and pricing');
+    expect(src).not.toContain('feeText');
+    expect(src).not.toContain('DollarSign');
   });
 
   it('ArtistProfile imports StickyBookingBar', () => {

@@ -1,3 +1,6 @@
+import { BookingEstimate } from "@/components/BookingEstimate";
+import { EventArrangementFields, BookingEventDetailsReview } from "@/components/EventArrangement";
+import { buildBookingEventDetails, type EventArrangementInput } from "@/lib/bookingEventDetails";
 import { toSlug } from '@/lib/slugify';
 import { useRoute, Link } from "wouter";
 import { trpc } from "@/lib/trpc";
@@ -11,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Music, Palette, BookOpen, MapPin, DollarSign, Users, Globe, Instagram, Facebook, Youtube, Music2, FileText, ChevronDown, Star, Heart, Settings, Video, Calendar, Ticket, ExternalLink, Plane } from "lucide-react";
+import { Music, Palette, BookOpen, MapPin, Users, Globe, Instagram, Facebook, Youtube, Music2, FileText, ChevronDown, Star, Heart, Settings, Video, Calendar, Ticket, ExternalLink, Plane } from "lucide-react";
 import { Badge } from '@/components/ui/badge';
 import { ShareVideoButton } from '@/components/ShareVideoButton';
 import { ReportVideoButton } from '@/components/ReportVideoButton';
@@ -188,6 +191,7 @@ export default function ArtistProfile() {
   const [venueZip, setVenueZip] = useState("");
   const [eventDetails, setEventDetails] = useState("");
   const [totalFee, setTotalFee] = useState("");
+  const [arrangement, setArrangement] = useState<EventArrangementInput>({ performersAndCrew: "", expectedAudience: "" });
   const [bookingType, setBookingType] = useState("");
   const [expandedRiders, setExpandedRiders] = useState<Set<number>>(new Set());
   const [shareProfileOpen, setShareProfileOpen] = useState(false);
@@ -299,13 +303,18 @@ export default function ArtistProfile() {
     // Combine address fields into a single string for the API
     const fullAddress = [venueStreet, venueCity, venueState, venueZip].filter(Boolean).join(', ');
     
+    const details = buildBookingEventDetails(eventDetails, arrangement);
+    if (!details.success) {
+      toast.error(details.message);
+      return;
+    }
     createBooking.mutate({
       artistId: resolvedArtistId,
       eventDate,
       eventTime,
       venueName,
       venueAddress: fullAddress || undefined,
-      eventDetails,
+      eventDetails: details.eventDetails,
       totalFee: totalFee ? parseFloat(totalFee) : undefined,
       bookingType: bookingType || undefined,
     } as any);
@@ -442,18 +451,7 @@ export default function ArtistProfile() {
                     <span>{artist.location}</span>
                   </div>
                 )}
-                {artist.feeRangeMin && artist.feeRangeMax && (
-                  <div className="flex items-center gap-2">
-                    <DollarSign className="h-4 w-4" />
-                    <span>${artist.feeRangeMin} - ${artist.feeRangeMax}</span>
-                  </div>
-                )}
-                {(artist as any).talentType !== 'athlete' && artist.touringPartySize && (
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4" />
-                    <span>{artist.touringPartySize} {artist.touringPartySize === 1 ? 'person' : 'people'}</span>
-                  </div>
-                )}
+                <p>Request booking details and pricing</p>
               </div>
             </div>
             
@@ -475,6 +473,7 @@ export default function ArtistProfile() {
                 </DialogHeader>
                 
                 <form onSubmit={handleBookingSubmit} className="space-y-4">
+                  {user && bookingDialogOpen && <BookingEstimate artistId={resolvedArtistId} active={bookingDialogOpen} />}
                   {(riderTemplates as any[]) && (riderTemplates as any[]).length > 0 && (
                     <div className="border-b pb-4">
                       <div className="flex items-center justify-between mb-3">
@@ -682,16 +681,18 @@ export default function ArtistProfile() {
                     </div>
                   </div>
                   
+                  <EventArrangementFields idPrefix="profile-booking" value={arrangement} onChange={setArrangement} disabled={createBooking.isPending} />
+
                   {/* Budget & Dynamic Price Summary */}
                   <div className="space-y-3">
                     <div>
-                      <Label htmlFor="totalFee" className="text-sm font-medium">Your Budget ($) *</Label>
+                      <Label htmlFor="totalFee" className="text-sm font-medium">Your offer ($) (optional)</Label>
                       <Input
                         id="totalFee"
                         type="number"
                         value={totalFee}
                         onChange={(e) => setTotalFee(e.target.value)}
-                        placeholder="Enter your estimated budget"
+                        placeholder="Enter your starting offer"
                         className="h-11 sm:h-10 text-base sm:text-sm"
                       />
                       <p className="text-xs text-muted-foreground mt-1">
@@ -772,6 +773,8 @@ export default function ArtistProfile() {
                     />
                   </div>
                   
+                  <BookingEventDetailsReview notes={eventDetails} value={arrangement} />
+
                   <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end sticky bottom-0 bg-background pt-3 border-t sm:border-t-0 sm:static sm:pt-0">
                     <Button type="button" variant="outline" onClick={() => setBookingDialogOpen(false)} className="w-full sm:w-auto">
                       Cancel
@@ -863,7 +866,8 @@ export default function ArtistProfile() {
                   setShowAuthModal(true);
                   return;
                 }
-                setBookingDialogOpen(true);
+                if (user?.role === 'venue') setBookingDialogOpen(true);
+                else navigate(`/book/${resolvedArtistId}`);
               }}
             />
 
@@ -1741,8 +1745,6 @@ export default function ArtistProfile() {
       {artist && (
         <StickyBookingBar
           artistName={artist.artistName}
-          feeRangeMin={artist.feeRangeMin}
-          feeRangeMax={artist.feeRangeMax}
           onBookClick={() => {
             if (!isAuthenticated) {
               setShowAuthModal(true);

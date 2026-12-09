@@ -65,12 +65,14 @@ describe('Venue Features - Artist Filtering', () => {
     expect(content).toContain('MapPin');
   });
 
-  it('ArtistFilters has fee range filter', () => {
+  it('ArtistFilters omits private booking fee controls from public discovery', () => {
     const filePath = path.resolve(__dirname, '../../client/src/components/ArtistFilters.tsx');
     const content = fs.readFileSync(filePath, 'utf-8');
-    expect(content).toContain('minFee');
-    expect(content).toContain('maxFee');
-    expect(content).toContain('DollarSign');
+    expect(content).not.toContain('minFee');
+    expect(content).not.toContain('maxFee');
+    expect(content).not.toContain('DollarSign');
+    expect(content).toContain('location');
+    expect(content).toContain('availableDate');
   });
 
   it('ArtistFilters has availability date filter', () => {

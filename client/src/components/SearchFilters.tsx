@@ -16,8 +16,6 @@ interface SearchFilterValues {
   location?: string;
   state?: string;
   region?: string;
-  minFee?: number;
-  maxFee?: number;
   availableFrom?: string;
   availableTo?: string;
   availableDate?: string;
@@ -55,7 +53,6 @@ function filterDraft(values: SearchFilterValues = {}) {
     location: values.location ?? '',
     stateFilter: values.state ?? '',
     regionFilter: values.region ?? '',
-    priceRange: [values.minFee ?? 0, values.maxFee ?? 10000],
     capacityRange: [values.minCapacity ?? 1, values.maxCapacity ?? 1000],
     rateRange: [values.minRate ?? 0, values.maxRate ?? 5000],
     // The UI represents a single date as matching From/To controls.
@@ -83,7 +80,6 @@ export function SearchFilters({ filterType = 'artists', talentType = 'all', appl
   const [location, setLocation] = useState(appliedDraft.location);
   const [stateFilter, setStateFilter] = useState(appliedDraft.stateFilter);
   const [regionFilter, setRegionFilter] = useState(appliedDraft.regionFilter);
-  const [priceRange, setPriceRange] = useState(appliedDraft.priceRange);
   const [capacityRange, setCapacityRange] = useState(appliedDraft.capacityRange);
   const [rateRange, setRateRange] = useState(appliedDraft.rateRange);
   const [availableFrom, setAvailableFrom] = useState(appliedDraft.availableFrom);
@@ -100,7 +96,6 @@ export function SearchFilters({ filterType = 'artists', talentType = 'all', appl
       setLocation(next.location);
       setStateFilter(next.stateFilter);
       setRegionFilter(next.regionFilter);
-      setPriceRange(next.priceRange);
       setCapacityRange(next.capacityRange);
       setRateRange(next.rateRange);
       setAvailableFrom(next.availableFrom);
@@ -150,8 +145,6 @@ export function SearchFilters({ filterType = 'artists', talentType = 'all', appl
       location: location || undefined,
       state: stateFilter || undefined,
       region: regionFilter || undefined,
-      minFee: priceRange[0] > 0 ? priceRange[0] : undefined,
-      maxFee: priceRange[1] < 10000 ? priceRange[1] : undefined,
       minCapacity: capacityRange[0] > 1 ? capacityRange[0] : undefined,
       maxCapacity: capacityRange[1] < 1000 ? capacityRange[1] : undefined,
       minRate: rateRange[0] > 0 ? rateRange[0] : undefined,
@@ -170,7 +163,6 @@ export function SearchFilters({ filterType = 'artists', talentType = 'all', appl
     setLocation('');
     setStateFilter('');
     setRegionFilter('');
-    setPriceRange([0, 10000]);
     setCapacityRange([1, 1000]);
     setRateRange([0, 5000]);
     setAvailableFrom('');
@@ -187,7 +179,6 @@ export function SearchFilters({ filterType = 'artists', talentType = 'all', appl
     location,
     stateFilter,
     regionFilter,
-    priceRange[0] > 0 || priceRange[1] < 10000,
     capacityRange[0] > 1 || capacityRange[1] < 1000,
     rateRange[0] > 0 || rateRange[1] < 5000,
     availableFrom || availableTo,
@@ -483,27 +474,6 @@ export function SearchFilters({ filterType = 'artists', talentType = 'all', appl
               ))}
             </SelectContent>
           </Select>
-        </div>
-        )}
-
-        {/* Price Range Slider (Artists Only) */}
-        {isArtistFilter && (
-        <div className="space-y-4">
-          <Label>Price Range (per event)</Label>
-          <div className="px-2">
-            <Slider
-              value={priceRange}
-              onValueChange={setPriceRange}
-              min={0}
-              max={10000}
-              step={100}
-              className="w-full"
-            />
-          </div>
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>${priceRange[0].toLocaleString()}</span>
-            <span>${priceRange[1].toLocaleString()}</span>
-          </div>
         </div>
         )}
 

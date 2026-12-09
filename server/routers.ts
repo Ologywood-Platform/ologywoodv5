@@ -51,6 +51,7 @@ import { ensureVideoPortfolioSchema } from './services/videoPortfolioSchemaServi
 import { parsePortfolioVideoUrl, PORTFOLIO_VIDEO_URL_HELP } from '../shared/videoPortfolio';
 import { videoPortfolioManagementRouter } from './routers/videoPortfolioManagement';
 import { TALENT_TYPE_VALUES } from '../shared/talentTypes';
+import { toPublicArtistProfile } from '../shared/artistPublic';
 import { artistUpdatesRouter } from "./routers/artistUpdates";
 import { releaseRouter } from "./routers/release";
 import { releaseOrderRouter } from "./routers/releaseOrder";
@@ -585,12 +586,37 @@ export const appRouter = router({
     getMyProfile: artistProcedure.query(async ({ ctx }) => {
       return (await db.getArtistProfileByUserId(ctx.user.id)) ?? null;
     }),
+
+    // Indicative defaults are available only inside authenticated booking flows.
+    getBookingEstimate: protectedProcedure
+      .use(({ ctx, next }) => {
+        ctx.res.setHeader('Cache-Control', 'private, no-store');
+        return next();
+      })
+      .input(z.object({ id: artistProfileId }).strict())
+      .output(z.object({
+        feeRangeMin: z.number().nullable(),
+        feeRangeMax: z.number().nullable(),
+        touringPartySize: z.number().nullable(),
+      }).strict())
+      .query(async ({ input }) => {
+        const profile = await db.getArtistProfileById(input.id);
+        if (!profile) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Artist profile not found' });
+        }
+        return {
+          feeRangeMin: profile.feeRangeMin ?? null,
+          feeRangeMax: profile.feeRangeMax ?? null,
+          touringPartySize: profile.touringPartySize ?? null,
+        };
+      }),
     
     // Get any artist profile by ID (public)
     getProfile: publicProcedure
       .input(z.object({ id: artistProfileId }).strict())
       .query(async ({ input }) => {
-        return (await db.getArtistProfileById(input.id)) ?? null;
+        const profile = await db.getArtistProfileById(input.id);
+        return profile ? toPublicArtistProfile(profile) : null;
       }),
     
     getProfileBySlug: publicProcedure
@@ -608,7 +634,8 @@ export const appRouter = router({
           return aSlug.replace(/-+$/, '') === slug;
         });
         if (!found) return null;
-        return (await db.getArtistProfileById(found.id)) ?? null;
+        const profile = await db.getArtistProfileById(found.id);
+        return profile ? toPublicArtistProfile(profile) : null;
       }),
     
        // Upload and set profile photo
@@ -794,9 +821,11 @@ export const appRouter = router({
     search: publicProcedure
       .input(artistSearchInput.optional().default({}))
       .query(async ({ input }) => {
-        return await db.searchArtists(input || {});
+        // Validate legacy fee inputs, but never use private defaults for public discovery.
+        const { minFee, maxFee, ...publicFilters } = input;
+        return (await db.searchArtists(publicFilters)).map(toPublicArtistProfile<schema.ArtistProfile>);
       }),
-    
+
     // Get distinct cities for autocomplete suggestions
     getCities: publicProcedure.query(async () => {
       const artists = await db.getAllArtists();
@@ -811,9 +840,9 @@ export const appRouter = router({
 
     // Get all artists
     getAll: publicProcedure.query(async () => {
-      return await db.getAllArtists();
+      return (await db.getAllArtists()).map(profile => toPublicArtistProfile(profile));
     }),
-    
+
     // Add photo to gallery
     addGalleryPhoto: artistProcedure
       .input(z.object({
@@ -1586,7 +1615,10 @@ export const appRouter = router({
         message: bookingText,
         paymentTermsType: z.enum(['flat_guarantee', 'door_split', 'guarantee_vs_percentage']).optional(),
         proposedFee: bookingMoney.optional(),
-      }).strict())
+      }).strict().superRefine((input, ctx) => {
+        const details = input.eventName + (input.message ? `\n\n${input.message}` : '');
+        if (details.length > 10_000) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['message'], message: 'Event name and message together must not exceed 10,000 characters' });
+      }))
       .mutation(async ({ ctx, input }) => {
         await ensureScheduleSchema();
         // Get the artist's profile
@@ -1628,7 +1660,7 @@ export const appRouter = router({
           venueId: venueProfile.id,
           eventDate: new Date(input.eventDate),
           eventTime: input.eventTime || null,
-          eventDetails: input.eventName,
+          eventDetails: input.eventName + (input.message ? `\n\n${input.message}` : ''),
           totalFee: input.proposedFee?.toString() || null,
           paymentTermsType: input.paymentTermsType,
           status: 'pending',

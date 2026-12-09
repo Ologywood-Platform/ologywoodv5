@@ -648,12 +648,12 @@ export default function ArtistEditProfile() {
           {/* Pricing & Touring */}
           <Card>
             <CardHeader>
-              <CardTitle>{isAuthorWriter ? 'Appearance Pricing' : 'Pricing & Touring'}</CardTitle>
-              <CardDescription>{isAuthorWriter ? 'Set an optional range for readings, signings, workshops, school visits, panels, and speaking engagements' : 'Set your fee range and touring party size'}</CardDescription>
+              <CardTitle>Private booking estimate</CardTitle>
+              <CardDescription>Keep an indicative fee range for signed-in booking requests</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="text-xs text-muted-foreground mb-3">
-                {isAuthorWriter ? 'Bookstores, schools, libraries, festivals, and event organizers can use this range when considering an appearance.' : 'This is what venues see when deciding whether to book you. Set a range that reflects your flexibility.'}
+                Your estimate appears only in signed-in booking flows, not on your public profile. Confirm the final quote for each event.
               </p>
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -689,7 +689,7 @@ export default function ArtistEditProfile() {
                   placeholder="1"
                   min="1"
                 />
-                <p className="text-xs text-muted-foreground mt-1">{isAuthorWriter ? 'Total people who usually attend author appearances with you, including yourself' : 'Total number of people in your touring group'}</p>
+                <p className="text-xs text-muted-foreground mt-1">Typical performers and crew—confirm per event. This default is not an agreed event lineup.</p>
               </div>
             </CardContent>
           </Card>

@@ -11,6 +11,14 @@ import { createPublicSeoRepository, type PublicSeoRepository } from './publicSeo
 import type { PublicSeoHead, PublicSeoResolution, PublicQuerySeed } from '../../client/src/ssr/publicTypes';
 import { generateArtistJsonLd, generateVenueJsonLd, generateEventJsonLd, generateArticleJsonLd, generateProductJsonLd, generateMusicRecordingJsonLd, generateOrganizationJsonLd, generateWebSiteJsonLd, generateBreadcrumbJsonLd } from '../utils/jsonLd';
 
+// Keep public hydration safe even if a repository adapter returns a fuller row.
+function publicArtist(row: any): any {
+  if (!row) return row;
+  const visible = { ...row };
+  for (const key of ['feeRangeMin', 'feeRangeMax', 'touringPartySize']) delete visible[key];
+  return visible;
+}
+
 const seed = (procedure: string, input: unknown, data: unknown): PublicQuerySeed => ({ procedure: procedure.split('.'), input, data });
 const idAtEnd = (value: string) => { const match = value.match(/(?:^|-)([1-9]\d*)$/); const id = match ? Number(match[1]) : 0; return Number.isSafeInteger(id) ? id : 0; };
 const productPath = merchItemPath;
@@ -43,13 +51,13 @@ export async function resolvePublicSeo(url: string, repository: PublicSeoReposit
       let render = true;
       if (path === '/' || path === '/home') {
         const [artists, venues] = await Promise.all([repository.artists(), repository.venues()]);
-        seeds.push(seed('artist.search', {}, artists), seed('venue.getFeatured', undefined, venues.slice(0, 6)));
+        seeds.push(seed('artist.search', {}, artists.map(publicArtist)), seed('venue.getFeatured', undefined, venues.slice(0, 6)));
       } else if (path === '/browse') {
         const filters = readArtistFilters(parsed.searchParams);
         // Do not seed unfiltered results under a filtered query key. The existing
         // API has additional touring/date/rate logic; those requests stay CSR.
         if (Object.keys(filters).length || parsed.searchParams.get('tab') === 'venues') render = false;
-        else seeds.push(seed('artist.search', filters, await repository.artists()));
+        else seeds.push(seed('artist.search', filters, (await repository.artists()).map(publicArtist)));
       } else if (path === '/venues') {
         seeds.push(seed('venue.search', { searchQuery: undefined, location: undefined, limit: 50, offset: 0 }, await repository.venues()));
       } else if (path === '/blog') {
@@ -65,7 +73,7 @@ export async function resolvePublicSeo(url: string, repository: PublicSeoReposit
     }
     const artist = path.match(/^\/artist\/([^/]+)$/);
     if (artist) {
-      const row = await repository.artist(artist[1]); if (!row) return missing();
+      const row = publicArtist(await repository.artist(artist[1])); if (!row) return missing();
       const target = profileSeoPath('artist', row.artistName, row.id);
       return resolution({ title: `${row.artistName} - Book on Ologywood`, description: seoDescription(row.bio, `${row.artistName}${row.location ? ` based in ${row.location}` : ''}. Explore this creator and booking opportunities on OlogyWood.`), path: target, image: row.profilePhotoUrl ? `${SEO_ORIGIN}/api/og-image/artist/${row.id}` : undefined, imageAlt: `${row.artistName} artist profile on OlogyWood`, type: 'profile', jsonLd: [generateArtistJsonLd(row, SEO_ORIGIN), breadcrumb(row.artistName, target, { name: 'Browse Artists', url: '/browse' })] }, [seed(/^\d+$/.test(artist[1]) ? 'artist.getProfile' : 'artist.getProfileBySlug', /^\d+$/.test(artist[1]) ? { id: Number(artist[1]) } : { slug: artist[1] }, row)]);
     }
@@ -112,7 +120,7 @@ export async function resolvePublicSeo(url: string, repository: PublicSeoReposit
     // These working public subroutes remain client rendered, not false 404s.
     const subroute = path.match(/^\/artist\/([^/]+)\/(portfolio|sandbox)$/);
     if (subroute) {
-      const row = await repository.artist(subroute[1]); if (!row) return missing();
+      const row = publicArtist(await repository.artist(subroute[1])); if (!row) return missing();
       if (subroute[2] === 'sandbox') {
         const post = await repository.sandbox?.(row.id);
         if (!post) return missing();

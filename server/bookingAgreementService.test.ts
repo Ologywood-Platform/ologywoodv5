@@ -27,6 +27,32 @@ describe('frozen agreement package (pure production helper)', () => {
     expect(hash).toBe(hashAgreementPackage(packageData));
     expect('hash' in packageData).toBe(false);
   });
+  it('preserves proposed performers, crew and audience in the exact saved event details', () => {
+    const input = fixture();
+    input.booking.eventDetails = 'Concert\nPerformers and crew for this event: 3 (artist to confirm)\nExpected audience size: 200';
+    const saved = buildFrozenAgreementPackage(input);
+    expect(saved.packageData.termsText).toContain(input.booking.eventDetails);
+    expect(saved.html).toContain('Performers and crew for this event: 3');
+    expect(saved.html).toContain('Expected audience size: 200');
+    expect(saved.packageData.financial.totalMinor).toBe(0);
+    expect(saved.packageData.policy.signatures).toBe('required');
+    input.booking.eventDetails = 'Concert\nPerformers and crew for this event: 6 (artist to confirm)\nExpected audience size: 200';
+    expect(buildFrozenAgreementPackage(input).hash).not.toBe(saved.hash);
+    expect(saved.html).toContain('Performers and crew for this event: 3');
+    expect(saved.html).not.toContain('Performers and crew for this event: 6');
+    expect(saved.hash).toBe(hashAgreementPackage(saved.packageData));
+  });
+  it('never changes an event-specific agreement from later profile fee or touring defaults', () => {
+    const input = fixture();
+    input.booking.eventDetails = 'Concert\nPerformers and crew for this event: artist to confirm';
+    const saved = buildFrozenAgreementPackage(input);
+    input.artist.feeRangeMin = 8000;
+    input.artist.feeRangeMax = 9000;
+    input.artist.touringPartySize = 40;
+    expect(buildFrozenAgreementPackage(input).hash).toBe(saved.hash);
+    expect(saved.packageData.termsText).toContain('artist to confirm');
+    expect(saved.packageData.financial.totalMinor).toBe(0);
+  });
   it('canonicalizes deep objects without conflating array order and rejects cycles/nonfinite data', () => {
     expect(canonicalAgreementJson({ z: { b: 1, a: 0 }, a: [null, 'x'] })).toBe(canonicalAgreementJson({ a: [null, 'x'], z: { a: 0, b: 1 } }));
     expect(hashAgreementPackage([1, 2])).not.toBe(hashAgreementPackage([2, 1]));

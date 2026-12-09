@@ -264,6 +264,33 @@ describe('canonical artist exact-version confirmation remains the sole managed c
 
 const performanceInput = { venueId: 800, eventName: 'Fictional performance', eventDate: '2027-01-20', eventTime: '20:00', message: 'Fictional request' };
 describe('actual requestToPerform persists the selected frozen compensation model', () => {
+  it('retains notes and proposed event counts in both the booking and frozen package', async () => {
+    const message = 'Original request notes\n\nProposed event arrangements (artist review required):\nPerformers and crew for this event: 3\nExpected audience size: 200';
+    await artistCaller().booking.requestToPerform({ ...performanceInput, message });
+    const details = performanceInput.eventName + '\n\n' + message;
+    expect(f.createBooking).toHaveBeenCalledWith(expect.objectContaining({ eventDetails: details }));
+    expect(f.sql.booking.eventDetails).toBe(details);
+    const pkg = JSON.parse(f.sql.versions[0].packageJson);
+    expect(pkg.termsText).toContain(details);
+    expect(pkg.termsHtml).toContain('Performers and crew for this event: 3');
+    expect(pkg.termsHtml).toContain('Expected audience size: 200');
+    expect(f.sql.consents).toEqual([]);
+    expect(f.sql.booking.status).toBe('pending');
+  });
+  it('accepts the exact combined event-detail limit without truncating notes', async () => {
+    const message = 'x'.repeat(10_000 - performanceInput.eventName.length - 2);
+    await artistCaller().booking.requestToPerform({ ...performanceInput, message });
+    expect(f.sql.booking.eventDetails).toHaveLength(10_000);
+    expect(f.sql.booking.eventDetails).toBe(performanceInput.eventName + '\n\n' + message);
+  });
+  it('rejects oversized combined event names and messages before persistence or delivery', async () => {
+    const saved = f.sql.save();
+    await expect(artistCaller().booking.requestToPerform({ ...performanceInput, message: 'x'.repeat(10_000) })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(f.createBooking).not.toHaveBeenCalled();
+    expect(f.scheduleGuard).not.toHaveBeenCalled();
+    expect(f.email).not.toHaveBeenCalled();
+    await expectNoWrites(saved);
+  });
   it.each(['door_split', 'guarantee_vs_percentage', 'flat_guarantee'] as const)('persists selected %s without database default override or invented financial terms', async paymentTermsType => {
     await expect(artistCaller().booking.requestToPerform({ ...performanceInput, paymentTermsType })).resolves.toEqual({ success: true, bookingId: 9 });
     expect(f.createBooking).toHaveBeenCalledWith(expect.objectContaining({ paymentTermsType, totalFee: null, status: 'pending', bookingSource: 'artist_request' }));

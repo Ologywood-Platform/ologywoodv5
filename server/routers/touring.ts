@@ -119,8 +119,6 @@ export const touringRouter = router({
         genre: a.genre,
         location: a.location,
         profilePhotoUrl: a.profilePhotoUrl,
-        feeRangeMin: a.feeRangeMin,
-        feeRangeMax: a.feeRangeMax,
         touring: {
           targetRegions: a.touring.targetRegions,
           homeBase: a.touring.homeBase,

@@ -1,4 +1,5 @@
 import { MESSAGING_SUPPORT_GUIDANCE } from '../../shared/messagingHelp';
+import { BOOKING_PRICING_GUIDANCE } from '../../shared/bookingPricingHelp';
 import { z } from "zod";
 import { router, publicProcedure } from "../_core/trpc";
 import { invokeLLM } from "../_core/llm";
@@ -24,6 +25,9 @@ const SYSTEM_PROMPT = `You are Ologywood's AI support assistant. You help users 
 HUMAN MESSAGING (implemented UI; do not invent delivery features):
 ${MESSAGING_SUPPORT_GUIDANCE}
 ${MESSAGING_NOTIFICATION_GUIDANCE}
+
+BOOKING ESTIMATES AND EVENT ARRANGEMENTS:
+${BOOKING_PRICING_GUIDANCE}
 
 IMPORTANT RULES:
 - Be concise, friendly, and helpful. Keep responses under 150 words.
@@ -307,6 +311,7 @@ export function getCanonicalNavigationAnswer(message: string): string | null {
   if (/\b(singles?|songs?|music|releases?)\b/.test(normalized) && (/\b(shar(?:e|ing))\b/.test(normalized) || /\b(edit|update|change|add|clear)\b.*\bdescription\b/.test(normalized))) return MUSIC_SINGLE_MANAGEMENT_GUIDANCE;
   if ((/\b(reorder|reposition|arrange|sort)\b/.test(normalized) || /\b(change|move|set)\b.*\b(order|position|first|up|down)\b/.test(normalized)) && /\b(singles?|songs?|music|releases?)\b/.test(normalized)) return SINGLE_ORDER_GUIDANCE;
   if (/\b(fan emails?|email list|creator updates?|send update|unsubscribe)\b|\bfollow\w*\b.*\bemail\b/.test(normalized)) return FAN_EMAIL_CONSENT_GUIDANCE;
+  if (/\b(booking|book this artist|artist profile|touring|lineup|performers?|crew|audience)\b/.test(normalized) && /\b(estimates?|quotes?|pricing|price range|touring|lineup|performers?|crew|audience|people)\b/.test(normalized) && !/\b(refund\w*|deposits?|payments?|paid|cancel\w*|sign\w*|terms|confirm\w*)\b/.test(normalized)) return BOOKING_PRICING_GUIDANCE;
   if (/\b(book|booking|reserve|reservation)\b/.test(normalized) && /\b(times?|timed|next[- ]day|overnight|date[- ]level|invalid|errors?)\b/.test(normalized) && !/\b(refund|fees?|price|payment)\b/.test(normalized)) return BOOKING_TIMING_GUIDANCE;
   if (/\b(booking|rider|ryder|agreement|contract)\b/.test(normalized) && /\b(confirm|confirmation|sign|signing|signatures?|approve|approval|version|deposit|payments?|paid|unpaid|refund(?:ed|s|ing)?|cancel(?:led|lation)?|complete|completion|checklist|counteroffer|terms)\b/.test(normalized)) return BOOKING_WORKFLOW_GUIDANCE;
   if (/\b(schedule|agenda|appointments?|radio interview|travel buffers?|preparation buffers?)\b/.test(normalized) && !/\b(refund|google|outlook|apple|fee|fees|price)\b/.test(normalized)) return WORKSPACE_SCHEDULE_GUIDANCE;

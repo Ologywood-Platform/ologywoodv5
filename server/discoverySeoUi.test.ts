@@ -102,6 +102,21 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root?.unmount()); vi.unstubAllGlobals(); });
 
 describe('mounted public discovery using fixture-only queries', () => {
+  it('keeps public cards private even with legacy fee fields and ignores fee-only URLs', async () => {
+    f.artists = [{ id: 7, artistName: 'Private Estimate Fixture', genre: ['Jazz'], feeRangeMin: 17329, feeRangeMax: 28461, touringPartySize: 13 }];
+    f.search = 'minFee=17000&maxFee=29000';
+    await mount(Browse);
+    expect(f.artistInputs.at(-1).input).toEqual({});
+    expect(text()).toContain('Private Estimate Fixture');
+    expect(text()).toContain('Request booking details and pricing');
+    expect(text()).not.toContain('17329');
+    expect(text()).not.toContain('28461');
+    expect(text()).not.toContain('Fee:');
+    await act(async () => button('Filters').props.onClick());
+    expect(filterSliders()).toHaveLength(0);
+    expect(text()).not.toContain('Price Range');
+  });
+
   it('shows real-query artist inventory immediately and follows linked page state without losing params', async () => {
     await mount(Browse);
     expect(f.artistInputs[0]).toEqual({ input: {}, options: undefined });
@@ -139,11 +154,12 @@ describe('mounted public discovery using fixture-only queries', () => {
     expect(filterInput('location').props.value).toBe('Atlanta');
     expect(filterInput('avail-from').props.value).toBe('2027-02-10');
     expect(filterInput('avail-to').props.value).toBe('2027-02-10');
-    expect(filterSliders()[0].props['data-slider-value']).toEqual([200, 1800]);
+    expect(filterSliders()).toHaveLength(0);
+    expect(text()).not.toContain('Fee:');
     expect(root.root.findAllByType('div').some(node => node.props['data-select-value'] === 'GA')).toBe(true);
     expect(root.root.findAllByType('button').filter(node => node.props.role === 'switch').map(node => node.props['aria-checked'])).toEqual([true, true]);
     expect(f.navigate).not.toHaveBeenCalled();
-    expect(f.artistInputs.at(-1).input).toEqual({ genre: ['Jazz'], location: 'Atlanta', state: 'GA', minFee: 200, maxFee: 1800, availableDate: '2027-02-10', verifiedOnly: true });
+    expect(f.artistInputs.at(-1).input).toEqual({ genre: ['Jazz'], location: 'Atlanta', state: 'GA', availableDate: '2027-02-10', verifiedOnly: true });
 
     // Equivalent applied filters from a fresh URL parse must not discard a draft.
     await act(async () => filterInput('location').props.onChange({ target: { value: 'Unapplied draft' } }));
@@ -163,7 +179,7 @@ describe('mounted public discovery using fixture-only queries', () => {
     expect(genreCheckbox('Blues').props.checked).toBe(false);
     expect(filterInput('avail-from').props.value).toBe('2027-03-01');
     expect(filterInput('avail-to').props.value).toBe('2027-03-04');
-    expect(filterSliders()[0].props['data-slider-value']).toEqual([0, 10000]);
+    expect(filterSliders()).toHaveLength(0);
     expect(root.root.findAllByType('div').some(node => node.props['data-select-value'] === 'northeast')).toBe(true);
     expect(root.root.findAllByType('button').filter(node => node.props.role === 'switch').map(node => node.props['aria-checked'])).toEqual([false, false]);
 

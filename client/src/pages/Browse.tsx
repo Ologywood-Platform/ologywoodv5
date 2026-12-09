@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Music, Palette, BookOpen, Search, MapPin, DollarSign, MessageSquare, Calendar, Heart, SlidersHorizontal, X, RotateCcw, Plane, Building2, Users, Filter, Wine, Disc3, Mic2, Theater, Trophy, TreePine, UtensilsCrossed, Sofa, Tent, Lock, HelpCircle, ArrowUpDown, Send, Loader2 } from "lucide-react";
+import { Music, Palette, BookOpen, Search, MapPin, MessageSquare, Calendar, Heart, SlidersHorizontal, X, RotateCcw, Plane, Building2, Users, Filter, Wine, Disc3, Mic2, Theater, Trophy, TreePine, UtensilsCrossed, Sofa, Tent, Lock, HelpCircle, ArrowUpDown, Send, Loader2 } from "lucide-react";
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -505,12 +505,6 @@ export default function Browse() {
                     <button onClick={() => setFilters(f => ({ ...f, region: undefined }))} className="ml-1 hover:bg-muted rounded-full p-0.5"><X className="h-3 w-3" /></button>
                   </Badge>
                 )}
-                {(filters.minFee || filters.maxFee) && (
-                  <Badge variant="secondary" className="gap-1 pl-2 pr-1 py-1">
-                    Fee: ${filters.minFee || 0} - ${filters.maxFee || '10,000+'}
-                    <button onClick={() => setFilters(f => ({ ...f, minFee: undefined, maxFee: undefined }))} className="ml-1 hover:bg-muted rounded-full p-0.5"><X className="h-3 w-3" /></button>
-                  </Badge>
-                )}
                 {(filters.availableFrom || filters.availableTo) && (
                   <Badge variant="secondary" className="gap-1 pl-2 pr-1 py-1">
                     Dates: {filters.availableFrom || '...'} to {filters.availableTo || '...'}
@@ -646,13 +640,8 @@ export default function Browse() {
                             </div>
                           )}
                           
-                          {artist.feeRangeMin && (
-                            <div className="flex items-center gap-1 text-xs sm:text-sm text-muted-foreground">
-                              <DollarSign className="h-3 w-3 flex-shrink-0" />
-                              <span>From ${artist.feeRangeMin}</span>
-                            </div>
-                          )}
-                          
+                          <p className="text-xs text-muted-foreground">Request booking details and pricing</p>
+
                           <div className="flex gap-2 pt-2">
                             <Button
                               size="sm"

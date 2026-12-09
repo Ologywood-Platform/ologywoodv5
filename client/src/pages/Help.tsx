@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useSearch } from 'wouter';
 import { PROFESSIONAL_GUIDES, TOOLBELT_GUIDE_SLUGS } from '@shared/professionalGuides';
 import { messagingHelpArticles } from '@shared/messagingHelp';
+import { bookingPricingHelpArticles } from '@shared/bookingPricingHelp';
 import { ChevronDown, Search, Mail, MessageCircle, Phone } from 'lucide-react';
 import SiteHeader from '@/components/SiteHeader';
 import ProfessionalToolbeltChecklist from '@/components/ProfessionalToolbeltChecklist';
@@ -153,6 +154,7 @@ const faqItems: FAQItem[] = [
   },
 
   // Booking & Contracts
+  ...bookingPricingHelpArticles,
   {
     id: 'booking-1',
     category: 'Booking & Contracts',

@@ -89,13 +89,11 @@ export function VenueDashboard() {
 
   // Fetch artists for discovery — only load when Artists tab is active
   const [artistFilters, setArtistFilters] = useState<ArtistFilterValues>({ searchQuery: '', genre: [], location: '' });
-  const hasFilters = artistFilters.genre.length > 0 || artistFilters.location || artistFilters.minFee || artistFilters.maxFee || artistFilters.availableDate;
+  const hasFilters = artistFilters.genre.length > 0 || artistFilters.location || artistFilters.availableDate;
   const { data: allArtists, isLoading: artistsLoading } = trpc.artist.search.useQuery(
     {
       genre: artistFilters.genre.length > 0 ? artistFilters.genre : undefined,
       location: artistFilters.location || undefined,
-      minFee: artistFilters.minFee,
-      maxFee: artistFilters.maxFee,
       availableDate: artistFilters.availableDate,
     },
     { enabled: !!user && (user.role === 'venue' || user.role === 'admin') && activeTab === 'artists', staleTime: 300_000 }

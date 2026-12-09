@@ -6,9 +6,6 @@ export interface Artist {
   genre: string[] | null;
   bio: string | null;
   location: string | null;
-  feeRangeMin: number | null;
-  feeRangeMax: number | null;
-  touringPartySize: number | null;
   profilePhotoUrl: string | null;
   mediaGallery: MediaGallery | null;
   createdAt: Date;
