@@ -11,3 +11,6 @@ The detail page renders `OlogyLiveBroadcastViewer` instead of booking controls f
 Persistent mounted regression tests use the real Wouter router and memory-location hook, isolating external data and unrelated navigation. Actual-router public-response tests isolate the database transport only. Browser verification uses the actual development frontend with fully intercepted API fixtures to avoid shared-database writes. The existing CSP already permits the YouTube iframe origin and is not modified.
 
 The work retains existing visual design, metadata, and platform-wide Ology Live access. It introduces no infrastructure, dependencies, schema changes, payment changes, or new role restrictions.
+## Completion status
+
+On December 17, 2026, the owner reported that the corrected Ology Live broadcast experience is working on both mobile and desktop. The watch-first implementation is accepted and is not an open repair task. The implementation checkpoint is `9b5a54d80f70e7700b3eb4e79ab7b6d443519fc3`; the owner's confirmation is distinct from the prior intercepted browser checks. No independent deployment-metadata or provider-playback certification is inferred. This follow-up records acceptance only and changes no application behavior.

@@ -27,6 +27,6 @@ Protected owner `getMyExperiences`, protected fan My Sessions responses, booking
 
 Evidence directory: `/home/ubuntu/ologywood-broadcast-viewer-20261217/`, including projection fixture, test/build/bundle logs, browser script/results/screenshots, and preserved initial failures. Previous routing and actual live publication evidence remain under their separate directories and are not replaced.
 
-## Release boundary
+## Completion and release record
 
-This is a new, unpublished candidate on top of the already-published routing repair. Save a checkpoint for owner publication. After publishing, refresh Adonis's profile, open the experience, choose Watch broadcast, and use Open on YouTube if provider playback/sign-in is blocked. No saved event, booking, payment, account, schema, secret, SEO, or YouTube setting was changed. Genuine production watch-first/provider playback verification remains pending until publication.
+The broadcast-viewing correction was saved as checkpoint `9b5a54d80f70e7700b3eb4e79ab7b6d443519fc3` on top of the published routing repair and handed off without automatic publication. On December 17, 2026, at approximately 4:00 p.m. EST, the owner reported “Outstanding its working!” and confirmed “Mobile and desktop.” The missing watch-first experience is accepted and resolved; it is no longer an outstanding repair task. This is owner-reported acceptance, not independent deployment-metadata or provider-playback certification. Keep Open on YouTube as the provider-controlled playback/sign-in fallback. No saved event, booking, payment, account, schema, secret, SEO, or YouTube setting was changed. This follow-up updates documentation only; it does not require another application correction.
