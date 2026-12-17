@@ -4,6 +4,13 @@ export interface PublicBroadcastFields {
   price?: unknown;
   platform?: unknown;
   linkSentAfterBooking?: unknown;
+  broadcastEndedAt?: unknown;
+  broadcastReplayEnabled?: unknown;
+}
+
+/** A stored end marker is terminal, independent of visibility or replay preference. */
+export function hasBroadcastEnded(value: { broadcastEndedAt?: unknown } | null | undefined): boolean {
+  return value?.broadcastEndedAt !== undefined && value?.broadcastEndedAt !== null;
 }
 
 /** Public watching is never a substitute for paid or booking-only access. */
@@ -42,5 +49,8 @@ export function parseYoutubeBroadcastUrl(value: unknown): { watchUrl: string; em
 
 /** Client defense-in-depth: only use the server's explicitly public broadcast field. */
 export function getPublicBroadcastView(value: (PublicBroadcastFields & { publicBroadcastUrl?: unknown }) | null | undefined) {
-  return isPublicFreeYoutubeBroadcast(value) ? parseYoutubeBroadcastUrl(value?.publicBroadcastUrl) : null;
+  const playbackAllowed = !hasBroadcastEnded(value)
+    || value?.broadcastReplayEnabled === true || value?.broadcastReplayEnabled === 1;
+  return isPublicFreeYoutubeBroadcast(value) && playbackAllowed
+    ? parseYoutubeBroadcastUrl(value?.publicBroadcastUrl) : null;
 }

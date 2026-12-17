@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl, getPublicBroadcastView } from '../shared/ologyLiveBroadcast';
+import { isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl, getPublicBroadcastView, hasBroadcastEnded } from '../shared/ologyLiveBroadcast';
 import { publicLiveExperience } from './services/ologyLivePublicExperience';
 
 const f = vi.hoisted(() => ({ rows: [] as any[], dbAvailable: true }));
@@ -96,5 +96,32 @@ describe('real Ology Live public endpoint projections', () => {
     await expect(caller().getTalentExperiences({ talentId: 7 })).resolves.toEqual([]);
     await expect(caller().browseExperiences()).resolves.toEqual([]);
     await expect(caller().getExperienceById({ id: 1 })).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  });
+});
+
+describe('ended/replay public-access policy', () => {
+  const broadcastEndedAt = new Date('2026-12-17T21:20:00Z');
+  it('does not infer ended from paused, duration, or a missing timestamp', () => {
+    expect(hasBroadcastEnded(fixture)).toBe(false);
+    expect(hasBroadcastEnded({ broadcastEndedAt: null })).toBe(false);
+    expect(hasBroadcastEnded(null)).toBe(false);
+    expect(hasBroadcastEnded({ broadcastEndedAt })).toBe(true);
+  });
+  it.each([false, null, undefined, 'true'])('never exposes ended replay without explicit opt-in: %s', broadcastReplayEnabled => {
+    const row = { ...fixture, broadcastEndedAt, broadcastReplayEnabled };
+    expect(publicLiveExperience(row as any).publicBroadcastUrl).toBeNull();
+    expect(getPublicBroadcastView({ ...row, publicBroadcastUrl: watch })).toBeNull();
+  });
+  it('normalizes ended display state and allows an explicitly enabled eligible replay', () => {
+    const row = { ...fixture, broadcastEndedAt, broadcastReplayEnabled: true };
+    const projected = publicLiveExperience(row as any);
+    expect(projected).toMatchObject({ broadcastEndedAt: '2026-12-17T21:20:00.000Z', broadcastReplayEnabled: true, publicBroadcastUrl: watch });
+    expect(projected).not.toHaveProperty('platformLink');
+    expect(getPublicBroadcastView(projected)).toHaveProperty('watchUrl', watch);
+  });
+  it.each([{ price: '10.00' }, { linkSentAfterBooking: true }, { isActive: false }, { platformLink: 'https://evil.test/video' }])('replay never weakens existing access: %j', patch => {
+    const projected = publicLiveExperience({ ...fixture, broadcastEndedAt, broadcastReplayEnabled: true, ...patch } as any);
+    expect(projected.publicBroadcastUrl).toBeNull();
+    expect(getPublicBroadcastView(projected)).toBeNull();
   });
 });

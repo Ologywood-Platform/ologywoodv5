@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
+import { getPublicBroadcastView, hasBroadcastEnded, isPublicFreeYoutubeBroadcast } from "@shared/ologyLiveBroadcast";
 import {
   Video, Clock, DollarSign, Users, Calendar, Search, Zap,
   Gamepad2, Music, Dumbbell, MessageCircle, Camera, Film, Palette, Briefcase, Star, ArrowLeft
@@ -33,6 +34,8 @@ interface LiveExperience {
   maxAttendees: number | null;
   platform: string;
   publicBroadcastUrl: string | null;
+  broadcastEndedAt: string | null;
+  broadcastReplayEnabled: boolean;
   linkSentAfterBooking: boolean | null;
   category: string;
   tags: string[] | null;
@@ -149,6 +152,11 @@ export default function OlogyLiveBrowse() {
           {filteredExperiences.map(exp => {
             const catInfo = CATEGORIES.find(c => c.value === exp.category);
             const CatIcon = catInfo?.icon || Star;
+            const ended = exp.capacityType === "broadcast" && hasBroadcastEnded(exp);
+            const publicBroadcast = getPublicBroadcastView(exp);
+            const ctaLabel = publicBroadcast
+              ? ended ? "Watch replay" : "Watch broadcast"
+              : ended && isPublicFreeYoutubeBroadcast(exp) ? "View event details" : "View & Book";
             return (
               <Card key={exp.id} className="hover:shadow-md transition-shadow group cursor-pointer">
                 <CardContent className="pt-5 pb-4">
@@ -163,6 +171,14 @@ export default function OlogyLiveBrowse() {
                        exp.capacityType === "small_group" ? "Small Group" : "Broadcast"}
                     </Badge>
                   </div>
+                  {ended && (
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      <Badge variant="secondary" className="text-xs">Ended</Badge>
+                      {publicBroadcast && (
+                        <Badge variant="outline" className="text-xs">Replay enabled</Badge>
+                      )}
+                    </div>
+                  )}
 
                   {/* Title & Description */}
                   <h3 className="font-semibold text-lg leading-tight group-hover:text-primary transition-colors">
@@ -218,7 +234,7 @@ export default function OlogyLiveBrowse() {
                   {/* CTA */}
                   <Button className="w-full mt-4" variant="default" asChild>
                     <a href={`/ology-live/${exp.id}`}>
-                      View & Book
+                      {ctaLabel}
                     </a>
                   </Button>
                 </CardContent>

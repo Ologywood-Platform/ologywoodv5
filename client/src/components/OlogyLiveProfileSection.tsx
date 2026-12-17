@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { trpc } from "../lib/trpc";
 import { Video, Clock, Users, Star, ExternalLink, Share2, Check, Link2 } from "lucide-react";
+import { Badge } from "./ui/badge";
+import { getPublicBroadcastView, hasBroadcastEnded, isPublicFreeYoutubeBroadcast } from "@shared/ologyLiveBroadcast";
 
 interface OlogyLiveProfileSectionProps {
   talentId: number;
@@ -150,7 +152,13 @@ export function OlogyLiveProfileSection({ talentId, talentName }: OlogyLiveProfi
       </p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {talentExperiences.map((exp: any) => (
+        {talentExperiences.map((exp: any) => {
+          const ended = exp.capacityType === "broadcast" && hasBroadcastEnded(exp);
+          const publicBroadcast = getPublicBroadcastView(exp);
+          const ctaLabel = publicBroadcast
+            ? ended ? "Watch replay" : "Watch broadcast"
+            : ended && isPublicFreeYoutubeBroadcast(exp) ? "View event details" : "View & Book";
+          return (
           <div
             key={exp.id}
             className="border rounded-lg p-4 hover:shadow-md transition-shadow group relative"
@@ -164,6 +172,12 @@ export function OlogyLiveProfileSection({ talentId, talentName }: OlogyLiveProfi
                   {formatPrice(exp.price)}
                 </span>
               </div>
+              {ended && (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  <Badge variant="secondary">Ended</Badge>
+                  {publicBroadcast && <Badge variant="outline">Replay enabled</Badge>}
+                </div>
+              )}
 
               {exp.description && (
                 <p className="text-sm text-gray-600 mb-3 line-clamp-2">
@@ -190,6 +204,9 @@ export function OlogyLiveProfileSection({ talentId, talentName }: OlogyLiveProfi
                   </span>
                 )}
               </div>
+              <span className="mt-3 inline-flex text-sm font-medium text-purple-600">
+                {ctaLabel}
+              </span>
             </a>
 
             {/* Share Button */}
@@ -214,7 +231,8 @@ export function OlogyLiveProfileSection({ talentId, talentName }: OlogyLiveProfi
               />
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

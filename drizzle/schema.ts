@@ -2537,6 +2537,9 @@ export const ologyLiveExperiences = mysqlTable("ology_live_experiences", {
   // Availability
   recurringSchedule: json("recurringSchedule"), // { monday: [{start: "19:00", end: "21:00"}], tuesday: [...] }
   isActive: boolean("isActive").default(true).notNull(), // talent can pause offerings
+  // Ending a public broadcast is distinct from pausing; old rows stay ongoing.
+  broadcastEndedAt: timestamp("broadcastEndedAt"),
+  broadcastReplayEnabled: boolean("broadcastReplayEnabled").default(false).notNull(),
   // Stats
   totalBookings: int("totalBookings").default(0),
   averageRating: decimal("averageRating", { precision: 3, scale: 2 }),

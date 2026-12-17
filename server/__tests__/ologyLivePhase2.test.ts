@@ -93,10 +93,24 @@ describe("Ology Live Phase 2 - Recurring Availability", () => {
     expect(service).toContain("durationMinutes * 60_000");
   });
 
-  it("should avoid creating duplicate time slots", () => {
-    const content = fs.readFileSync(routerPath, "utf-8");
-    expect(content).toContain("existing");
-    expect(content).toContain("!existing");
+  it("should avoid creating duplicate time slots", async () => {
+    const { createRecurringLiveSlots } = await import("../services/ologyLiveScheduleService");
+    const statements: string[] = [];
+    const connection = { execute: async (statement: string) => {
+      statements.push(statement);
+      if (!statement.startsWith("SELECT id FROM ology_live_time_slots WHERE experienceId=? AND startTime=? AND endTime=?")) {
+        throw new Error("Duplicate candidates must not reach conflict checks or inserts.");
+      }
+      return [[{ id: 42 }], []];
+    } };
+    const result = await createRecurringLiveSlots(connection as any,
+      { id: 1, talentId: 7, duration: 15, maxAttendees: 100 } as any,
+      { dayOfWeek: [0, 1, 2, 3, 4, 5, 6], startHour: 20, startMinute: 0, endHour: 21, endMinute: 0, timezone: "UTC", weeksAhead: 1 },
+      Date.parse("2030-01-01T00:00:00Z"));
+    expect(result.slotsCreated).toBe(0);
+    expect(result.skipReasons.duplicate).toBeGreaterThan(0);
+    expect(result.skipReasons.duplicate).toBe(statements.length);
+    expect(statements.some(statement => statement.startsWith("INSERT"))).toBe(false);
   });
 
   it("should only generate future time slots", () => {

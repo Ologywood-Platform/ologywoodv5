@@ -8,7 +8,7 @@ import { Textarea } from "../components/ui/textarea";
 import { Label } from "../components/ui/label";
 import { SiteHeader } from "@/components/SiteHeader";
 import { OlogyLiveBroadcastViewer } from "@/components/OlogyLiveBroadcastViewer";
-import { getPublicBroadcastView } from "@shared/ologyLiveBroadcast";
+import { getPublicBroadcastView, hasBroadcastEnded } from "@shared/ologyLiveBroadcast";
 import {
   Video, Clock, DollarSign, Users, Calendar, ArrowLeft,
   Gamepad2, Music, Dumbbell, MessageCircle, Camera, Film, Palette, Briefcase, Star, Zap,
@@ -43,6 +43,8 @@ interface LiveExperience {
   tags: string[] | null;
   coverImageUrl: string | null;
   isActive: boolean;
+  broadcastEndedAt: string | null;
+  broadcastReplayEnabled: boolean;
   totalBookings: number | null;
   averageRating: string | null;
   createdAt: Date;
@@ -62,12 +64,13 @@ export default function OlogyLiveExperience() {
   const experienceId = Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : 0;
   const experience = trpc.ologyLive.getExperienceById.useQuery(
     { id: experienceId },
-    { enabled: experienceId > 0 }
+    { enabled: experienceId > 0, refetchInterval: 15_000, refetchIntervalInBackground: false }
   );
   const publicBroadcast = getPublicBroadcastView(experience.data);
+  const broadcastEnded = hasBroadcastEnded(experience.data);
   const slots = trpc.ologyLive.getAvailableSlots.useQuery(
     { experienceId },
-    { enabled: experienceId > 0 && !!experience.data && !publicBroadcast }
+    { enabled: experienceId > 0 && !!experience.data && !publicBroadcast && !broadcastEnded }
   );
 
   const bookExperience = trpc.ologyLive.bookExperience.useMutation({
@@ -152,7 +155,7 @@ export default function OlogyLiveExperience() {
 
       {/* Experience Header */}
       <div className="space-y-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Badge variant="secondary" className="flex items-center gap-1">
             <CatIcon className="h-3.5 w-3.5" />
             {catInfo.label}
@@ -161,6 +164,7 @@ export default function OlogyLiveExperience() {
             {exp.capacityType === "one_on_one" ? "1-on-1 Private" :
              exp.capacityType === "small_group" ? "Small Group" : "Broadcast"}
           </Badge>
+          {broadcastEnded && <Badge variant="secondary">Ended</Badge>}
         </div>
 
         <h1 className="text-3xl font-bold">{exp.title}</h1>
@@ -215,15 +219,30 @@ export default function OlogyLiveExperience() {
 
       {publicBroadcast && (
         <OlogyLiveBroadcastViewer
-          key={exp.id}
+          key={`${exp.id}:${broadcastEnded}:${publicBroadcast.watchUrl}`}
           title={exp.title}
           watchUrl={publicBroadcast.watchUrl}
           embedUrl={publicBroadcast.embedUrl}
+          ended={broadcastEnded}
         />
       )}
 
+      {broadcastEnded && !publicBroadcast && (
+        <Card role="status">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5" /> This broadcast has ended
+            </CardTitle>
+            <CardDescription>
+              The live session is over. No public replay is available on this page.
+              You can explore the host's other experiences for future sessions.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
       {/* Booking Section */}
-      {!publicBroadcast && <Card>
+      {!publicBroadcast && !broadcastEnded && <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Calendar className="h-5 w-5" />

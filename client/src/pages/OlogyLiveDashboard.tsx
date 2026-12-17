@@ -7,6 +7,8 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { SiteHeader } from "@/components/SiteHeader";
+import { OlogyLiveEndBroadcastDialog, type EndBroadcastExperience } from "@/components/OlogyLiveEndBroadcastDialog";
+import { hasBroadcastEnded, isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl } from "@shared/ologyLiveBroadcast";
 import {
   Video, Plus, Calendar, Users, DollarSign, Clock, Trash2, Edit2,
   ToggleLeft, ToggleRight, Zap, Gamepad2, Music, Dumbbell, MessageCircle,
@@ -41,6 +43,7 @@ const DURATIONS = [15, 30, 45, 60, 90, 120];
 export default function OlogyLiveDashboard() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [endingBroadcast, setEndingBroadcast] = useState<EndBroadcastExperience | null>(null);
 
   // Form state
   const [title, setTitle] = useState("");
@@ -75,6 +78,13 @@ export default function OlogyLiveDashboard() {
 
   const toggleActive = trpc.ologyLive.toggleActive.useMutation({
     onSuccess: () => utils.ologyLive.getMyExperiences.invalidate(),
+  });
+
+  const markBroadcastEnded = trpc.ologyLive.markBroadcastEnded.useMutation({
+    onSuccess: () => {
+      setEndingBroadcast(null);
+      void utils.ologyLive.invalidate();
+    },
   });
 
   const deleteExperience = trpc.ologyLive.deleteExperience.useMutation({
@@ -460,6 +470,9 @@ export default function OlogyLiveDashboard() {
             {experiences.data.map(exp => {
               const catInfo = CATEGORIES.find(c => c.value === exp.category);
               const CatIcon = catInfo?.icon || Star;
+              const ended = hasBroadcastEnded(exp);
+              const canManageBroadcast = isPublicFreeYoutubeBroadcast({ ...exp, isActive: true })
+                && !!parseYoutubeBroadcastUrl(exp.platformLink);
               return (
                 <Card key={exp.id} className={`relative ${!exp.isActive ? "opacity-60" : ""}`}>
                   <CardContent className="pt-5 pb-4">
@@ -473,9 +486,13 @@ export default function OlogyLiveDashboard() {
                           <p className="text-xs text-muted-foreground">{catInfo?.label || exp.category}</p>
                         </div>
                       </div>
-                      <Badge variant={exp.isActive ? "default" : "secondary"} className="text-xs">
-                        {exp.isActive ? "Active" : "Paused"}
-                      </Badge>
+                      <div className="flex flex-wrap justify-end gap-1">
+                        <Badge variant={exp.isActive && !ended ? "default" : "secondary"} className="text-xs">
+                          {ended ? "Ended" : exp.isActive ? "Active" : "Paused"}
+                        </Badge>
+                        {ended && !exp.isActive && <Badge variant="outline" className="text-xs">Paused</Badge>}
+                        {ended && exp.broadcastReplayEnabled && <Badge variant="outline" className="text-xs">Replay enabled</Badge>}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs mb-3">
@@ -498,10 +515,18 @@ export default function OlogyLiveDashboard() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-2 border-t">
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t">
                       <Button variant="ghost" size="sm" onClick={() => handleEdit(exp)}>
                         <Edit2 className="h-3.5 w-3.5 mr-1" /> Edit
                       </Button>
+                      {canManageBroadcast && (
+                        <Button variant="outline" size="sm" onClick={() => {
+                          markBroadcastEnded.reset();
+                          setEndingBroadcast(exp);
+                        }}>
+                          {ended ? "Replay settings" : "Mark broadcast ended"}
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"
@@ -566,6 +591,16 @@ export default function OlogyLiveDashboard() {
         </div>
       )}
     </div>
+    {endingBroadcast && (
+      <OlogyLiveEndBroadcastDialog
+        key={endingBroadcast.id}
+        experience={endingBroadcast}
+        pending={markBroadcastEnded.isPending}
+        error={markBroadcastEnded.error?.message}
+        onCancel={() => { setEndingBroadcast(null); markBroadcastEnded.reset(); }}
+        onSave={replayEnabled => markBroadcastEnded.mutate({ id: endingBroadcast.id, replayEnabled })}
+      />
+    )}
     </>
   );
 }

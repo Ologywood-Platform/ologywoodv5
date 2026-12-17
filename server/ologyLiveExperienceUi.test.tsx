@@ -1,4 +1,4 @@
-import React, { createElement } from 'react';
+import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Router, Route } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
@@ -33,8 +33,7 @@ const button = (label: string) => root!.root.findAllByType('button').find(n =>
 async function mount(path = '/ology-live/1') {
   location = memoryLocation({ path, record: true });
   await act(async () => {
-    root = create(createElement(Router, { hook: location.hook },
-      createElement(Route, { path: '/ology-live/:id', component: OlogyLiveExperience })));
+    root = create(<Router hook={location.hook}><Route path="/ology-live/:id" component={OlogyLiveExperience} /></Router>);
   });
 }
 beforeEach(() => {
@@ -68,7 +67,7 @@ describe('Ology Live detail in the real application router', () => {
     f.experience = { ...f.experience, data: undefined, isLoading: true };
     await mount(); expect(text()).toContain('Loading experience');
     f.experience = { ...f.experience, isLoading: false };
-    await act(async () => root!.update(createElement(Router, { hook: location.hook }, createElement(Route, { path: '/ology-live/:id', component: OlogyLiveExperience }))));
+    await act(async () => root!.update(<Router hook={location.hook}><Route path="/ology-live/:id" component={OlogyLiveExperience} /></Router>));
     expect(text()).toContain('Experience not found');
   });
   it('preserves time-slot selection, notes and the existing booking payload', async () => {
@@ -128,5 +127,52 @@ describe('public broadcast watching versus restricted session booking', () => {
     expect(text()).not.toContain('private.test');
     await act(async () => button('My Sessions').props.onClick());
     expect(location.history?.at(-1)).toBe('/ology-live/my-sessions');
+  });
+});
+
+describe('ended broadcast lifecycle on the real detail page', () => {
+  const endedAt = '2026-12-17T21:20:00.000Z';
+  it.each([false, undefined, null, 'true'])('ended with unapproved replay %s has no player, link, booking form or slot query', async broadcastReplayEnabled => {
+    f.experience.data = { ...publicBroadcast, broadcastEndedAt: endedAt, broadcastReplayEnabled };
+    await mount();
+    expect(text()).toContain('This broadcast has ended');
+    expect(text()).not.toContain('Book This Experience');
+    expect(text()).not.toContain('Watch broadcast');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+    expect(root!.root.findAllByType('a').some(n => n.props.href?.includes('youtube'))).toBe(false);
+    expect(f.queries[1].options.enabled).toBe(false);
+    expect(f.mutate).not.toHaveBeenCalled();
+  });
+  it('offers a click-loaded replay with provider fallback and no booking', async () => {
+    f.experience.data = { ...publicBroadcast, broadcastEndedAt: endedAt, broadcastReplayEnabled: true };
+    await mount();
+    expect(text()).toContain('Watch the replay');
+    expect(text()).toContain('This broadcast has ended');
+    expect(text()).not.toContain('Book This Experience');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+    await act(async () => button('Watch replay').props.onClick());
+    expect(root!.root.findByType('iframe').props.title).toContain('YouTube replay');
+    expect(root!.root.findAllByType('a').some(n => n.props.href === publicBroadcast.publicBroadcastUrl)).toBe(true);
+    expect(f.queries[1].options.enabled).toBe(false);
+    expect(f.mutate).not.toHaveBeenCalled();
+  });
+  it.each([{ publicBroadcastUrl: null }, { publicBroadcastUrl: 'https://evil.test/watch?v=AKT2wQMpC7c' }, { price: '10.00' }, { linkSentAfterBooking: true }])('ended replay fails closed for inaccessible data: %j', async patch => {
+    f.experience.data = { ...publicBroadcast, broadcastEndedAt: endedAt, broadcastReplayEnabled: true, ...patch };
+    await mount();
+    expect(text()).toContain('This broadcast has ended');
+    expect(text()).not.toContain('Book This Experience');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+    expect(f.queries[1].options.enabled).toBe(false);
+  });
+  it('removes a loaded broadcast player when a refresh reports ended without replay', async () => {
+    f.experience.data = { ...publicBroadcast }; await mount();
+    await act(async () => button('Watch broadcast').props.onClick());
+    expect(root!.root.findAllByType('iframe')).toHaveLength(1);
+    f.experience.data = { ...publicBroadcast, broadcastEndedAt: endedAt, broadcastReplayEnabled: false };
+    await act(async () => root!.update(<Router hook={location.hook}><Route path="/ology-live/:id" component={OlogyLiveExperience} /></Router>));
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+    expect(text()).toContain('This broadcast has ended');
+    expect(f.queries.at(-1).options.enabled).toBe(false);
+    expect(f.mutate).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,8 @@ import { ologyLiveExperiences, ologyLiveBookings, ologyLiveTimeSlots } from '../
 import { stripe } from '../stripe';
 import { ENV } from '../_core/env';
 import { reconcileOlogyLiveReservations } from '../services/ologyLiveCheckoutService';
-import { publicLiveExperience } from '../services/ologyLivePublicExperience';
+import { canonicalBroadcastEndedAt, publicLiveExperience } from '../services/ologyLivePublicExperience';
+import { isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl } from '../../shared/ologyLiveBroadcast';
 import {
   LiveScheduleError,
   assertLiveIntervalAvailable,
@@ -104,10 +105,23 @@ async function sqlWrite(conn: LiveScheduleConnection, statement: string, values:
   return result as { insertId?: number; affectedRows?: number };
 }
 
-async function requireLiveExperience(conn: LiveScheduleConnection, id: number, talentId: number): Promise<LiveExperienceRow> {
+type BroadcastLifecycleExperience = LiveExperienceRow & {
+  broadcastEndedAt?: Date | string | null;
+  broadcastReplayEnabled?: boolean | number;
+};
+
+function requirePublicYoutubeBroadcast(experience: LiveExperienceRow): void {
+  // Paused owner rows are eligible, but this check never activates them.
+  if (!isPublicFreeYoutubeBroadcast({ ...experience, isActive: true })
+    || !parseYoutubeBroadcastUrl(experience.platformLink)) {
+    throw new LiveScheduleError('Only free public YouTube broadcasts can be marked ended or edited after ending.');
+  }
+}
+
+async function requireLiveExperience(conn: LiveScheduleConnection, id: number, talentId: number): Promise<BroadcastLifecycleExperience> {
   const experience = await getLockedExperience(conn, id, talentId);
   if (!experience) throw new LiveScheduleError('Experience not found.', 'not_found');
-  return experience;
+  return experience as BroadcastLifecycleExperience;
 }
 
 async function cancelUnlinkedReservation(talentId: number, bookingId: number): Promise<void> {
@@ -154,25 +168,50 @@ export const ologyLiveRouter = router({
   updateExperience: talentProcedure
     .input(z.object({ id: z.number().int().safe().positive() }).merge(experienceInputSchema.partial()).strict())
     .mutation(async ({ ctx, input }) => {
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
-      const [existing] = await db.select().from(ologyLiveExperiences)
-        .where(and(eq(ologyLiveExperiences.id, input.id), eq(ologyLiveExperiences.talentId, ctx.user.id))).limit(1);
-      if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'Experience not found' });
-      const updates: Record<string, unknown> = {};
-      for (const key of ['title', 'description', 'duration', 'platform', 'platformLink', 'linkSentAfterBooking', 'category', 'tags', 'coverImageUrl', 'recurringSchedule'] as const) {
-        if (input[key] !== undefined) updates[key] = input[key] ?? null;
-      }
-      if (input.price !== undefined) updates.price = String(input.price);
-      if (input.capacityType !== undefined) updates.capacityType = input.capacityType;
-      if (input.maxAttendees !== undefined || input.capacityType !== undefined) {
-        updates.maxAttendees = normalizedCapacity({
-          capacityType: input.capacityType ?? existing.capacityType,
-          maxAttendees: input.maxAttendees ?? existing.maxAttendees ?? undefined,
+      try {
+        return await withLockedLiveTalent(ctx.user.id, async conn => {
+          const existing = await requireLiveExperience(conn, input.id, ctx.user.id);
+          const updates: Record<string, unknown> = {};
+          for (const key of ['title', 'description', 'duration', 'platform', 'platformLink', 'linkSentAfterBooking', 'category', 'tags', 'coverImageUrl', 'recurringSchedule'] as const) {
+            if (input[key] !== undefined) updates[key] = input[key] ?? null;
+          }
+          if (input.price !== undefined) updates.price = String(input.price);
+          if (input.capacityType !== undefined) updates.capacityType = input.capacityType;
+          if (input.maxAttendees !== undefined || input.capacityType !== undefined) {
+            updates.maxAttendees = normalizedCapacity({
+              capacityType: input.capacityType ?? existing.capacityType,
+              maxAttendees: input.maxAttendees ?? existing.maxAttendees ?? undefined,
+            });
+          }
+          // Validate the actual merged row in the same lock as mark/reserve.
+          if (existing.broadcastEndedAt != null) requirePublicYoutubeBroadcast({ ...existing, ...updates } as LiveExperienceRow);
+          const entries = Object.entries(updates);
+          if (entries.length) await sqlWrite(conn,
+            `UPDATE ology_live_experiences SET ${entries.map(([key]) => `\`${key}\`=?`).join(',')} WHERE id=? AND talentId=?`,
+            [...entries.map(([key, value]) => ['tags', 'recurringSchedule'].includes(key) && value != null ? JSON.stringify(value) : value), input.id, ctx.user.id],
+          );
+          return { success: true };
         });
-      }
-      await db.update(ologyLiveExperiences).set(updates).where(eq(ologyLiveExperiences.id, input.id));
-      return { success: true };
+      } catch (error) { return asTrpc(error); }
+    }),
+
+  markBroadcastEnded: talentProcedure
+    .input(z.object({ id: z.number().int().safe().positive(), replayEnabled: z.boolean() }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await withLockedLiveTalent(ctx.user.id, async conn => {
+          const experience = await requireLiveExperience(conn, input.id, ctx.user.id);
+          requirePublicYoutubeBroadcast(experience);
+          // UTC is enforced by the existing lock; COALESCE preserves the first mark.
+          // No activation, provider, slot, booking, or financial columns are written.
+          await sqlWrite(conn,
+            'UPDATE ology_live_experiences SET broadcastEndedAt=COALESCE(broadcastEndedAt,UTC_TIMESTAMP()), broadcastReplayEnabled=? WHERE id=? AND talentId=?',
+            [input.replayEnabled ? 1 : 0, input.id, ctx.user.id],
+          );
+          const ended = await requireLiveExperience(conn, input.id, ctx.user.id);
+          return { success: true, broadcastEndedAt: canonicalBroadcastEndedAt(ended.broadcastEndedAt), broadcastReplayEnabled: truthy(ended.broadcastReplayEnabled) };
+        });
+      } catch (error) { return asTrpc(error); }
     }),
 
   toggleActive: talentProcedure.input(z.object({ id: z.number().int().safe().positive(), isActive: z.boolean() }).strict()).mutation(async ({ ctx, input }) => {
@@ -300,13 +339,18 @@ export const ologyLiveRouter = router({
   }),
 
   getAvailableSlots: publicProcedure.input(z.object({ experienceId: z.number().int().safe().positive() }).strict()).query(async ({ input }) => {
-    await reconcileOlogyLiveReservations({ experienceId: input.experienceId });
     const db = await getDb();
     if (!db) return [];
+    const [experience] = await db.select({ broadcastEndedAt: ologyLiveExperiences.broadcastEndedAt }).from(ologyLiveExperiences)
+      .where(eq(ologyLiveExperiences.id, input.experienceId)).limit(1);
+    if (experience?.broadcastEndedAt != null) return [];
+    await reconcileOlogyLiveReservations({ experienceId: input.experienceId });
     return db.select().from(ologyLiveTimeSlots).where(and(
       eq(ologyLiveTimeSlots.experienceId, input.experienceId),
       eq(ologyLiveTimeSlots.isAvailable, true),
       gte(ologyLiveTimeSlots.startTime, new Date()),
+      // Recheck in the actual slot read if ending won the earlier lookup race.
+      sql`EXISTS (SELECT 1 FROM ology_live_experiences e WHERE e.id=${ologyLiveTimeSlots.experienceId} AND e.broadcastEndedAt IS NULL)`,
     )).orderBy(asc(ologyLiveTimeSlots.startTime));
   }),
 
@@ -518,6 +562,7 @@ async function withLockedLiveTalentForReservation(
   return withLockedLiveTalent(outside.talentId, async conn => {
     const experience = await requireLiveExperience(conn, experienceId, outside.talentId);
     if (!isLiveActive(experience.isActive)) throw new LiveScheduleError('Experience not found or inactive.', 'not_found');
+    if (experience.broadcastEndedAt != null) throw new LiveScheduleError('This broadcast has ended and is no longer accepting reservations.');
     if (experience.talentId === fanId) throw new LiveScheduleError('You cannot book your own experience.');
     const price = Number(experience.price);
     if (!Number.isFinite(price) || price < 0) throw new LiveScheduleError('This experience has an invalid price.');
