@@ -7,6 +7,7 @@ import { ologyLiveExperiences, ologyLiveBookings, ologyLiveTimeSlots } from '../
 import { stripe } from '../stripe';
 import { ENV } from '../_core/env';
 import { reconcileOlogyLiveReservations } from '../services/ologyLiveCheckoutService';
+import { publicLiveExperience } from '../services/ologyLivePublicExperience';
 import {
   LiveScheduleError,
   assertLiveIntervalAvailable,
@@ -283,7 +284,8 @@ export const ologyLiveRouter = router({
   getTalentExperiences: publicProcedure.input(z.object({ talentId: z.number().int().safe().positive() }).strict()).query(async ({ input }) => {
     const db = await getDb();
     if (!db) return [];
-    return db.select().from(ologyLiveExperiences).where(and(eq(ologyLiveExperiences.talentId, input.talentId), eq(ologyLiveExperiences.isActive, true))).orderBy(asc(ologyLiveExperiences.createdAt));
+    const experiences = await db.select().from(ologyLiveExperiences).where(and(eq(ologyLiveExperiences.talentId, input.talentId), eq(ologyLiveExperiences.isActive, true))).orderBy(asc(ologyLiveExperiences.createdAt));
+    return experiences.map(publicLiveExperience);
   }),
 
   getExperienceById: publicProcedure.input(z.object({ id: z.number().int().safe().positive() }).strict()).query(async ({ input }) => {
@@ -294,7 +296,7 @@ export const ologyLiveRouter = router({
       eq(ologyLiveExperiences.isActive, true),
     )).limit(1);
     if (!experience) throw new TRPCError({ code: 'NOT_FOUND', message: 'Experience not found' });
-    return experience;
+    return publicLiveExperience(experience);
   }),
 
   getAvailableSlots: publicProcedure.input(z.object({ experienceId: z.number().int().safe().positive() }).strict()).query(async ({ input }) => {
@@ -463,7 +465,8 @@ export const ologyLiveRouter = router({
     const conditions = [eq(ologyLiveExperiences.isActive, true)];
     if (input?.category) conditions.push(eq(ologyLiveExperiences.category, input.category));
     if (input?.capacityType) conditions.push(eq(ologyLiveExperiences.capacityType, input.capacityType as never));
-    return db.select().from(ologyLiveExperiences).where(and(...conditions)).orderBy(desc(ologyLiveExperiences.createdAt)).limit(input?.limit || 20).offset(input?.offset || 0);
+    const experiences = await db.select().from(ologyLiveExperiences).where(and(...conditions)).orderBy(desc(ologyLiveExperiences.createdAt)).limit(input?.limit || 20).offset(input?.offset || 0);
+    return experiences.map(publicLiveExperience);
   }),
 
   // ===== RECURRING AVAILABILITY =====

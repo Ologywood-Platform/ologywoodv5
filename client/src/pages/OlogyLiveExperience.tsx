@@ -7,6 +7,8 @@ import { Badge } from "../components/ui/badge";
 import { Textarea } from "../components/ui/textarea";
 import { Label } from "../components/ui/label";
 import { SiteHeader } from "@/components/SiteHeader";
+import { OlogyLiveBroadcastViewer } from "@/components/OlogyLiveBroadcastViewer";
+import { getPublicBroadcastView } from "@shared/ologyLiveBroadcast";
 import {
   Video, Clock, DollarSign, Users, Calendar, ArrowLeft,
   Gamepad2, Music, Dumbbell, MessageCircle, Camera, Film, Palette, Briefcase, Star, Zap,
@@ -35,7 +37,7 @@ interface LiveExperience {
   capacityType: string;
   maxAttendees: number | null;
   platform: string;
-  platformLink: string | null;
+  publicBroadcastUrl: string | null;
   linkSentAfterBooking: boolean | null;
   category: string;
   tags: string[] | null;
@@ -46,7 +48,6 @@ interface LiveExperience {
   createdAt: Date;
   updatedAt: Date;
   talentId: number;
-  recurringSchedule: unknown;
 }
 
 export default function OlogyLiveExperience() {
@@ -63,9 +64,10 @@ export default function OlogyLiveExperience() {
     { id: experienceId },
     { enabled: experienceId > 0 }
   );
+  const publicBroadcast = getPublicBroadcastView(experience.data);
   const slots = trpc.ologyLive.getAvailableSlots.useQuery(
     { experienceId },
-    { enabled: experienceId > 0 }
+    { enabled: experienceId > 0 && !!experience.data && !publicBroadcast }
   );
 
   const bookExperience = trpc.ologyLive.bookExperience.useMutation({
@@ -129,22 +131,12 @@ export default function OlogyLiveExperience() {
         <p className="text-muted-foreground mt-2 max-w-md mx-auto">
           Your session has been booked. You'll receive a confirmation email with the join link and details.
         </p>
-        {exp.platformLink && !exp.linkSentAfterBooking && (
-          <Card className="max-w-sm mx-auto mt-6">
-            <CardContent className="py-4">
-              <p className="text-sm font-medium">Join Link:</p>
-              <a href={exp.platformLink} target="_blank" rel="noopener noreferrer" className="text-primary underline text-sm break-all">
-                {exp.platformLink}
-              </a>
-            </CardContent>
-          </Card>
-        )}
         <div className="flex gap-3 justify-center mt-6">
           <Button onClick={() => navigate("/ology-live")}>
             Browse More Experiences
           </Button>
-          <Button variant="outline" onClick={() => navigate("/dashboard")}>
-            My Bookings
+          <Button variant="outline" onClick={() => navigate("/ology-live/my-sessions")}>
+            My Sessions
           </Button>
         </div>
       </div>
@@ -221,8 +213,17 @@ export default function OlogyLiveExperience() {
         ) : null}
       </div>
 
+      {publicBroadcast && (
+        <OlogyLiveBroadcastViewer
+          key={exp.id}
+          title={exp.title}
+          watchUrl={publicBroadcast.watchUrl}
+          embedUrl={publicBroadcast.embedUrl}
+        />
+      )}
+
       {/* Booking Section */}
-      <Card>
+      {!publicBroadcast && <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Calendar className="h-5 w-5" />
@@ -346,7 +347,7 @@ export default function OlogyLiveExperience() {
             <a href="/disclaimer" className="text-purple-600 hover:underline">View Disclaimer</a>
           </p>
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 }

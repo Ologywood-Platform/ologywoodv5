@@ -32,7 +32,7 @@ interface LiveExperience {
   capacityType: string;
   maxAttendees: number | null;
   platform: string;
-  platformLink: string | null;
+  publicBroadcastUrl: string | null;
   linkSentAfterBooking: boolean | null;
   category: string;
   tags: string[] | null;
@@ -43,7 +43,6 @@ interface LiveExperience {
   createdAt: Date;
   updatedAt: Date;
   talentId: number;
-  recurringSchedule: unknown;
 }
 
 export default function OlogyLiveBrowse() {

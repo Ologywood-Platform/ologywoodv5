@@ -84,3 +84,49 @@ describe('Ology Live detail in the real application router', () => {
     expect(text()).toContain('Booking Confirmed!');
   });
 });
+
+const publicBroadcast = {
+  ...fixture, capacityType: 'broadcast', platform: 'youtube_live', linkSentAfterBooking: false,
+  publicBroadcastUrl: 'https://www.youtube.com/watch?v=AKT2wQMpC7c',
+};
+describe('public broadcast watching versus restricted session booking', () => {
+  it('shows Watch broadcast without requiring or creating a booking or querying slots', async () => {
+    f.experience.data = { ...publicBroadcast }; f.slots.data = [];
+    await mount();
+    expect(text()).toContain('Watch this broadcast');
+    expect(text()).toContain('You do not need to book a time slot to watch');
+    expect(text()).not.toContain('Book This Experience');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+    expect(f.queries[1].options.enabled).toBe(false);
+    const link = root!.root.findAllByType('a').find(n => n.props.href === publicBroadcast.publicBroadcastUrl)!;
+    expect(link.props.target).toBe('_blank'); expect(link.props.rel).toBe('noopener noreferrer');
+    await act(async () => button('Watch broadcast').props.onClick());
+    const frame = root!.root.findByType('iframe');
+    expect(frame.props.src).toBe('https://www.youtube-nocookie.com/embed/AKT2wQMpC7c?playsinline=1&autoplay=0');
+    expect(frame.props.title).toContain(fixture.title);
+    expect(frame.props.referrerPolicy).toBe('strict-origin-when-cross-origin');
+    expect(f.mutate).not.toHaveBeenCalled();
+  });
+  it.each([
+    { price: '10.00' }, { price: '0bad' }, { linkSentAfterBooking: true }, { linkSentAfterBooking: null },
+    { capacityType: 'small_group' }, { capacityType: 'one_on_one' }, { isActive: false },
+    { platform: 'zoom' }, { publicBroadcastUrl: null }, { publicBroadcastUrl: 'javascript:alert(1)' },
+    { publicBroadcastUrl: 'https://evil.test/watch?v=AKT2wQMpC7c' },
+    { publicBroadcastUrl: undefined, platformLink: 'https://youtube.com/live/AKT2wQMpC7c' },
+  ])('retains booking UI and no public viewer for restricted or malformed data: %j', async patch => {
+    f.experience.data = { ...publicBroadcast, ...patch };
+    await mount();
+    expect(text()).not.toContain('Watch this broadcast'); expect(text()).toContain('Book This Experience');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+    expect(f.queries[1].options.enabled).toBe(true);
+    expect(f.mutate).not.toHaveBeenCalled();
+  });
+  it('directs a successfully booked attendee to protected My Sessions instead of exposing raw links', async () => {
+    f.experience.data = { ...fixture, platformLink: 'https://private.test/secret' };
+    await mount();
+    await act(async () => f.onSuccess({ checkoutUrl: null }));
+    expect(text()).not.toContain('private.test');
+    await act(async () => button('My Sessions').props.onClick());
+    expect(location.history?.at(-1)).toBe('/ology-live/my-sessions');
+  });
+});
