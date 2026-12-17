@@ -3,6 +3,7 @@ import { Link, useSearch } from 'wouter';
 import { PROFESSIONAL_GUIDES, TOOLBELT_GUIDE_SLUGS } from '@shared/professionalGuides';
 import { messagingHelpArticles } from '@shared/messagingHelp';
 import { bookingPricingHelpArticles } from '@shared/bookingPricingHelp';
+import { producerHelpArticles } from '@shared/producerHelp';
 import { ChevronDown, Search, Mail, MessageCircle, Phone } from 'lucide-react';
 import SiteHeader from '@/components/SiteHeader';
 import ProfessionalToolbeltChecklist from '@/components/ProfessionalToolbeltChecklist';
@@ -25,6 +26,7 @@ const faqItems: FAQItem[] = [
     ? { ...article, answer: `${article.answer} ${MESSAGING_NOTIFICATION_HELP}` }
     : article),
   // Getting Started
+  ...producerHelpArticles,
   {
     id: 'getting-started-1',
     category: 'Getting Started',

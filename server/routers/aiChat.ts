@@ -1,5 +1,6 @@
 import { MESSAGING_SUPPORT_GUIDANCE } from '../../shared/messagingHelp';
 import { BOOKING_PRICING_GUIDANCE } from '../../shared/bookingPricingHelp';
+import { PRODUCER_SPECIALTIES_SUPPORT_GUIDANCE } from '../../shared/producerHelp';
 import { z } from "zod";
 import { router, publicProcedure } from "../_core/trpc";
 import { invokeLLM } from "../_core/llm";
@@ -28,6 +29,9 @@ ${MESSAGING_NOTIFICATION_GUIDANCE}
 
 BOOKING ESTIMATES AND EVENT ARRANGEMENTS:
 ${BOOKING_PRICING_GUIDANCE}
+
+PRODUCER SPECIALTIES (optional public metadata):
+${PRODUCER_SPECIALTIES_SUPPORT_GUIDANCE}
 
 IMPORTANT RULES:
 - Be concise, friendly, and helpful. Keep responses under 150 words.
@@ -304,6 +308,7 @@ export function getCanonicalNavigationAnswer(message: string): string | null {
   const normalized = message.trim().toLowerCase();
   if (/\b(bell|mark all read|unread alerts?|message notifications?|message alerts?)\b/.test(normalized) || (/\b(notifications?|alerts?)\b/.test(normalized) && /\b(messages?|messaging|requests?|conversations?|unread)\b/.test(normalized))) return MESSAGING_NOTIFICATION_GUIDANCE;
   if (/\b(inbox|message requests?|messaging|internal notes?|team inbox|saved repl(?:y|ies)|hidden requests?|follow-up reminders?)\b/.test(normalized)) return MESSAGING_SUPPORT_GUIDANCE;
+  if (/\bproducers?\b/.test(normalized) && /\b(profile|platform|ologywood|roles?|specialt\w*|browse|filters?|account|checkbox|onboarding)\b/.test(normalized) && !/\b(messages?|messaging|dm|inbox|introductions?|royalt\w*|copyright|ownership|licens\w*|contracts?|fees?|payments?|bookings?|billing|prices?|pricing|subscriptions?|events?|production)\b/.test(normalized)) return PRODUCER_SPECIALTIES_SUPPORT_GUIDANCE;
   if ((/\b(photo|photos|image|images|gallery)\b/.test(normalized) && /\b(portfolio|profile)\b/.test(normalized)) || (/\b(show all|show less|scroll|collapse|expand)\b/.test(normalized) && /\b(music|videos?|songs?|profile)\b/.test(normalized))) return PROFILE_GALLERY_GUIDANCE;
   if (/\bvideo\s+portfolio\b|\bportfolio\s+videos?\b/.test(normalized) && /\b(edit|title|spelling|rename|reorder|arrange|order|move|guide|help)\b/.test(normalized)) return VIDEO_PORTFOLIO_MANAGEMENT_GUIDANCE;
   if (/\b(riders?|ryders?)\b/.test(normalized) && /\b(upload|pdf|manager|team|replace|document|private|default|permission|guide|help)\b/.test(normalized)) return RIDER_UPLOAD_GUIDANCE;
