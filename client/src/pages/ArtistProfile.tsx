@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Music, Palette, BookOpen, MapPin, Users, Globe, Instagram, Facebook, Youtube, Music2, FileText, ChevronDown, Star, Heart, Settings, Video, Calendar, Ticket, ExternalLink, Plane } from "lucide-react";
+import { Music, Palette, BookOpen, MapPin, Users, Globe, Instagram, Facebook, Youtube, Music2, FileText, ChevronDown, Star, Heart, Settings, Video, Calendar, Ticket, ExternalLink, Plane, MessageSquare } from "lucide-react";
 import { Badge } from '@/components/ui/badge';
 import { ShareVideoButton } from '@/components/ShareVideoButton';
 import { ReportVideoButton } from '@/components/ReportVideoButton';
@@ -801,6 +801,18 @@ export default function ArtistProfile() {
               {/* Secondary actions row */}
               <div className="flex items-center gap-2 flex-wrap">
                 <FollowButton artistUserId={artist.userId || resolvedArtistId} artistName={artist.artistName} showCount={false} />
+                {user?.id !== artist.userId && (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="gap-2 min-h-11"
+                    title="Start an introduction"
+                    onClick={() => navigate(`/messages/new?profileType=artist&profileId=${resolvedArtistId}`)}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    Message
+                  </Button>
+                )}
                 <FavoriteButton artistId={resolvedArtistId} artistUserId={artist.userId || resolvedArtistId} size="lg" showText={false} />
                 <Button
                   onClick={() => setShareProfileOpen(true)}
@@ -857,7 +869,6 @@ export default function ArtistProfile() {
               isOwner={user?.id === artist.userId}
             />
 
-            {user?.id !== artist.userId && <Button variant="outline" className="mb-3" onClick={() => navigate(`/messages/new?profileType=artist&profileId=${resolvedArtistId}`)}>Message / introduction</Button>}
             <ProfileJourneyActions
               artistUserId={artist.userId || resolvedArtistId}
               artistName={artist.artistName}

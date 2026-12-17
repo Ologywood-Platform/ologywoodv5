@@ -1,6 +1,6 @@
 # Ologywood product requirements
 
-This scoped record captures the December 17, 2026 Ology Live detail, broadcast viewing, and ended-state follow-up. Existing requirements in `todo.md`, feature documentation, and source remain authoritative for unrelated systems.
+This scoped record captures the December 17, 2026 Ology Live detail, broadcast viewing, ended-state follow-up, and creator messaging discoverability improvements. Existing requirements in `todo.md`, feature documentation, and source remain authoritative for unrelated systems.
 
 The owner accepted the watch-first correction on mobile and desktop. That missing-viewer repair is complete. The current enhancement adds an explicit host-controlled ended state; it does not infer provider status or reopen the completed repair.
 
@@ -26,4 +26,12 @@ Ology Live remains platform-wide for the existing creator/user types; no athlete
 
 ## Implementation status
 
-The ended/replay enhancement is implemented and validated: 397 controlled affected tests, 37 separately executed disposable SQL tests, and 36 desktop/mobile fixture browser checks passed. TypeScript, complete production build, existing bundle budgets, and the reviewed additive runtime field installation passed. The owner's actual test event remains unchanged; marking it ended and choosing replay are explicit host actions after publication. This candidate awaits owner publication, not additional implementation of the accepted watch-first repair.
+The ended/replay enhancement was implemented and validated: 397 controlled affected tests, 37 separately executed disposable SQL tests, and 36 desktop/mobile fixture browser checks passed. TypeScript, complete production build, existing bundle budgets, and the reviewed additive runtime field installation passed. The owner's actual test event was unchanged during verification; marking it ended and choosing replay remain explicit host actions. The original candidate awaited owner publication, and a subsequent deployment receipt records that version published. Do not infer the host's current event state from the deployment receipt or reopen the accepted watch-first repair.
+
+## Creator messaging discoverability
+
+Place a visible Message button beside Follow in the top action row of every creator profile, regardless of talent category, including filmmakers. Keep it hidden on the owner’s own profile. The button must open the existing `/messages/new` composer with the correct profile recipient selected, without sending an introduction or creating a booking. Remove the buried duplicate below profile posts. Preserve signed-out sign-in handling, verified-email eligibility, recipient preferences, request acceptance, personal/workspace privacy, and all existing backend guards.
+
+Use New message consistently for the shared messaging navigation, inbox compose link, and composer heading. Make the top navigation action prominent and at least 44 pixels high, preserve wrapping on small screens, and keep request terminology for consent, incoming/sent folders, submission and outcomes. Update existing help to explain cross-creator contact, the free basic introduction, and the own-profile exception. No schema, billing, notification, preference, or provider changes are required. Validate affected tests, TypeScript, production build and existing bundle budgets, plus fixture-only desktop/mobile interactions. Save the changes for owner publication; do not publish automatically.
+
+The messaging discoverability improvement passed 121 affected tests across six files, TypeScript, the complete production build and unchanged bundle budgets, plus 74 fixture-only desktop/mobile/narrow-mobile browser checks with zero page errors and no message, booking or preference writes. Independent read-only review passed. The saved improvement is ready for owner publication; see `docs/messaging-discoverability-2026-12-17.md` for exact release and evidence boundaries.

@@ -22,7 +22,7 @@ import {
 
 export default function MessageRequestNew() {
   return (
-    <MessagingShell title="New message request">
+    <MessagingShell title="New message">
       <RequestComposer />
     </MessagingShell>
   );

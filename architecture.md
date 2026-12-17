@@ -1,6 +1,6 @@
 # Ologywood architecture
 
-This scoped record accompanies the December 17, 2026 Ology Live work. Existing application documentation remains authoritative for unrelated systems. The original watch-first correction was accepted by the owner on mobile and desktop; the current enhancement adds manual ended/replay state.
+This scoped record accompanies the December 17, 2026 Ology Live and creator messaging discoverability work. Existing application documentation remains authoritative for unrelated systems. The original watch-first correction was accepted by the owner on mobile and desktop; the current enhancement adds manual ended/replay state.
 
 The React client uses Wouter, tRPC, and TanStack Query. Express/TypeScript and Drizzle use the existing runtime database. `pnpm dev` serves port 3000; `pnpm build` produces client, public SSR, and server bundles. Existing visual design, metadata, platform-wide access, and provider CSP remain unchanged.
 
@@ -13,3 +13,7 @@ The host dashboard provides a confirmation dialog with replay off by default, pr
 Authoritative reservation checks reject ended rows under the existing lock before inserts/Checkout. Availability reads return no new slots for ended offerings. Existing confirmations/cancellations/booked-attendee access and financial/scheduling protections are not rewritten. Editing cannot convert an ended public broadcast to paid/private/unsupported access.
 
 Persistent real-router/mounted UI tests isolate only transport and unrelated wrappers. SQL mutation/migration tests use disposable local MySQL-compatible data, never the shared runtime event. Browser fixture verification targets the actual Dev frontend with provider/API interception and makes no actual provider-playback claim. Shared runtime deployment uses only reviewed additive DDL; the owner marks their real event ended and chooses replay after publication.
+
+## Creator messaging entry points
+
+The existing `ArtistProfile` page serves all creator categories. Its top action row now owns the single Message button beside Follow, preserving the owner exclusion and existing `profileType=artist&profileId=<resolved id>` route. Public venue contact paths remain unchanged. `MessagingShell` styles the existing Wouter compose link through the shared Button with `asChild`, yielding one semantic anchor rather than nested interactive elements; its 44-pixel minimum height and wrapping navigation support touch layouts. The inbox link and composer heading use New message, while actual requests still pass through the existing consent composer and unchanged messaging services. No new state, entitlement, API, database, or infrastructure layer is introduced. Shared messaging help explains the label and creator categories.

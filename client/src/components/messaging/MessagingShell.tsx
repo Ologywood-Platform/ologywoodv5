@@ -31,11 +31,13 @@ export function MessagingShell({
             <h1 className="text-2xl font-semibold">{title}</h1>
           </div>
           <nav
-            className="flex flex-wrap gap-4 text-sm text-violet-200"
+            className="flex flex-wrap items-center gap-4 text-sm text-violet-200"
             aria-label="Messaging navigation"
           >
             <Link href="/messages">Inbox</Link>
-            <Link href="/messages/new">New request</Link>
+            <Button asChild className="min-h-11">
+              <Link href="/messages/new">New message</Link>
+            </Button>
             <Link href="/messages/team">Team setup</Link>
             <Link href="/messages/settings">Settings & tools</Link>
             <Link href="/help?article=messaging-inbox">Help</Link>

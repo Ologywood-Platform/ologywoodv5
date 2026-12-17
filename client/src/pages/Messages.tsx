@@ -153,7 +153,7 @@ function InboxContent() {
         </nav>
         <div className="space-y-3 border-t border-white/10 pt-4 text-sm">
           <Link className="block text-violet-200" href="/messages/new">
-            + New message request
+            + New message
           </Link>
           <Link className="block text-violet-200" href="/messages/team">
             <Users className="mr-2 inline h-4 w-4" />
