@@ -30,6 +30,7 @@ describe('read-only public SEO repository', () => {
     await createPublicSeoRepository().artists();
     await createPublicSeoRepository().venues();
     expect(mock.selections[0]).toHaveProperty('bio');
+    expect(mock.selections[0]).toHaveProperty('producerRoles');
     expect(mock.selections[0]).not.toHaveProperty('subscriptionTier');
     for (const key of ['feeRangeMin', 'feeRangeMax', 'touringPartySize']) expect(mock.selections[0]).not.toHaveProperty(key);
     expect(mock.selections[1]).not.toHaveProperty('emailVerificationToken');

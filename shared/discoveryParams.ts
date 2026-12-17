@@ -1,7 +1,9 @@
 import { TALENT_TYPE_VALUES } from './talentTypes';
+import { isProducerRole, producerRolesMatchQuery, type ProducerRole } from './producerRoles';
 
 export interface ArtistDiscoveryFilters {
   genre?: string[];
+  producerRole?: ProducerRole;
   location?: string;
   city?: string;
   state?: string;
@@ -14,7 +16,7 @@ export interface ArtistDiscoveryFilters {
   crmOnly?: boolean;
 }
 
-export const ARTIST_FILTER_KEYS = ['genre', 'location', 'city', 'state', 'region', 'availableFrom', 'availableTo', 'availableDate', 'verifiedOnly', 'touringOnly', 'crmOnly'] as const;
+export const ARTIST_FILTER_KEYS = ['genre', 'producerRole', 'location', 'city', 'state', 'region', 'availableFrom', 'availableTo', 'availableDate', 'verifiedOnly', 'touringOnly', 'crmOnly'] as const;
 
 /** URLs are untrusted input; do not forward arbitrary parameters to strict RPC inputs. */
 export function readPage(value: string | null): number {
@@ -34,6 +36,8 @@ function readDate(value: string | null): string | undefined {
 
 export function readArtistFilters(params: URLSearchParams): ArtistDiscoveryFilters {
   const filters: ArtistDiscoveryFilters = {};
+  const producerRole = params.get('producerRole');
+  if (isProducerRole(producerRole)) filters.producerRole = producerRole;
   for (const key of ['location', 'city', 'state', 'region'] as const) {
     const value = readText(params, key, key === 'state' ? 100 : 200);
     if (value) filters[key] = value;
@@ -52,6 +56,26 @@ export function readArtistFilters(params: URLSearchParams): ArtistDiscoveryFilte
     if (params.get(key) === '1' || params.get(key) === 'true') filters[key] = true;
   }
   return filters;
+}
+
+/** Specialty metadata supplements, rather than replaces, existing name/genre/location search. */
+export function matchesArtistDiscoverySearch(artist: {
+  artistName: string;
+  genre?: unknown;
+  location?: string | null;
+  city?: string | null;
+  state?: string | null;
+  producerRoles?: unknown;
+}, searchQuery: string): boolean {
+  const q = searchQuery.toLowerCase().trim();
+  if (!q) return true;
+  const name = artist.artistName.toLowerCase();
+  // Keep short queries strict so a single letter cannot match every specialty.
+  if (q.length <= 2) return name.startsWith(q);
+  const genres = Array.isArray(artist.genre) ? artist.genre.filter((genre): genre is string => typeof genre === 'string') : [];
+  const locations = [artist.location, artist.city, artist.state].filter((value): value is string => typeof value === 'string');
+  return [name, ...genres, ...locations].some(value => value.toLowerCase().includes(q))
+    || producerRolesMatchQuery(artist.producerRoles, q);
 }
 
 export function readTalentType(params: URLSearchParams): string {

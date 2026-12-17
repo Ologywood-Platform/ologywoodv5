@@ -52,6 +52,7 @@ import { parsePortfolioVideoUrl, PORTFOLIO_VIDEO_URL_HELP } from '../shared/vide
 import { videoPortfolioManagementRouter } from './routers/videoPortfolioManagement';
 import { TALENT_TYPE_VALUES } from '../shared/talentTypes';
 import { toPublicArtistProfile } from '../shared/artistPublic';
+import { PRODUCER_ROLE_VALUES, normalizeProducerRoles } from '../shared/producerRoles';
 import { artistUpdatesRouter } from "./routers/artistUpdates";
 import { releaseRouter } from "./routers/release";
 import { releaseOrderRouter } from "./routers/releaseOrder";
@@ -110,6 +111,7 @@ const artistUrl = z.string().trim().max(2_048).refine((value) => value === '' ||
 const artistOptionalUrl = artistUrl.optional().or(z.literal(''));
 const artistRequiredUrl = z.string().trim().min(1).max(2_048).url().refine((value) => /^https?:\/\//i.test(value), 'URL must use HTTP(S)');
 const artistGenres = z.array(z.string().trim().min(1).max(100)).max(20);
+const artistProducerRoles = z.array(z.enum(PRODUCER_ROLE_VALUES)).max(3).transform(normalizeProducerRoles);
 const artistFee = z.number().finite().min(0).max(10_000_000);
 const artistPartySize = z.number().int().min(1).max(100);
 const artistImageMime = z.string().trim().refine((value) => ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(value), 'Unsupported image format');
@@ -135,6 +137,7 @@ const artistTipLinks = z.object({
 }).strict();
 const artistSearchInput = z.object({
   genre: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  producerRole: z.enum(PRODUCER_ROLE_VALUES).optional(),
   location: z.string().trim().max(200).optional(),
   city: z.string().trim().max(200).optional(),
   state: z.string().trim().max(100).optional(),
@@ -660,6 +663,7 @@ export const appRouter = router({
       .input(z.object({
         artistName: artistName.optional(),
         talentType: z.enum(TALENT_TYPE_VALUES).optional(),
+        producerRoles: artistProducerRoles.optional(),
         bio: artistBio.optional(),
         genre: artistGenres.optional(),
         location: artistShortText.optional(),
@@ -730,6 +734,7 @@ export const appRouter = router({
       .input(z.object({
         artistName,
         talentType: z.enum(TALENT_TYPE_VALUES).optional(),
+        producerRoles: artistProducerRoles.optional(),
         sportCategory: artistShortText.optional(),
         sportPosition: artistShortText.optional(),
         sportTeam: artistShortText.optional(),
@@ -778,6 +783,7 @@ export const appRouter = router({
     create: protectedProcedure
       .input(z.object({
         artistName,
+        producerRoles: artistProducerRoles.optional(),
         bio: artistBio.optional(),
         genre: artistGenres.optional(),
         location: artistShortText.optional(),

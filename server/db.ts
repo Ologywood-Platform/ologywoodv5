@@ -5,6 +5,7 @@ import { resolveOwnerSubscription } from './services/ownerSubscriptionAccess';
 import { reconcileContinuity } from './services/messagingEntitlementContinuity';
 import { getStatesForRegion } from '../shared/locationData';
 import { dateOnlyTimestamp, dateOnlyToUtcDate, getDateOnlyKey } from '../shared/dateOnly';
+import { normalizeProducerRoles, type ProducerRole } from '../shared/producerRoles';
 
 
 import { 
@@ -309,6 +310,7 @@ function parseArtistProfile(artist: any): ArtistProfile | null {
   return {
     ...artist,
     genre: genre || [],
+    producerRoles: normalizeProducerRoles(artist.producerRoles),
     socialLinks: socialLinks || {},
     mediaGallery: mediaGallery || { photos: [], videos: [] },
     profilePhotoUrl: artist.profilePhotoUrl || null,
@@ -404,9 +406,10 @@ export async function createArtistProfile(data: InsertArtistProfile): Promise<Ar
   }
 
   try {
-    const result = await db.insert(artistProfiles).values(data);
+    const profileData = data.producerRoles === undefined ? data : { ...data, producerRoles: normalizeProducerRoles(data.producerRoles) };
+    const result = await db.insert(artistProfiles).values(profileData);
     const artistId = (result as any)[0].insertId;
-    
+
     if (!artistId) {
       console.error('[createArtistProfile] No insertId from insert');
       throw new Error('Failed to get insert ID');
@@ -431,14 +434,16 @@ export async function createArtistProfile(data: InsertArtistProfile): Promise<Ar
 export async function updateArtistProfile(id: number, data: Partial<InsertArtistProfile>): Promise<ArtistProfile | null> {
   const db = await getDb();
   if (!db) return null;
-  
-  await db.update(artistProfiles).set(data).where(eq(artistProfiles.id, id));
+
+  const profileData = data.producerRoles === undefined ? data : { ...data, producerRoles: normalizeProducerRoles(data.producerRoles) };
+  await db.update(artistProfiles).set(profileData).where(eq(artistProfiles.id, id));
   const updated = await getArtistProfileById(id);
   return updated ? parseArtistProfile(updated) : null;
 }
 
 export async function searchArtists(filters: {
   genre?: string[];
+  producerRole?: ProducerRole;
   location?: string;
   city?: string;
   state?: string;
@@ -462,7 +467,11 @@ export async function searchArtists(filters: {
   
   // Apply filters in application code for MVP
   let filtered = results;
-  
+
+  if (filters.producerRole) {
+    filtered = filtered.filter(artist => normalizeProducerRoles(artist.producerRoles).includes(filters.producerRole!));
+  }
+
   // Filter by genre (genre is always an array after parseArtistProfile)
   if (filters.genre && filters.genre.length > 0) {
     filtered = filtered.filter(a => {

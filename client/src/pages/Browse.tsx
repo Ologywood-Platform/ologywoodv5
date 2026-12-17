@@ -1,5 +1,7 @@
 import { toSlug } from '@/lib/slugify';
-import { ARTIST_FILTER_KEYS, discoveryPath, readArtistFilters, readPage, readTalentType, readText, type ArtistDiscoveryFilters } from '@shared/discoveryParams';
+import { ARTIST_FILTER_KEYS, discoveryPath, matchesArtistDiscoverySearch, readArtistFilters, readPage, readTalentType, readText, type ArtistDiscoveryFilters } from '@shared/discoveryParams';
+import { isProducerRole, PRODUCER_ROLE_OPTIONS, getProducerRoleLabel } from '@shared/producerRoles';
+import { ProducerRoleBadges } from '@/components/ProducerRoleBadges';
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { trpc } from "@/lib/trpc";
@@ -76,6 +78,11 @@ export default function Browse() {
 
   const talentTypeFilter = readTalentType(params);
   const setTalentTypeFilter = (value: string) => updateParam('talentType', value === 'all' ? '' : value);
+
+  const setProducerRoleFilter = (value: string) => setFilters(previous => ({
+    ...previous,
+    producerRole: isProducerRole(value) ? value : undefined,
+  }));
 
   const venueLocation = (params.get('venueLocation') || '').slice(0, 200);
   const venueType = readText(params, 'venueType');
@@ -274,26 +281,11 @@ export default function Browse() {
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const filteredArtists = artists?.filter(artist => {
-    // Smart search: strict matching for short queries, broader for longer ones
-    let matchesSearch = true;
-    if (searchQuery !== "") {
-      const q = searchQuery.toLowerCase().trim();
-      const name = artist.artistName.toLowerCase();
-      const genres = Array.isArray(artist.genre) ? artist.genre.map((g: string) => g.toLowerCase()) : [];
-      
-      if (q.length === 1) {
-        // Single letter: ONLY match if the artist's name starts with that letter
-        matchesSearch = name.startsWith(q);
-      } else if (q.length === 2) {
-        // Two chars: match if name starts with query
-        matchesSearch = name.startsWith(q);
-      } else {
-        // Longer query (3+ chars): substring match on name or genre
-        const nameMatch = name.includes(q);
-        const genreMatch = genres.some((g: string) => g.includes(q));
-        matchesSearch = nameMatch || genreMatch;
-      }
-    }
+    const q = searchQuery.toLowerCase().trim();
+    const name = artist.artistName.toLowerCase();
+    const matchesSearch = q && q.length <= 2
+      ? name.startsWith(q)
+      : matchesArtistDiscoverySearch(artist, q);
     
     // Apply talent type filter
     if (talentTypeFilter !== 'all') {
@@ -470,10 +462,27 @@ export default function Browse() {
           
           {/* Artists Tab */}
           <TabsContent value="artists" className="mt-0">
+            {/* Producer specialties are independent of the talent category. */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-4">
+              <Label htmlFor="producer-role-filter" className="text-sm shrink-0">Producer specialty</Label>
+              <Select value={filters.producerRole || 'all'} onValueChange={setProducerRoleFilter}>
+                <SelectTrigger id="producer-role-filter" className="w-full sm:w-64 min-w-0">
+                  <SelectValue placeholder="All producer specialties" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All producer specialties</SelectItem>
+                  {PRODUCER_ROLE_OPTIONS.map(option => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             {/* Collapsible Filters */}
             {showFilters && (
               <SearchFilters filterType="artists" talentType={talentTypeFilter} appliedValues={filters} onFilterChange={(newFilters) => {
-                setFilters(newFilters);
+                // The shared panel does not own producer specialty or CRM state.
+                setFilters({ ...newFilters, producerRole: filters.producerRole, crmOnly: filters.crmOnly });
                 // Keep filter panel open so user can refine (UX consistency)
                 // Scroll to results count so user sees "X artists found" first
                 setTimeout(() => {
@@ -487,6 +496,12 @@ export default function Browse() {
             {/* Active Filter Tags */}
             {(hasAppliedFilters || searchQuery.length > 0) && activeFilterCount > 0 && (
               <div className="flex flex-wrap items-center gap-2 mb-4">
+                {filters.producerRole && (
+                  <Badge variant="secondary" className="gap-1 pl-2 pr-1 py-1 whitespace-normal">
+                    {getProducerRoleLabel(filters.producerRole)}
+                    <button type="button" aria-label="Clear producer specialty filter" onClick={() => setProducerRoleFilter('all')} className="ml-1 hover:bg-muted rounded-full p-0.5"><X className="h-3 w-3" /></button>
+                  </Badge>
+                )}
                 {filters.location && (
                   <Badge variant="secondary" className="gap-1 pl-2 pr-1 py-1">
                     City: {filters.location}
@@ -616,6 +631,7 @@ export default function Browse() {
                               <p className="text-[11px] font-medium text-primary/80 truncate">
                                 {getTalentTypeLabel((artist as any).talentType)}
                               </p>
+                              <ProducerRoleBadges producerRoles={artist.producerRoles} className="mt-1" />
                               {(artist as any).talentType === 'athlete' ? (
                                 <p className="text-xs sm:text-sm text-muted-foreground truncate">
                                   {[(artist as any).sportCategory, (artist as any).sportPosition, (artist as any).sportTeam].filter(Boolean).join(' · ') || 'Athlete'}

@@ -1,6 +1,6 @@
 # Ologywood architecture
 
-This scoped record accompanies the December 17, 2026 Ology Live and creator messaging discoverability work. Existing application documentation remains authoritative for unrelated systems. The original watch-first correction was accepted by the owner on mobile and desktop; the current enhancement adds manual ended/replay state.
+This scoped record accompanies the December 17, 2026 Ology Live, creator messaging discoverability, and producer-specialty work. Existing application documentation remains authoritative for unrelated systems. The original watch-first correction was accepted by the owner on mobile and desktop; the current enhancement adds manual ended/replay state.
 
 The React client uses Wouter, tRPC, and TanStack Query. Express/TypeScript and Drizzle use the existing runtime database. `pnpm dev` serves port 3000; `pnpm build` produces client, public SSR, and server bundles. Existing visual design, metadata, platform-wide access, and provider CSP remain unchanged.
 
@@ -17,3 +17,9 @@ Persistent real-router/mounted UI tests isolate only transport and unrelated wra
 ## Creator messaging entry points
 
 The existing `ArtistProfile` page serves all creator categories. Its top action row now owns the single Message button beside Follow, preserving the owner exclusion and existing `profileType=artist&profileId=<resolved id>` route. Public venue contact paths remain unchanged. `MessagingShell` styles the existing Wouter compose link through the shared Button with `asChild`, yielding one semantic anchor rather than nested interactive elements; its 44-pixel minimum height and wrapping navigation support touch layouts. The inbox link and composer heading use New message, while actual requests still pass through the existing consent composer and unchanged messaging services. No new state, entitlement, API, database, or infrastructure layer is introduced. Shared messaging help explains the label and creator categories.
+
+## Producer specialties
+
+`shared/producerRoles.ts` owns three canonical metadata identifiers, labels, safe normalization and type guards. A nullable JSON `artistProfiles.producerRoles` field stores zero to three selected specialties; it is not a user/account role or entitlement. Existing owner-authorized profile APIs validate canonical bounded input and preserve omitted fields. Public reads and SSR normalize role metadata and keep private booking defaults omitted. Shared selector and badge components support onboarding/editing and public profile/discovery display, with a URL-backed singular producerRole filter integrated into existing discovery parsing and queries. A separate reviewed idempotent migration utility installs only the additive field; disposable SQL validation is separate from actual runtime installation and no roles are backfilled.
+
+The public header suggestion query binds canonical role values through JSON_CONTAINS, while Browse retains existing application-side filtering and safe URL parsing. Public SSR explicitly selects/normalizes producer metadata and preserves filtered Browse client rendering. Existing profile editor header and bottom actions stack on mobile with full-width touch-sized buttons, retaining desktop alignment and existing handlers.

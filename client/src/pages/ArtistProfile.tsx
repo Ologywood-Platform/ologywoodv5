@@ -48,6 +48,7 @@ import EntityBreadcrumb from '@/components/EntityBreadcrumb';
 import { TouringDisplay } from '@/components/TouringDisplay';
 import { SponsorShowcase } from '@/components/SponsorShowcase';
 import { StickyBookingBar } from "@/components/StickyBookingBar";
+import { ProducerRoleBadges } from '@/components/ProducerRoleBadges';
 import { OlogyLiveProfileSection } from "@/components/OlogyLiveProfileSection";
 import { CrmBadge } from "@/components/CrmBadge";
 import { parsePortfolioVideoUrl, type PortfolioVideoKind } from '@shared/videoPortfolio';
@@ -428,9 +429,12 @@ export default function ArtistProfile() {
                   </Button>
                 )}
               </div>
-              <Badge variant="secondary" className="mb-3">
-                {getTalentTypeLabel((artist as any).talentType)}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <Badge variant="secondary">
+                  {getTalentTypeLabel((artist as any).talentType)}
+                </Badge>
+                <ProducerRoleBadges producerRoles={artist.producerRoles} />
+              </div>
               {/* Subtitle: specialties for creators, sport/position/team for athletes */}
               {(artist as any).talentType === 'athlete' ? (
                 <p className="text-base sm:text-lg md:text-xl text-muted-foreground mb-3">

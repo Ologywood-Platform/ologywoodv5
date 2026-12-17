@@ -10,6 +10,7 @@ import { formatDateOnly } from '../../shared/dateOnly';
 import { publicProcedure, router } from '../_core/trpc';
 import { getDb } from '../db';
 import { RateLimiter } from '../utils/rateLimiter';
+import { findProducerRolesForQuery, getProducerRoleLabels } from '../../shared/producerRoles';
 
 const discoverySearchLimiter = new RateLimiter({ maxRequests: 120, windowMs: 60 * 1000, namespace: 'discovery-search' });
 
@@ -81,6 +82,7 @@ export const discoverySearchRouter = router({
 
       const query = input.query.trim().toLowerCase();
       const candidateLimit = input.limitPerType * 8;
+      const producerMatches = query.length > 2 ? findProducerRolesForQuery(query) : [];
 
       const [artistCandidates, venueCandidates, eventCandidates] = await Promise.all([
         database
@@ -89,6 +91,7 @@ export const discoverySearchRouter = router({
             userId: artistProfiles.userId,
             artistName: artistProfiles.artistName,
             talentType: artistProfiles.talentType,
+            producerRoles: artistProfiles.producerRoles,
             location: artistProfiles.location,
             city: artistProfiles.city,
             state: artistProfiles.state,
@@ -96,10 +99,13 @@ export const discoverySearchRouter = router({
           })
           .from(artistProfiles)
           .where(and(
-            createBroadCondition(
-              artistProfiles.artistName,
-              [artistProfiles.location, artistProfiles.city, artistProfiles.state],
-              query,
+            or(
+              createBroadCondition(
+                artistProfiles.artistName,
+                [artistProfiles.location, artistProfiles.city, artistProfiles.state],
+                query,
+              ),
+              ...producerMatches.map(role => sql`JSON_CONTAINS(${artistProfiles.producerRoles}, ${JSON.stringify(role)}) = 1`),
             ),
             notExists(
               database
@@ -170,6 +176,7 @@ export const discoverySearchRouter = router({
           title: artist.artistName,
           subtitle: combineDetails(
             artist.talentType ? artist.talentType.replace(/_/g, ' ') : 'Talent',
+            ...getProducerRoleLabels(artist.producerRoles),
             artist.location || combineDetails(artist.city, artist.state),
           ),
           imageUrl: artist.imageUrl,

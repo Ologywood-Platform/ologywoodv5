@@ -1,4 +1,5 @@
 import { bigint, int, mysqlTable, varchar, timestamp, text, mysqlEnum, boolean, decimal, json, index, date, unique } from "drizzle-orm/mysql-core";
+import type { ProducerRole } from '../shared/producerRoles';
 /**
  * Operating hours schedule type for venues.
  * Each day has open/close times or is marked as closed.
@@ -125,6 +126,7 @@ export const artistProfiles = mysqlTable("artist_profiles", {
   userId: int("userId").notNull().unique(),
   artistName: varchar("artistName", { length: 255 }).notNull(),
   talentType: varchar("talentType", { length: 20 }).default("artist"), // 'artist' | 'visual_artist' | 'athlete' | 'creator' | 'entertainer' | 'filmmaker' | 'influencer'
+  producerRoles: json("producerRoles").$type<ProducerRole[]>(), // Optional public specialties, not account permissions; existing profiles stay NULL.
   sportCategory: varchar("sportCategory", { length: 100 }), // e.g., Basketball, Football, Soccer
   sportPosition: varchar("sportPosition", { length: 100 }), // e.g., Point Guard, Quarterback
   sportTeam: varchar("sportTeam", { length: 255 }), // e.g., Duke Blue Devils, LA Lakers

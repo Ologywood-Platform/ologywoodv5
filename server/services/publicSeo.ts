@@ -3,6 +3,7 @@ import { isSeoIndexExcluded } from '../../shared/seoVisibility';
 import { PROFESSIONAL_GUIDES } from '../../shared/professionalGuides';
 import { readArtistFilters, readBlogCategory, readPage } from '../../shared/discoveryParams';
 import { musicReleasePath, musicReleaseSeoDescription } from '../../shared/musicReleaseShare';
+import { normalizeProducerRoles } from '../../shared/producerRoles';
 import { merchItemPath } from '../../shared/merchShare';
 import { sandboxPostDescription } from '../../shared/sandboxPost';
 import { EDU_SHARE_IMAGE_ALT } from '../../shared/eduShare';
@@ -16,6 +17,7 @@ function publicArtist(row: any): any {
   if (!row) return row;
   const visible = { ...row };
   for (const key of ['feeRangeMin', 'feeRangeMax', 'touringPartySize']) delete visible[key];
+  if ('producerRoles' in visible) visible.producerRoles = normalizeProducerRoles(visible.producerRoles);
   return visible;
 }
 

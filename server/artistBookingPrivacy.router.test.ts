@@ -37,6 +37,7 @@ const artist = Object.freeze({
   userId: 501,
   artistName: 'Privacy Fixture Artist',
   talentType: 'artist',
+  producerRoles: null,
   sportCategory: null,
   sportPosition: null,
   sportTeam: null,
@@ -100,7 +101,7 @@ function assertPublic(value: unknown) {
 }
 function expectedPublic(): PublicArtistProfile {
   const { feeRangeMin, feeRangeMax, touringPartySize, ...rest } = artist;
-  return rest;
+  return { ...rest, producerRoles: [] };
 }
 function slugDatabase(rows: any[] = [{ id: artist.id, artistName: artist.artistName }]) {
   return { select: vi.fn(() => ({ from: vi.fn().mockResolvedValue(rows) })) };

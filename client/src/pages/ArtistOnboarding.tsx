@@ -26,6 +26,8 @@ import ImageCropper from "@/components/ImageCropper";
 import { LocationInput } from '@/components/LocationInput';
 import { AUTHOR_GENRES, TALENT_TYPE_OPTIONS, VISUAL_ART_DISCIPLINES, getTalentTypeOption, type TalentType } from '@shared/talentTypes';
 import { NIL_ATHLETIC_STATUS_LABELS, NIL_ATHLETIC_STATUS_VALUES, type NilAthleticStatus } from '@shared/nilCompliance';
+import ProducerRoleSelector from '@/components/ProducerRoleSelector';
+import { normalizeProducerRoles, type ProducerRole } from '@shared/producerRoles';
 
 const TALENT_TYPE_ICONS: Record<TalentType, typeof Mic2> = {
   artist: Mic2,
@@ -70,6 +72,7 @@ export default function ArtistOnboarding() {
 
   // Talent type selection
   const [talentType, setTalentType] = useState<TalentType>('artist');
+  const [producerRoles, setProducerRoles] = useState<ProducerRole[]>([]);
 
   // Step 1: Basic Info
   const [artistName, setArtistName] = useState("");
@@ -209,11 +212,13 @@ export default function ArtistOnboarding() {
           (typeof draft.artistName === 'string' && draft.artistName.trim().length > 0) ||
           (typeof draft.city === 'string' && draft.city.trim().length > 0) ||
           draft.creatorRightsAcknowledged === true ||
-          (Array.isArray(draft.genres) && draft.genres.length > 0);
+          (Array.isArray(draft.genres) && draft.genres.length > 0) ||
+          normalizeProducerRoles(draft.producerRoles).length > 0;
         if (hasMeaningfulProgress) setShowResumePrompt(true);
         if (typeof draft.currentStep === 'number') setCurrentStep(Math.min(totalSteps, Math.max(1, draft.currentStep)));
         if (typeof draft.creatorRightsAcknowledged === 'boolean') setCreatorRightsAcknowledged(draft.creatorRightsAcknowledged);
         if (typeof draft.talentType === 'string') setTalentType(draft.talentType as TalentType);
+        setProducerRoles(normalizeProducerRoles(draft.producerRoles));
         if (typeof draft.artistName === 'string') setArtistName(draft.artistName);
         if (typeof draft.location === 'string') setLocation(draft.location);
         if (typeof draft.city === 'string') setCity(draft.city);
@@ -244,12 +249,12 @@ export default function ArtistOnboarding() {
     setDraftStatus('saving');
     localStorage.setItem(onboardingDraftKey, JSON.stringify({
       currentStep, creatorRightsAcknowledged, talentType, artistName, location, city, state,
-      country, bio, genres, feeRangeMin, feeRangeMax, touringPartySize, websiteUrl, instagram,
+      country, bio, genres, producerRoles, feeRangeMin, feeRangeMax, touringPartySize, websiteUrl, instagram,
       facebook, youtube, spotify, appleMusic, tidal, soundcloud, otherStreaming,
     }));
     const savedTimer = window.setTimeout(() => setDraftStatus('saved'), 250);
     return () => window.clearTimeout(savedTimer);
-  }, [onboardingDraftKey, currentStep, creatorRightsAcknowledged, talentType, artistName, location, city, state, country, bio, genres, feeRangeMin, feeRangeMax, touringPartySize, websiteUrl, instagram, facebook, youtube, spotify, appleMusic, tidal, soundcloud, otherStreaming]);
+  }, [onboardingDraftKey, currentStep, creatorRightsAcknowledged, talentType, artistName, location, city, state, country, bio, genres, producerRoles, feeRangeMin, feeRangeMax, touringPartySize, websiteUrl, instagram, facebook, youtube, spotify, appleMusic, tidal, soundcloud, otherStreaming]);
 
   const startOver = () => {
     if (onboardingDraftKey) localStorage.removeItem(onboardingDraftKey);
@@ -511,6 +516,7 @@ export default function ArtistOnboarding() {
     createProfile.mutate({
       artistName,
       talentType,
+      producerRoles,
       location: city && state ? `${city.trim()}, ${state}` : location || undefined,
       city: city.trim() || undefined,
       state: state || undefined,
@@ -682,6 +688,8 @@ export default function ArtistOnboarding() {
                   {getTalentTypeOption(talentType).description}
                 </p>
               </div>
+
+              <ProducerRoleSelector value={producerRoles} onChange={setProducerRoles} />
 
               <div>
                 <Label htmlFor="artistName">{profileNameLabel} *</Label>

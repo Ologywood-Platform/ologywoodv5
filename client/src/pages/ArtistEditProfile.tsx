@@ -18,6 +18,8 @@ import PageBreadcrumb from '@/components/PageBreadcrumb';
 import TouringSection from '@/components/TouringSection';
 import { LocationInput } from '@/components/LocationInput';
 import { AUTHOR_GENRES, TALENT_TYPE_OPTIONS, VISUAL_ART_DISCIPLINES } from '@shared/talentTypes';
+import ProducerRoleSelector from '@/components/ProducerRoleSelector';
+import { normalizeProducerRoles, type ProducerRole } from '@shared/producerRoles';
 
 const MUSIC_GENRE_OPTIONS = [
   "Afrobeats", "Alternative", "Ambient", "Blues", "Classical", "Country",
@@ -68,6 +70,7 @@ export default function ArtistEditProfile() {
 
   // Form state
   const [talentType, setTalentType] = useState<string>("artist");
+  const [producerRoles, setProducerRoles] = useState<ProducerRole[]>([]);
   const [artistName, setArtistName] = useState("");
   const [bio, setBio] = useState("");
   const [genres, setGenres] = useState<string[]>([]);
@@ -129,6 +132,7 @@ export default function ArtistEditProfile() {
   useEffect(() => {
     if (profile) {
       setTalentType((profile as any).talentType || "artist");
+      setProducerRoles(normalizeProducerRoles(profile.producerRoles));
       setArtistName(profile.artistName || "");
       setBio(profile.bio || "");
       setGenres(Array.isArray(profile.genre) ? profile.genre : []);
@@ -276,6 +280,7 @@ export default function ArtistEditProfile() {
     updateProfile.mutate({
       artistName: artistName.trim(),
       talentType: talentType as any,
+      producerRoles,
       bio: bio.trim() || undefined,
       genre: genres.length > 0 ? genres : undefined,
       location: city && state ? `${city.trim()}, ${state}` : location.trim() || undefined,
@@ -326,8 +331,8 @@ export default function ArtistEditProfile() {
           ]}
         />
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col items-start gap-3 mb-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
             <Button variant="ghost" size="icon" onClick={() => navigate("/dashboard")}>
               <ArrowLeft className="h-5 w-5" />
             </Button>
@@ -341,7 +346,7 @@ export default function ArtistEditProfile() {
           <Button
             onClick={handleSave}
             disabled={updateProfile.isPending}
-            className="gap-2"
+            className="w-full min-h-11 gap-2 sm:w-auto"
           >
             {updateProfile.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -444,6 +449,8 @@ export default function ArtistEditProfile() {
                   ))}
                 </div>
               </div>
+
+              <ProducerRoleSelector value={producerRoles} onChange={setProducerRoles} />
 
               <div>
                 <Label htmlFor="artistName">{profileNameLabel} *</Label>
@@ -929,12 +936,13 @@ export default function ArtistEditProfile() {
           </Card>
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-between pb-8">
-            <Button variant="outline" onClick={() => navigate("/dashboard")}>
+          <div className="flex flex-col gap-3 pb-8 sm:flex-row sm:items-center sm:justify-between">
+            <Button className="w-full min-h-11 sm:w-auto" variant="outline" onClick={() => navigate("/dashboard")}>
               Cancel
             </Button>
-            <div className="flex gap-3">
+            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
               <Button
+                className="w-full min-h-11 sm:w-auto"
                 variant="outline"
                 onClick={() => navigate(`/artist/${toSlug(profile.artistName || '')}`)}
               >
@@ -943,7 +951,7 @@ export default function ArtistEditProfile() {
               <Button
                 onClick={handleSave}
                 disabled={updateProfile.isPending}
-                className="gap-2"
+                className="w-full min-h-11 gap-2 sm:w-auto"
               >
                 {updateProfile.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
