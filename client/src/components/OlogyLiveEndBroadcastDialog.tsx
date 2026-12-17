@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { hasBroadcastEnded } from '@shared/ologyLiveBroadcast';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
+import { OlogyLiveHelpLink } from './OlogyLiveHelpLink';
+import { OLOGY_LIVE_ENDED_HELP_PATH } from '@shared/ologyLiveHelp';
 
 export interface EndBroadcastExperience {
   id: number;
@@ -58,6 +60,7 @@ export function OlogyLiveEndBroadcastDialog({ experience, pending, error, onCanc
               : 'Viewers will see This broadcast has ended, with no player or booking form.'}
             {' '}Pause still hides the offering. Create a new experience for your next broadcast.
           </p>
+          <OlogyLiveHelpLink href={OLOGY_LIVE_ENDED_HELP_PATH}>Ended &amp; replay guide</OlogyLiveHelpLink>
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </div>
         <DialogFooter>

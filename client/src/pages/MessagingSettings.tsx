@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import {
   MessagingShell,
+  MessagingHelpLink,
   IntentFeedback,
   Status,
 } from "@/components/messaging/MessagingShell";
@@ -17,7 +18,10 @@ import { errorText, type Inputs, type Outputs } from "@/lib/messaging/model";
 
 export default function MessagingSettings() {
   return (
-    <MessagingShell title="Messaging settings & tools">
+    <MessagingShell
+      title="Messaging settings & tools"
+      helpArticle="messaging-tools"
+    >
       <SettingsContent />
     </MessagingShell>
   );
@@ -92,24 +96,20 @@ function SettingsContent() {
         />
         <section className="msg-card space-y-3">
           <h2 className="font-medium">Messaging guides</h2>
-          <Link
-            className="block text-sm text-violet-200 underline"
-            href="/help?article=messaging-inbox"
-          >
-            Inbox and message requests
-          </Link>
-          <Link
-            className="block text-sm text-violet-200 underline"
-            href="/help?article=messaging-tools"
-          >
-            Organize conversations with Professional
-          </Link>
-          <Link
-            className="block text-sm text-violet-200 underline"
-            href="/help?article=messaging-team"
-          >
-            Manage your Enterprise team inbox
-          </Link>
+          <div className="flex flex-col items-start">
+            <MessagingHelpLink article="messaging-inbox">
+              Inbox and message requests
+            </MessagingHelpLink>
+            <MessagingHelpLink article="messaging-tools">
+              Organize conversations with Professional
+            </MessagingHelpLink>
+            <MessagingHelpLink article="messaging-team">
+              Manage your Enterprise team inbox
+            </MessagingHelpLink>
+            <MessagingHelpLink article="messaging-troubleshooting">
+              Connection and send troubleshooting
+            </MessagingHelpLink>
+          </div>
         </section>
       </div>
     </div>

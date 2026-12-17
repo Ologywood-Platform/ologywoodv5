@@ -7,14 +7,37 @@ import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { usePrivacySession } from "@/lib/messaging/privacy";
 import type { IntentStatus } from "@/hooks/messaging/useMessaging";
+import type { MessagingHelpArticleId } from "@shared/messagingHelp";
 import "./messaging.css";
+
+export function MessagingHelpLink({
+  article = "messaging-inbox",
+  children = "Help",
+}: {
+  article?: MessagingHelpArticleId;
+  children?: ReactNode;
+}) {
+  return (
+    <a
+      href={`/help?article=${article}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-h-[44px] items-center rounded-md px-2 text-sm text-violet-200 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300"
+    >
+      {children}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
 
 export function MessagingShell({
   children,
   title = "Messages",
+  helpArticle = "messaging-inbox",
 }: {
   children: ReactNode;
   title?: string;
+  helpArticle?: MessagingHelpArticleId;
 }) {
   const { user, loading, error, refresh } = useAuth();
   const session = usePrivacySession();
@@ -40,7 +63,7 @@ export function MessagingShell({
             </Button>
             <Link href="/messages/team">Team setup</Link>
             <Link href="/messages/settings">Settings & tools</Link>
-            <Link href="/help?article=messaging-inbox">Help</Link>
+            <MessagingHelpLink article={helpArticle} />
           </nav>
         </div>
         {loading ? (

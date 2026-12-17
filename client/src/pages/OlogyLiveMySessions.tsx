@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import { trpc } from "../lib/trpc";
 import { Calendar, Clock, Video, Star, MessageSquare, ExternalLink, CheckCircle, Timer, Send, Trash2, HelpCircle } from "lucide-react";
 import { SiteHeader } from "@/components/SiteHeader";
+import { OlogyLiveHelpLink } from "@/components/OlogyLiveHelpLink";
+import { OLOGY_LIVE_BOOKED_HELP_PATH } from "@shared/ologyLiveHelp";
 
 type TabType = "upcoming" | "past" | "all";
 
@@ -156,6 +158,9 @@ export default function OlogyLiveMySessions() {
         <p className="text-gray-600 mt-2">
           View your upcoming and past Ology Live experiences
         </p>
+        <div className="mt-3">
+          <OlogyLiveHelpLink href={OLOGY_LIVE_BOOKED_HELP_PATH}>Booked-session guide</OlogyLiveHelpLink>
+        </div>
       </div>
 
       {/* Tabs */}

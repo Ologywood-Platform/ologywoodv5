@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import {
   MessagingShell,
+  MessagingHelpLink,
   IntentFeedback,
   Status,
 } from "@/components/messaging/MessagingShell";
@@ -17,7 +18,7 @@ import { sessionCurrent } from "@/lib/messaging/privacy";
 
 export default function MessagingTeam() {
   return (
-    <MessagingShell title="Team inbox setup">
+    <MessagingShell title="Team inbox setup" helpArticle="messaging-team">
       <TeamSetup />
     </MessagingShell>
   );
@@ -163,12 +164,9 @@ function TeamSetup() {
           authority. Downgrading suspends staff and deactivates grants.
           Upgrading does not silently restore access.
         </p>
-        <Link
-          className="block text-sm text-violet-200 underline"
-          href="/help?article=messaging-team"
-        >
+        <MessagingHelpLink article="messaging-team">
           Read team inbox guide
-        </Link>
+        </MessagingHelpLink>
       </aside>
     </div>
   );

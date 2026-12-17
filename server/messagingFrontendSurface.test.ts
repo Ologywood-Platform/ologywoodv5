@@ -193,6 +193,7 @@ describe("real messaging frontend surface regressions (node, no DOM simulation)"
       "messaging-inbox",
       "messaging-tools",
       "messaging-team",
+      "messaging-troubleshooting",
     ]);
     expect(page("Help.tsx")).toContain(normalize("...messagingHelpArticles"));
     expect(normalize(MESSAGING_SUPPORT_GUIDANCE)).toContain(normalize("no invitation email is sent"));

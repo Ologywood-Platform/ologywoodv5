@@ -9,6 +9,8 @@ import { Textarea } from "../components/ui/textarea";
 import { SiteHeader } from "@/components/SiteHeader";
 import { OlogyLiveEndBroadcastDialog, type EndBroadcastExperience } from "@/components/OlogyLiveEndBroadcastDialog";
 import { hasBroadcastEnded, isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl } from "@shared/ologyLiveBroadcast";
+import { OlogyLiveHelpLink } from "@/components/OlogyLiveHelpLink";
+import { OLOGY_LIVE_HELP_PATH, OLOGY_LIVE_ENDED_HELP_PATH } from "@shared/ologyLiveHelp";
 import {
   Video, Plus, Calendar, Users, DollarSign, Clock, Trash2, Edit2,
   ToggleLeft, ToggleRight, Zap, Gamepad2, Music, Dumbbell, MessageCircle,
@@ -168,9 +170,13 @@ export default function OlogyLiveDashboard() {
             Create and manage virtual experiences for your fans
           </p>
         </div>
-        <Button onClick={() => { resetForm(); setShowCreateForm(true); }} size="lg">
-          <Plus className="h-5 w-5 mr-2" /> New Experience
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <OlogyLiveHelpLink href={OLOGY_LIVE_HELP_PATH}>Hosting guide</OlogyLiveHelpLink>
+          <OlogyLiveHelpLink href={OLOGY_LIVE_ENDED_HELP_PATH}>Ended &amp; replay guide</OlogyLiveHelpLink>
+          <Button onClick={() => { resetForm(); setShowCreateForm(true); }} size="lg">
+            <Plus className="h-5 w-5 mr-2" /> New Experience
+          </Button>
+        </div>
       </div>
 
       {/* Pending Bookings Alert */}

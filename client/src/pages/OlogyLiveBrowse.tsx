@@ -6,6 +6,8 @@ import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
 import { getPublicBroadcastView, hasBroadcastEnded, isPublicFreeYoutubeBroadcast } from "@shared/ologyLiveBroadcast";
+import { OlogyLiveHelpLink } from "@/components/OlogyLiveHelpLink";
+import { OLOGY_LIVE_WATCH_HELP_PATH, OLOGY_LIVE_ENDED_HELP_PATH } from "@shared/ologyLiveHelp";
 import {
   Video, Clock, DollarSign, Users, Calendar, Search, Zap,
   Gamepad2, Music, Dumbbell, MessageCircle, Camera, Film, Palette, Briefcase, Star, ArrowLeft
@@ -97,6 +99,10 @@ export default function OlogyLiveBrowse() {
         <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
           Book virtual experiences with your favorite talent — gaming sessions, Q&As, workshops, and more.
         </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <OlogyLiveHelpLink href={OLOGY_LIVE_WATCH_HELP_PATH}>Watching guide</OlogyLiveHelpLink>
+          <OlogyLiveHelpLink href={OLOGY_LIVE_ENDED_HELP_PATH}>Ended &amp; replay guide</OlogyLiveHelpLink>
+        </div>
       </div>
 
       {/* Search & Filter */}

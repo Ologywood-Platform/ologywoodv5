@@ -9,6 +9,8 @@ import { Label } from "../components/ui/label";
 import { SiteHeader } from "@/components/SiteHeader";
 import { OlogyLiveBroadcastViewer } from "@/components/OlogyLiveBroadcastViewer";
 import { getPublicBroadcastView, hasBroadcastEnded } from "@shared/ologyLiveBroadcast";
+import { OlogyLiveHelpLink } from "@/components/OlogyLiveHelpLink";
+import { OLOGY_LIVE_WATCH_HELP_PATH, OLOGY_LIVE_ENDED_HELP_PATH, OLOGY_LIVE_BOOKED_HELP_PATH } from "@shared/ologyLiveHelp";
 import {
   Video, Clock, DollarSign, Users, Calendar, ArrowLeft,
   Gamepad2, Music, Dumbbell, MessageCircle, Camera, Film, Palette, Briefcase, Star, Zap,
@@ -149,9 +151,14 @@ export default function OlogyLiveExperience() {
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-8">
       {/* Back */}
-      <Button variant="ghost" size="sm" onClick={() => navigate("/ology-live")}>
-        <ArrowLeft className="h-4 w-4 mr-1" /> Back to Ology Live
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ghost" size="sm" onClick={() => navigate("/ology-live")}>
+          <ArrowLeft className="h-4 w-4 mr-1" /> Back to Ology Live
+        </Button>
+        <OlogyLiveHelpLink href={OLOGY_LIVE_WATCH_HELP_PATH}>Watching guide</OlogyLiveHelpLink>
+        <OlogyLiveHelpLink href={OLOGY_LIVE_ENDED_HELP_PATH}>Ended &amp; replay guide</OlogyLiveHelpLink>
+        <OlogyLiveHelpLink href={OLOGY_LIVE_BOOKED_HELP_PATH}>Booked-session guide</OlogyLiveHelpLink>
+      </div>
 
       {/* Experience Header */}
       <div className="space-y-4">
