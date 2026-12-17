@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useLocation } from "wouter";
 import { trpc } from "../lib/trpc";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../components/ui/card";
@@ -51,13 +51,14 @@ interface LiveExperience {
 
 export default function OlogyLiveExperience() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
+  const [, navigate] = useLocation();
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [bookingError, setBookingError] = useState("");
 
-  const experienceId = parseInt(id || "0");
+  const parsedId = id && /^\d+$/.test(id) ? Number(id) : 0;
+  const experienceId = Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : 0;
   const experience = trpc.ologyLive.getExperienceById.useQuery(
     { id: experienceId },
     { enabled: experienceId > 0 }
