@@ -8,7 +8,7 @@ import { stripe } from '../stripe';
 import { ENV } from '../_core/env';
 import { reconcileOlogyLiveReservations } from '../services/ologyLiveCheckoutService';
 import { canonicalBroadcastEndedAt, publicLiveExperience } from '../services/ologyLivePublicExperience';
-import { isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl } from '../../shared/ologyLiveBroadcast';
+import { isPublicFreeBroadcast, parsePublicBroadcastUrl } from '../../shared/ologyLiveBroadcast';
 import {
   LiveScheduleError,
   assertLiveIntervalAvailable,
@@ -110,12 +110,13 @@ type BroadcastLifecycleExperience = LiveExperienceRow & {
   broadcastReplayEnabled?: boolean | number;
 };
 
-function requirePublicYoutubeBroadcast(experience: LiveExperienceRow): void {
+function requirePublicBroadcast(experience: LiveExperienceRow) {
   // Paused owner rows are eligible, but this check never activates them.
-  if (!isPublicFreeYoutubeBroadcast({ ...experience, isActive: true })
-    || !parseYoutubeBroadcastUrl(experience.platformLink)) {
-    throw new LiveScheduleError('Only free public YouTube broadcasts can be marked ended or edited after ending.');
+  const broadcast = parsePublicBroadcastUrl(experience.platform, experience.platformLink);
+  if (!isPublicFreeBroadcast({ ...experience, isActive: true }) || !broadcast) {
+    throw new LiveScheduleError('Only free public YouTube or Twitch broadcasts can be marked ended or edited after ending.');
   }
+  return broadcast;
 }
 
 async function requireLiveExperience(conn: LiveScheduleConnection, id: number, talentId: number): Promise<BroadcastLifecycleExperience> {
@@ -184,7 +185,16 @@ export const ologyLiveRouter = router({
             });
           }
           // Validate the actual merged row in the same lock as mark/reserve.
-          if (existing.broadcastEndedAt != null) requirePublicYoutubeBroadcast({ ...existing, ...updates } as LiveExperienceRow);
+          if (existing.broadcastEndedAt != null) {
+            const broadcast = requirePublicBroadcast({ ...existing, ...updates } as LiveExperienceRow);
+            // Use the raw saved preference, not the fail-closed public projection.
+            // An invalid source preference must not silently activate a new VOD.
+            const existingBroadcast = parsePublicBroadcastUrl(existing.platform, existing.platformLink);
+            if (truthy(existing.broadcastReplayEnabled)
+              && (!existingBroadcast?.replaySupported || !broadcast.replaySupported)) {
+              throw new LiveScheduleError('Turn replay off in Replay settings before changing this ended broadcast link, then explicitly enable replay for a supported recording.');
+            }
+          }
           const entries = Object.entries(updates);
           if (entries.length) await sqlWrite(conn,
             `UPDATE ology_live_experiences SET ${entries.map(([key]) => `\`${key}\`=?`).join(',')} WHERE id=? AND talentId=?`,
@@ -201,7 +211,10 @@ export const ologyLiveRouter = router({
       try {
         return await withLockedLiveTalent(ctx.user.id, async conn => {
           const experience = await requireLiveExperience(conn, input.id, ctx.user.id);
-          requirePublicYoutubeBroadcast(experience);
+          const broadcast = requirePublicBroadcast(experience);
+          if (input.replayEnabled && !broadcast.replaySupported) {
+            throw new LiveScheduleError('Twitch channel URLs cannot offer replay. Save a stable Twitch video URL and explicitly enable replay.');
+          }
           // UTC is enforced by the existing lock; COALESCE preserves the first mark.
           // No activation, provider, slot, booking, or financial columns are written.
           await sqlWrite(conn,

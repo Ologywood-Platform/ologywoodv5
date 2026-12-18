@@ -2,7 +2,7 @@ import { useState } from "react";
 import { trpc } from "../lib/trpc";
 import { Video, Clock, Users, Star, ExternalLink, Share2, Check, Link2 } from "lucide-react";
 import { Badge } from "./ui/badge";
-import { getPublicBroadcastView, hasBroadcastEnded, isPublicFreeYoutubeBroadcast } from "@shared/ologyLiveBroadcast";
+import { getPublicBroadcastView, hasBroadcastEnded, isPublicFreeBroadcast } from "@shared/ologyLiveBroadcast";
 
 interface OlogyLiveProfileSectionProps {
   talentId: number;
@@ -157,7 +157,7 @@ export function OlogyLiveProfileSection({ talentId, talentName }: OlogyLiveProfi
           const publicBroadcast = getPublicBroadcastView(exp);
           const ctaLabel = publicBroadcast
             ? ended ? "Watch replay" : "Watch broadcast"
-            : ended && isPublicFreeYoutubeBroadcast(exp) ? "View event details" : "View & Book";
+            : ended && isPublicFreeBroadcast(exp) ? "View event details" : "View & Book";
           return (
           <div
             key={exp.id}

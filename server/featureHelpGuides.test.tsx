@@ -66,6 +66,17 @@ describe('real Messaging and Ology Live Help integration', () => {
     await act(async () => entry.findByType('button').props.onClick());
     expect(text(root!.root.findByProps({ id: `${id}-answer` }))).toContain(article.answer);
   });
+  it('finds Twitch viewing through real Help search and opens the phone-size and replay guidance', async () => {
+    await mount();
+    await act(async () => root!.root.findByProps({ placeholder: 'Search help articles...' }).props.onChange({ target: { value: 'Twitch' } }));
+    for (const id of ['ology-live-2', 'ology-live-watch', 'ology-live-ended-replay', 'ology-live-troubleshooting']) {
+      const entry = root!.root.findByProps({ id });
+      await act(async () => entry.findByType('button').props.onClick());
+      expect(text(root!.root.findByProps({ id: `${id}-answer` }))).toContain('Twitch');
+    }
+    expect(getRequestedHelpArticle('?article=ology-live-watch')?.answer).toContain('400 by 300 pixels');
+    expect(getRequestedHelpArticle('?article=ology-live-ended-replay')?.answer).toContain('stable URL');
+  });
 });
 
 describe('canonical Ology Live assistant guidance', () => {
@@ -75,6 +86,8 @@ describe('canonical Ology Live assistant guidance', () => {
     'Where do I host an Ology Live session?',
     'How do I mark my Ology Live broadcast ended?',
     'Help with Ology Live replay',
+    'How do I watch Twitch in Ology Live on my phone?',
+    'How do I offer a Twitch replay on Ology Live?',
   ])('answers %s from the shared feature guidance', message => {
     expect(getCanonicalNavigationAnswer(message)).toBe(OLOGY_LIVE_SUPPORT_GUIDANCE);
   });

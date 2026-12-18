@@ -1,5 +1,5 @@
 import type { ologyLiveExperiences } from '../../drizzle/schema';
-import { isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl } from '../../shared/ologyLiveBroadcast';
+import { isPublicFreeBroadcast, parsePublicBroadcastUrl } from '../../shared/ologyLiveBroadcast';
 
 /** SQL timestamps are UTC; never publish invalid dates or truthy replay strings. */
 export function canonicalBroadcastEndedAt(value: unknown): string | null {
@@ -16,12 +16,13 @@ export function canonicalBroadcastEndedAt(value: unknown): string | null {
 
 export function publicLiveExperience(experience: typeof ologyLiveExperiences.$inferSelect) {
   const broadcastEndedAt = canonicalBroadcastEndedAt(experience.broadcastEndedAt);
-  const broadcastReplayEnabled = experience.broadcastReplayEnabled === true
-    || (experience.broadcastReplayEnabled as unknown) === 1;
+  const sourceBroadcast = parsePublicBroadcastUrl(experience.platform, experience.platformLink);
+  const broadcastReplayEnabled = (experience.broadcastReplayEnabled === true
+    || (experience.broadcastReplayEnabled as unknown) === 1) && sourceBroadcast?.replaySupported === true;
   // A present but malformed end timestamp still fails closed for public playback.
   const ended = experience.broadcastEndedAt != null;
-  const broadcast = (!ended || broadcastReplayEnabled) && isPublicFreeYoutubeBroadcast(experience)
-    ? parseYoutubeBroadcastUrl(experience.platformLink)
+  const broadcast = (!ended || broadcastReplayEnabled) && isPublicFreeBroadcast(experience)
+    ? sourceBroadcast
     : null;
   // talentId is required by the existing profile's talent-specific filtering.
   // Raw access links and recurring scheduling data are never public payload fields.

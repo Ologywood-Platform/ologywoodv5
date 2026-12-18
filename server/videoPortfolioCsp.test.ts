@@ -14,6 +14,7 @@ describe('Video Portfolio Content Security Policy', () => {
       'https://www.youtube.com',
       'https://www.youtube-nocookie.com',
       'https://player.vimeo.com',
+      'https://player.twitch.tv',
     ]);
     expect(securityHeadersConfig.contentSecurityPolicy.directives.frameSrc)
       .toEqual(ALLOWED_FRAME_SOURCES);
@@ -32,9 +33,11 @@ describe('Video Portfolio Content Security Policy', () => {
     securityHeadersMiddleware({} as any, response, next);
 
     const csp = headers.get('Content-Security-Policy') ?? '';
-    expect(csp).toContain("frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com;");
+    expect(csp).toContain("frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://player.twitch.tv;");
     expect(csp).toContain("frame-ancestors 'self' https://*.manus.computer https://*.manus.space https://*.manus.im;");
     expect(csp).not.toContain('frame-src *');
+    expect(csp).not.toContain('https://*.twitch.tv');
+    expect(csp).not.toContain('frame-ancestors https://player.twitch.tv');
     expect(csp).not.toContain('frame-ancestors https://www.youtube.com');
     expect(next).toHaveBeenCalledOnce();
   });

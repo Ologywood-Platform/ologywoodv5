@@ -176,3 +176,56 @@ describe('ended broadcast lifecycle on the real detail page', () => {
     expect(f.mutate).not.toHaveBeenCalled();
   });
 });
+
+describe('Twitch viewing on the actual experience route', () => {
+  const twitch = { ...publicBroadcast, platform: 'twitch', publicBroadcastUrl: 'https://www.twitch.tv/fixture_channel' };
+  it.each(['https://www.twitch.tv/fixture_channel', 'https://www.twitch.tv/videos/123456789'])('offers public click-loaded Twitch watching with no slot request or booking mutation: %s', async publicBroadcastUrl => {
+    f.experience.data = { ...twitch, publicBroadcastUrl }; f.slots.data = [];
+    vi.stubGlobal('window', { location: { protocol: 'https:', hostname: 'www.ologywood.test' }, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    location = memoryLocation({ path: '/ology-live/1', record: true });
+    await act(async () => {
+      root = create(<Router hook={location.hook}><Route path="/ology-live/:id" component={OlogyLiveExperience} /></Router>, {
+        createNodeMock: element => (element.props as any)['data-twitch-player-wrapper'] !== undefined ? { getBoundingClientRect: () => ({ width: 640 }) } : null,
+      });
+    });
+    expect(text()).toContain('Open on'); expect(text()).toContain('Twitch'); expect(text()).not.toContain('Book This Experience');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0); expect(f.queries[1].options.enabled).toBe(false);
+    await act(async () => button('Watch broadcast').props.onClick());
+    const frame = root!.root.findByType('iframe'); const url = new URL(frame.props.src);
+    expect(url.origin).toBe('https://player.twitch.tv'); expect(url.searchParams.getAll('parent')).toEqual(['www.ologywood.test']);
+    expect(url.searchParams.get('autoplay')).toBe('false'); expect(frame.props.width).toBe(640); expect(frame.props.height).toBeGreaterThanOrEqual(300);
+    expect(frame.props.title).toContain('Twitch broadcast'); expect(f.mutate).not.toHaveBeenCalled();
+  });
+  it('offers narrow/browserless public external fallback instead of booking or iframe', async () => {
+    f.experience.data = { ...twitch }; await mount(); expect(text()).toContain('Twitch'); expect(text()).not.toContain('Book This Experience');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0); expect(f.queries[1].options.enabled).toBe(false); expect(f.mutate).not.toHaveBeenCalled();
+  });
+  it.each([
+    { price: '12.00' }, { price: '0bad' }, { linkSentAfterBooking: true }, { linkSentAfterBooking: null },
+    { capacityType: 'small_group' }, { capacityType: 'one_on_one' }, { isActive: false },
+    { publicBroadcastUrl: null }, { publicBroadcastUrl: 'https://clips.twitch.tv/Clip' },
+    { publicBroadcastUrl: 'https://evil.test/fixture_channel' },
+    { publicBroadcastUrl: undefined, platformLink: 'https://www.twitch.tv/fixture_channel' },
+  ])('keeps restricted/invalid Twitch experiences in the existing booking flow: %j', async patch => {
+    f.experience.data = { ...twitch, ...patch }; await mount(); expect(text()).toContain('Book This Experience'); expect(text()).not.toContain('Watch this broadcast');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0); expect(f.queries[1].options.enabled).toBe(true); expect(f.mutate).not.toHaveBeenCalled();
+    expect(root!.root.findAllByType('a').some(n => n.props.href?.includes('twitch'))).toBe(false);
+  });
+  it.each([false, true, 1, undefined])('ended channel never exposes current channel as historical replay: %s', async broadcastReplayEnabled => {
+    f.experience.data = { ...twitch, broadcastEndedAt: '2026-12-17T21:20:00Z', broadcastReplayEnabled }; await mount();
+    expect(text()).toContain('This broadcast has ended'); expect(text()).not.toContain('Book This Experience'); expect(text()).not.toContain('Watch the replay');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0); expect(root!.root.findAllByType('a').some(n => n.props.href?.includes('twitch'))).toBe(false);
+    expect(f.queries[1].options.enabled).toBe(false); expect(f.mutate).not.toHaveBeenCalled();
+  });
+  it.each([true, 1])('ended stable video offers only explicitly enabled replay: %s', async broadcastReplayEnabled => {
+    f.experience.data = { ...twitch, publicBroadcastUrl: 'https://www.twitch.tv/videos/123456789', broadcastEndedAt: '2026-12-17T21:20:00Z', broadcastReplayEnabled };
+    await mount(); expect(text()).toContain('Watch the replay'); expect(text()).not.toContain('Book This Experience');
+    expect(root!.root.findAllByType('iframe')).toHaveLength(0); expect(f.queries[1].options.enabled).toBe(false); expect(f.mutate).not.toHaveBeenCalled();
+    expect(root!.root.findAllByType('a').some(n => n.props.href === 'https://www.twitch.tv/videos/123456789')).toBe(true);
+  });
+  it('stable ended video keeps opt-in off by default and exposes no playback URL', async () => {
+    f.experience.data = { ...twitch, publicBroadcastUrl: 'https://www.twitch.tv/videos/123456789', broadcastEndedAt: '2026-12-17T21:20:00Z' }; await mount();
+    expect(text()).toContain('This broadcast has ended'); expect(root!.root.findAllByType('a').some(n => n.props.href?.includes('twitch'))).toBe(false);
+    expect(f.queries[1].options.enabled).toBe(false); expect(f.mutate).not.toHaveBeenCalled();
+  });
+});

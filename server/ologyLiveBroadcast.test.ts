@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl, getPublicBroadcastView, hasBroadcastEnded } from '../shared/ologyLiveBroadcast';
+import { isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl, getPublicBroadcastView, hasBroadcastEnded, isPublicFreeBroadcast, parsePublicBroadcastUrl } from '../shared/ologyLiveBroadcast';
 import { publicLiveExperience } from './services/ologyLivePublicExperience';
 
 const f = vi.hoisted(() => ({ rows: [] as any[], dbAvailable: true }));
@@ -23,6 +23,20 @@ const fixture = {
   coverImageUrl: null, createdAt: new Date(), updatedAt: new Date(),
 };
 beforeEach(() => { f.rows = [{ ...fixture }]; f.dbAvailable = true; });
+
+describe('provider-neutral YouTube compatibility', () => {
+  it('keeps the old APIs unchanged and adds only canonical provider/replay metadata in the new APIs', () => {
+    const original = parseYoutubeBroadcastUrl(source)!;
+    expect(Object.keys(original).sort()).toEqual(['embedUrl', 'watchUrl']);
+    for (const platform of ['youtube_live', 'youtube']) {
+      const row = { ...fixture, platform };
+      expect(isPublicFreeBroadcast(row)).toBe(isPublicFreeYoutubeBroadcast(row));
+      expect(parsePublicBroadcastUrl(platform, source)).toEqual({ provider: 'youtube', ...original, replaySupported: true });
+      expect(getPublicBroadcastView({ ...row, publicBroadcastUrl: source })).toEqual({ provider: 'youtube', ...original, replaySupported: true });
+    }
+    expect(parsePublicBroadcastUrl('twitch', source)).toBeNull();
+  });
+});
 
 describe('strict public free broadcast policy', () => {
   it.each(['0', '0.0', '0.00', 0])('accepts valid exact-zero price %s', price => {

@@ -230,6 +230,7 @@ export default function OlogyLiveExperience() {
           title={exp.title}
           watchUrl={publicBroadcast.watchUrl}
           embedUrl={publicBroadcast.embedUrl}
+          provider={publicBroadcast.provider}
           ended={broadcastEnded}
         />
       )}

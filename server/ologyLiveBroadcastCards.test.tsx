@@ -175,3 +175,40 @@ describe('public card discovery and sharing stay unchanged', () => {
     expect(nodeText(eventLink())).toContain('Watch replay');
   });
 });
+
+for (const surface of ['browse', 'profile'] as const) {
+  describe(`mounted ${surface} Twitch cards`, () => {
+    const twitch = { ...fixture, platform: 'twitch', publicBroadcastUrl: 'https://www.twitch.tv/fixture_channel' };
+    it.each(['https://www.twitch.tv/fixture_channel', 'https://www.twitch.tv/videos/123456789'])('offers a public watch route without provider iframe or raw access link: %s', async publicBroadcastUrl => {
+      f.data = [{ ...twitch, publicBroadcastUrl, platformLink: 'https://private.test/secret' }];
+      await mount(surface);
+      expect(nodeText(eventLink())).toContain('Watch broadcast');
+      expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+      expect(root!.root.findAllByType('a').some(node => /twitch|private\.test/.test(String(node.props.href)))).toBe(false);
+    });
+    it.each([true, 1, false, undefined])('does not promise channel replay for any stored flag: %s', async broadcastReplayEnabled => {
+      f.data = [{ ...twitch, broadcastEndedAt: endedAt, broadcastReplayEnabled }]; await mount(surface);
+      expect(nodeText(eventLink())).toContain('View event details'); expect(badges()).toContain('Ended');
+      expect(badges()).not.toContain('Replay enabled'); expect(text()).not.toMatch(/Watch (replay|broadcast)/);
+    });
+    it.each([true, 1])('offers an explicitly enabled stable video replay: %s', async broadcastReplayEnabled => {
+      f.data = [{ ...twitch, publicBroadcastUrl: 'https://www.twitch.tv/videos/123456789', broadcastEndedAt: endedAt, broadcastReplayEnabled }];
+      await mount(surface); expect(nodeText(eventLink())).toContain('Watch replay'); expect(badges()).toContain('Replay enabled');
+    });
+    it('keeps an ended stable VOD opted out by default', async () => {
+      f.data = [{ ...twitch, publicBroadcastUrl: 'https://www.twitch.tv/videos/123456789', broadcastEndedAt: endedAt }];
+      await mount(surface); expect(nodeText(eventLink())).toContain('View event details'); expect(badges()).not.toContain('Replay enabled');
+    });
+    it.each([
+      { price: '12.00' }, { price: '0bad' }, { linkSentAfterBooking: true }, { linkSentAfterBooking: null },
+      { capacityType: 'one_on_one' }, { capacityType: 'small_group' }, { isActive: false },
+      { publicBroadcastUrl: null }, { publicBroadcastUrl: 'https://clips.twitch.tv/Clip' },
+      { publicBroadcastUrl: 'https://evil.test/fixture_channel' },
+      { publicBroadcastUrl: undefined, platformLink: 'https://www.twitch.tv/fixture_channel' },
+    ])('preserves booking CTA for restricted or invalid Twitch input: %j', async patch => {
+      f.data = [{ ...twitch, ...patch }]; await mount(surface);
+      expect(nodeText(eventLink())).toContain('View & Book'); expect(text()).not.toMatch(/Watch (replay|broadcast)|Replay enabled/);
+      expect(root!.root.findAllByType('iframe')).toHaveLength(0);
+    });
+  });
+}

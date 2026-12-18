@@ -5,7 +5,7 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
-import { getPublicBroadcastView, hasBroadcastEnded, isPublicFreeYoutubeBroadcast } from "@shared/ologyLiveBroadcast";
+import { getPublicBroadcastView, hasBroadcastEnded, isPublicFreeBroadcast } from "@shared/ologyLiveBroadcast";
 import { OlogyLiveHelpLink } from "@/components/OlogyLiveHelpLink";
 import { OLOGY_LIVE_WATCH_HELP_PATH, OLOGY_LIVE_ENDED_HELP_PATH } from "@shared/ologyLiveHelp";
 import {
@@ -162,7 +162,7 @@ export default function OlogyLiveBrowse() {
             const publicBroadcast = getPublicBroadcastView(exp);
             const ctaLabel = publicBroadcast
               ? ended ? "Watch replay" : "Watch broadcast"
-              : ended && isPublicFreeYoutubeBroadcast(exp) ? "View event details" : "View & Book";
+              : ended && isPublicFreeBroadcast(exp) ? "View event details" : "View & Book";
             return (
               <Card key={exp.id} className="hover:shadow-md transition-shadow group cursor-pointer">
                 <CardContent className="pt-5 pb-4">

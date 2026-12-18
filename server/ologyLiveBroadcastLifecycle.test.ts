@@ -38,6 +38,19 @@ describe('broadcast lifecycle projection (offline)', () => {
       expect(result).not.toHaveProperty('recurringSchedule');
     }
   });
+  it.each([true, 1])('fails closed on a legacy ended Twitch channel even with raw replay %s', replay => {
+    const row = { ...fixture, platform: 'twitch', platformLink: 'https://twitch.tv/Creator_123', broadcastEndedAt: '2026-12-01 00:00:00', broadcastReplayEnabled: replay };
+    expect(publicLiveExperience(row as any)).toMatchObject({ broadcastEndedAt: '2026-12-01T00:00:00.000Z', broadcastReplayEnabled: false, publicBroadcastUrl: null });
+    expect(publicLiveExperience({ ...row, broadcastEndedAt: null } as any)).toMatchObject({ broadcastReplayEnabled: false, publicBroadcastUrl: 'https://www.twitch.tv/creator_123' });
+  });
+  it('permits a stable Twitch video replay only after explicit opt-in without publishing private source fields', () => {
+    const row = { ...fixture, platform: 'twitch', platformLink: 'https://m.twitch.tv/videos/1234567890', broadcastEndedAt: '2026-12-01 00:00:00', broadcastReplayEnabled: false, recurringSchedule: { secret: true } };
+    expect(publicLiveExperience(row as any)).toMatchObject({ broadcastReplayEnabled: false, publicBroadcastUrl: null });
+    const replay = publicLiveExperience({ ...row, broadcastReplayEnabled: true } as any);
+    expect(replay).toMatchObject({ broadcastReplayEnabled: true, publicBroadcastUrl: 'https://www.twitch.tv/videos/1234567890' });
+    expect(replay).not.toHaveProperty('platformLink'); expect(replay).not.toHaveProperty('recurringSchedule');
+    expect(publicLiveExperience({ ...row, platformLink: 'https://evil.test/videos/1234567890', broadcastReplayEnabled: true } as any)).toMatchObject({ broadcastReplayEnabled: false, publicBroadcastUrl: null });
+  });
 });
 
 const suite = process.env.OLOGY_LIVE_BROADCAST_SQL_TEST_OPT_IN === '1' ? describe : describe.skip;

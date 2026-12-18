@@ -8,7 +8,7 @@ import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { SiteHeader } from "@/components/SiteHeader";
 import { OlogyLiveEndBroadcastDialog, type EndBroadcastExperience } from "@/components/OlogyLiveEndBroadcastDialog";
-import { hasBroadcastEnded, isPublicFreeYoutubeBroadcast, parseYoutubeBroadcastUrl } from "@shared/ologyLiveBroadcast";
+import { hasBroadcastEnded, isPublicFreeBroadcast, parsePublicBroadcastUrl } from "@shared/ologyLiveBroadcast";
 import { OlogyLiveHelpLink } from "@/components/OlogyLiveHelpLink";
 import { OLOGY_LIVE_HELP_PATH, OLOGY_LIVE_ENDED_HELP_PATH } from "@shared/ologyLiveHelp";
 import {
@@ -404,10 +404,16 @@ export default function OlogyLiveDashboard() {
                     id="platformLink"
                     value={platformLink}
                     onChange={e => setPlatformLink(e.target.value)}
-                    placeholder="https://discord.gg/... or leave blank"
+                    placeholder={platform === "twitch" ? "https://www.twitch.tv/your_channel" : "https://discord.gg/... or leave blank"}
                     className="mt-1"
                     disabled={linkSentAfterBooking}
                   />
+                  {platform === "twitch" && <p className="mt-2 text-xs text-muted-foreground break-words">
+                    Use a channel link such as https://www.twitch.tv/your_channel or a stable recording link such as https://www.twitch.tv/videos/123456789.
+                    Public watching requires Broadcast, a $0 price and no after-booking link. Paid or private sessions still require booking.
+                    Viewers choose when to load Twitch and share browser information with it; playback is controlled by Twitch.
+                    On narrow phones, viewers can rotate to landscape or use Open on Twitch. Channel links cannot offer ended-event replay; edit to a playable stable video link before enabling replay.
+                  </p>}
                   <label className="flex items-center gap-2 mt-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -477,8 +483,11 @@ export default function OlogyLiveDashboard() {
               const catInfo = CATEGORIES.find(c => c.value === exp.category);
               const CatIcon = catInfo?.icon || Star;
               const ended = hasBroadcastEnded(exp);
-              const canManageBroadcast = isPublicFreeYoutubeBroadcast({ ...exp, isActive: true })
-                && !!parseYoutubeBroadcastUrl(exp.platformLink);
+              const broadcastLink = parsePublicBroadcastUrl(exp.platform, exp.platformLink);
+              const canManageBroadcast = isPublicFreeBroadcast({ ...exp, isActive: true }) && !!broadcastLink;
+              const replayPreference: unknown = exp.broadcastReplayEnabled;
+              const replayEnabled = canManageBroadcast && broadcastLink?.replaySupported
+                && (replayPreference === true || replayPreference === 1);
               return (
                 <Card key={exp.id} className={`relative ${!exp.isActive ? "opacity-60" : ""}`}>
                   <CardContent className="pt-5 pb-4">
@@ -497,7 +506,7 @@ export default function OlogyLiveDashboard() {
                           {ended ? "Ended" : exp.isActive ? "Active" : "Paused"}
                         </Badge>
                         {ended && !exp.isActive && <Badge variant="outline" className="text-xs">Paused</Badge>}
-                        {ended && exp.broadcastReplayEnabled && <Badge variant="outline" className="text-xs">Replay enabled</Badge>}
+                        {ended && replayEnabled && <Badge variant="outline" className="text-xs">Replay enabled</Badge>}
                       </div>
                     </div>
 

@@ -27,6 +27,7 @@ export const ALLOWED_FRAME_SOURCES = [
   'https://www.youtube.com',
   'https://www.youtube-nocookie.com',
   'https://player.vimeo.com',
+  'https://player.twitch.tv',
 ];
 
 /**

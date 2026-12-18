@@ -142,6 +142,24 @@ describe('shared Ology Live guide module', () => {
     expect(article('ology-live-1').answer).toContain('platform-wide');
     expect(article('ology-live-1').answer).toContain('not an athlete-only');
   });
+  it('documents Twitch public-only watching, account distinctions and compliant narrow-phone behavior', () => {
+    const watch = article('ology-live-watch').answer;
+    for (const phrase of ['400 by 300 pixels', 'no Twitch iframe is loaded', 'rotate your phone to landscape', 'Open on Twitch', 'autoplay is not enabled', 'not require OlogyWood to have a Twitch account']) {
+      expect(watch).toContain(phrase);
+    }
+    expect(article('ology-live-2').answer).toContain('your own Twitch account to broadcast');
+    expect(article('ology-live-2').answer).toContain('publicly available Twitch channel is not ticket-exclusive');
+    expect(article('ology-live-6').answer).toContain('selecting Zoom does not add a Zoom meeting player');
+    expect(article('ology-live-4').answer).toContain('Twitch chat is not added');
+  });
+  it('does not confuse a Twitch current channel with an ended-event recording', () => {
+    const ended = article('ology-live-ended-replay').answer;
+    for (const phrase of ['channel URL shows the current channel', 'replay option is disabled', 'Edit to replace Platform Link', 'https://www.twitch.tv/videos/', 'Turn replay off before', 'recordings can expire or be removed']) {
+      expect(ended).toContain(phrase);
+    }
+    expect(article('ology-live-troubleshooting').answer).toContain('channel URL never becomes a recording');
+    expect(OLOGY_LIVE_SUPPORT_GUIDANCE).toContain('never a channel replay');
+  });
   it('explains explicit ending versus Pause, replay opt-in and all retained records without playback promises', () => {
     const answer = article('ology-live-ended-replay').answer;
     for (const text of [
