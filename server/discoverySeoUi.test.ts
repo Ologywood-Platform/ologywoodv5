@@ -319,14 +319,34 @@ describe('mounted standalone guide', () => {
   it('renders the complete shared body, visible review date, education disclaimer, sources and exits', async () => {
     await mount(ProfessionalGuide);
     const guide = PROFESSIONAL_GUIDES[0];
-    expect(f.meta).toHaveBeenCalledWith(expect.objectContaining({ title: `${guide.title} | OlogyWood Professional Toolbelt`, description: guide.description, ogUrl: `https://www.ologywood.com/guides/${guide.slug}` }));
+    expect(f.meta).toHaveBeenCalledWith(expect.objectContaining({ title: `${guide.title} | OlogyWood`, description: guide.description, ogUrl: `https://www.ologywood.com/guides/${guide.slug}` }));
     expect(root.root.findAllByType('h1')).toHaveLength(1);
-    expect(text()).toContain('2026-12-05');
+    expect(root.root.findByType('time').props.dateTime).toBe(guide.reviewedAt);
     expect(text()).toContain('not legal, tax or royalty-administration advice');
     for (const source of guide.sources) expect(links().some(link => link.props.href === source.url)).toBe(true);
     for (const section of guide.sections) for (const paragraph of section.paragraphs) expect(text()).toContain(paragraph);
     expect(links().some(link => link.props.href === '/help')).toBe(true);
     expect(links().some(link => link.props.href === '/browse')).toBe(true);
+  });
+  it.each([
+    ['ascap-soundexchange-registration', 'music-royalty-checklist'],
+    ['music-royalty-checklist', 'ascap-soundexchange-registration'],
+  ])('puts a crawlable related-guide link in the article header for %s', async (slug, relatedSlug) => {
+    f.slug = slug;
+    await mount(ProfessionalGuide);
+    const article = root.root.findByType('article');
+    const header = article.findByType('header');
+    const related = PROFESSIONAL_GUIDES.find(guide => guide.slug === relatedSlug)!;
+    const link = header.findAllByType('a').find(link => link.props.href === `/guides/${relatedSlug}`)!;
+    expect(link).toBeTruthy();
+    expect(link.children).toContain(related.title);
+    expect(link.props.target).toBeUndefined();
+    expect(root.root.findAllByType('h1')).toHaveLength(1);
+  });
+  it('retains the existing sync guide without an unrelated header recommendation', async () => {
+    f.slug = 'sync-licensing-readiness';
+    await mount(ProfessionalGuide);
+    expect(root.root.findByType('article').findByType('header').findAllByType('a')).toHaveLength(0);
   });
   it('is wired to a stable public route with the existing global footer', () => {
     const app = readFileSync(new URL('../client/src/App.tsx', import.meta.url), 'utf8');

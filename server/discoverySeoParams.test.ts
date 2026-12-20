@@ -66,7 +66,7 @@ describe('public Professional Toolbelt guide source contract', () => {
     expect(new Set(PROFESSIONAL_GUIDES.map(guide => guide.description)).size).toBe(3);
     for (const guide of PROFESSIONAL_GUIDES) {
       expect(guide.slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-      expect(guide.reviewedAt).toBe('2026-12-05');
+      expect(guide.reviewedAt).toBe(guide.slug === 'ascap-soundexchange-registration' ? '2026-12-19' : '2026-12-05');
       expect(guide.sections.length).toBeGreaterThanOrEqual(5);
       expect(guide.sections.flatMap(section => section.paragraphs).join(' ').split(/\s+/).length).toBeGreaterThan(450);
       expect(guide.sources.length).toBeGreaterThanOrEqual(3);

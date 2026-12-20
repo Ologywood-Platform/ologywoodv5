@@ -8,11 +8,15 @@ import { PROFESSIONAL_GUIDES, PROFESSIONAL_GUIDE_DISCLAIMER } from '@shared/prof
 export default function ProfessionalGuide() {
   const { slug } = useParams<{ slug: string }>();
   const guide = PROFESSIONAL_GUIDES.find(item => item.slug === slug);
+  const relatedSlug = slug === 'ascap-soundexchange-registration'
+    ? 'music-royalty-checklist'
+    : slug === 'music-royalty-checklist' ? 'ascap-soundexchange-registration' : undefined;
+  const relatedGuide = PROFESSIONAL_GUIDES.find(item => item.slug === relatedSlug);
 
   useEffect(() => {
     if (!guide) return;
     setMetaTags({
-      title: `${guide.title} | OlogyWood Professional Toolbelt`,
+      title: `${guide.title} | OlogyWood`,
       description: guide.description,
       ogType: 'article',
       ogUrl: `https://www.ologywood.com/guides/${guide.slug}`,
@@ -36,7 +40,8 @@ export default function ProfessionalGuide() {
               <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-primary">Professional Toolbelt · Music rights education</p>
               <h1 id="guide-title" className="text-3xl sm:text-4xl font-bold leading-tight">{guide.title}</h1>
               <p className="mt-4 text-lg text-muted-foreground">{guide.description}</p>
-              <p className="mt-4 text-sm text-muted-foreground">Editorial adaptation reviewed: <time dateTime={guide.reviewedAt}>{guide.reviewedAt}</time></p>
+              {relatedGuide && <p className="mt-4 text-sm leading-6">Related guide: <Link href={`/guides/${relatedGuide.slug}`} className="text-primary underline underline-offset-2">{relatedGuide.title}</Link></p>}
+              <p className="mt-4 text-sm text-muted-foreground">Guide reviewed: <time dateTime={guide.reviewedAt}>{guide.reviewedAt}</time></p>
               <p className="mt-2 text-xs text-muted-foreground">Adapted from OlogyWood’s existing source-linked Toolbelt modules. Follow official sources for current procedures and rules.</p>
             </header>
             <aside className="mb-8 rounded-lg border bg-muted/50 p-4 text-sm leading-6" aria-label="Education disclaimer">{PROFESSIONAL_GUIDE_DISCLAIMER}</aside>
@@ -50,7 +55,7 @@ export default function ProfessionalGuide() {
             </div>
             <section className="mt-10 border-t pt-6" aria-labelledby="guide-sources">
               <h2 id="guide-sources" className="text-xl font-semibold">Official sources and next checks</h2>
-              <p className="mt-2 text-sm text-muted-foreground">Use the organization’s current instructions for forms, eligibility, fees and reporting. These are the sources linked in the original Toolbelt material.</p>
+              <p className="mt-2 text-sm text-muted-foreground">Use the organization’s current instructions for forms, eligibility, fees and reporting. Follow the official sources linked for this guide.</p>
               <ul className="mt-4 list-disc space-y-3 pl-5">
                 {guide.sources.map(source => <li key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">{source.label}<span className="sr-only"> (opens in a new tab)</span></a></li>)}
               </ul>

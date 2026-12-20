@@ -21,37 +21,38 @@ export const PROFESSIONAL_GUIDES: ProfessionalGuideContent[] = [
     ...PROFESSIONAL_GUIDE_METADATA[0],
     sections: [
       {
-        heading: 'Start with the musical work and the recording',
+        heading: 'Do you need ASCAP, SoundExchange, or both?',
         paragraphs: [
-          'A song release can involve at least two separate copyrights: the musical work, meaning the composition and lyrics, and the sound recording, meaning the specific recorded master. You may own one, both, or only a share of either. Begin by writing down which role you actually hold and checking the agreements that establish each share.',
-          'ASCAP is a performing rights organization for public-performance rights in musical works. SoundExchange administers qualifying U.S. digital-performance royalties for featured artists and sound-recording copyright owners. SoundExchange does not collect songwriter or publisher royalties. Being the writer of a song does not, by itself, establish ownership of the recording, and a featured performance does not establish ownership of the composition.',
+          'ASCAP handles public-performance rights in musical works (compositions and lyrics) for songwriters and publishers. SoundExchange administers qualifying U.S. digital-performance royalties for sound recordings played on non-interactive services, such as internet and satellite radio, for featured artists and sound-recording copyright owners. SoundExchange does not collect songwriter or publisher royalties. If you hold both sets of roles, you may need both; neither registration replaces the other.',
+          'A song release can involve at least two separate copyrights: the musical work and the sound recording, meaning the specific recorded master. You may own one, both, or only a share of either. Being the writer of a song does not, by itself, establish ownership of the recording, and a featured performance does not establish ownership of the composition. Begin by writing down which role you actually hold and checking the agreements that establish each share.',
         ],
       },
       {
-        heading: 'Prepare the records before starting an application',
+        heading: 'Step 1: Gather your work and recording details',
         paragraphs: [
           'Gather accurate legal identity, tax and payment information privately. For each work, prepare the title and alternate titles, writers, publishers and agreed ownership percentages. Keep signed split sheets and current contacts for the people who can resolve a discrepancy. Existing IPI/CAE identifiers and an ISWC when available can help keep the work record organized.',
           'For the recording, collect the exact recording title, featured-artist credit, ISRC, release version and sound-recording owner. Reconcile these against distributor delivery records. Accurate metadata improves matching, but it is not a substitute for a signed agreement, registration or evidence that you control the claimed rights.',
         ],
       },
       {
-        heading: 'ASCAP: membership and registering a work are separate steps',
+        heading: 'Step 2: Join ASCAP and check your work registrations',
         paragraphs: [
           'Use ASCAP’s official Join flow and choose the path for a new or existing member. Select Writer, Publisher, or Writer & Publisher only when those roles match your situation. Follow the organization’s current identity-verification and application instructions rather than relying on an old form or a third-party promise.',
-          'After joining, sign in to Member Access or the ASCAP app and choose Register a Work. Enter the work title, writers, publishers and agreed shares. Confirm the work appears correctly and retain the registration record. A writer can belong to only one U.S. PRO at a time, so check your current affiliation and its terms before considering a switch. Membership alone is not a reason to assume every work has been registered.',
+          'Membership and work registration are separate steps. After joining, sign in to Member Access or the ASCAP app and check your catalog. If your publisher, administrator or co-writer already registered the work with ASCAP, confirm the details rather than creating a duplicate. If it has not been registered, coordinate with whoever handles registration under your agreements, then use Register a Work to enter the title, writers, publishers and agreed shares. Follow ASCAP’s writer and publisher share instructions, confirm the work appears correctly and retain the registration record.',
+          'A writer can belong to only one U.S. PRO at a time, so check your current affiliation and its terms before considering a switch. Membership alone is not a reason to assume every work has been registered.',
         ],
       },
       {
-        heading: 'SoundExchange: register the applicable recording roles',
+        heading: 'Step 3: Register and claim recordings with SoundExchange',
         paragraphs: [
           'Use the official free SoundExchange registration page and create or access SoundExchange Direct. Register in the role that applies to you as a featured artist and/or sound-recording copyright owner. Provide accurate identity, tax and payment information through the official process.',
           'Search for your recordings by title, artist and ISRC. Claim or correct the recordings you own or performed on, using the applicable role. Do not claim a recording or share you do not control. Keep the confirmation and review your catalog, contact details and payment information regularly, especially when a version or ownership record changes.',
         ],
       },
       {
-        heading: 'Keep the rest of your royalty map visible',
+        heading: 'What do these registrations not cover?',
         paragraphs: [
-          'These registrations are not interchangeable and do not automatically cover every use. Mechanical royalties, distributor receipts, composition performance, qualifying digital sound-recording performance, sync and master-use fees have different paths. The MLC, publishers, administrators and distributors have roles distinct from a PRO or SoundExchange. Music Reports is a rights-administration and licensing company, not a membership organization.',
+          'These registrations are not interchangeable and do not automatically cover every use. SoundExchange’s U.S. statutory collection does not cover traditional over-the-air radio broadcasts or interactive, on-demand streams. Mechanical royalties, distributor receipts, composition performance, qualifying digital sound-recording performance, sync and master-use fees have different paths. The MLC, publishers, administrators and distributors have roles distinct from a PRO or SoundExchange. Music Reports is a rights-administration and licensing company, not a membership organization.',
           'Save applications, work records, recording claims, statements and correction correspondence in one private release file. If a payment or credit is missing, identify the right, version and responsible organization before asking for a correction. Current forms, fees, eligibility and rules belong to each organization; follow the official sources below.',
         ],
       },

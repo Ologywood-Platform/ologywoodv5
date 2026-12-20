@@ -2,9 +2,9 @@
 export const PROFESSIONAL_GUIDE_METADATA = [
   {
     slug: 'ascap-soundexchange-registration',
-    title: 'ASCAP and SoundExchange registration: which rights belong where?',
-    description: 'Prepare writer, publisher, featured-artist and master-owner registrations without confusing composition performance rights with digital recording royalties.',
-    reviewedAt: '2026-12-05',
+    title: 'ASCAP & SoundExchange Registration Guide',
+    description: 'Register with ASCAP and SoundExchange: learn which rights each covers, what details to prepare, and how to register works and recordings.',
+    reviewedAt: '2026-12-19',
   },
   {
     slug: 'sync-licensing-readiness',
