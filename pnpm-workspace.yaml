@@ -1,0 +1,24 @@
+packages:
+  - '.'
+
+# Preserve the application's existing router behavior patch.
+patchedDependencies:
+  'wouter@3.7.1': patches/wouter@3.7.1.patch
+
+# Same-major vendor fixes only; broader advisory remediation is tracked separately.
+overrides:
+  'tailwindcss>nanoid': '3.3.7'
+  'fast-xml-parser@>=5.0.0 <5.12.1': '5.12.1'
+  'jspdf@<=4.2.0': '4.2.1'
+  'proxy-addr@>=1.1.0 <2.0.8': '2.0.8'
+
+# Required native/tool outputs. Do not enable arbitrary dependency scripts.
+onlyBuiltDependencies:
+  - '@tailwindcss/oxide'
+  - bcrypt
+  - esbuild
+  - sharp
+
+# Informational donation notice, not a required runtime/build output.
+ignoredBuiltDependencies:
+  - core-js

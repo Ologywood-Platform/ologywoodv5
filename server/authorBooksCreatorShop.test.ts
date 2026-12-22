@@ -99,14 +99,17 @@ describe('Secure Creator Shop book commerce', () => {
     expect(bookFiles).toContain("rightsConfirmed !== 'true'");
     expect(bookFiles).toContain("Only PDF and EPUB eBook files are allowed");
     expect(bookFiles).toContain('Number(item.userId) !== user.id');
-    expect(bookFiles).toContain('await storagePut(key, req.file.buffer, req.file.mimetype)');
+    expect(bookFiles).toContain("router.post('/upload/:itemId', admittedUpload({");
+    expect(bookFiles).toContain('authorize: getEbookUploadContext');
+    expect(bookFiles).toContain('await storagePut(key, req.file.buffer, req.file.mimetype, { signal: uploadRequestSignal(req) })');
     expect(bookFiles).not.toContain('return res.json({ success: true, fileKey:');
   });
 
   it('authorizes downloads by paid order, owner identity, active access, and an atomic limit', () => {
     const bookFiles = read('server/routes/bookFiles.ts');
     expect(bookFiles).toContain("access.paymentStatus !== 'paid' || access.status !== 'active'");
-    expect(bookFiles).toContain('Number(access.buyerUserId) === user.id');
+    expect(bookFiles).toContain('const ownsAccess = ownsPurchase(access, user)');
+    expect(bookFiles).toContain('if (!ownsAccess) return res.status(403)');
     expect(bookFiles).toContain("WHERE id = ? AND status = 'active' AND downloadCount < maxDownloads");
     expect(bookFiles).toContain('await storageGet(access.ebookFileKey)');
     expect(bookFiles).not.toContain('ebookFileKey: access.ebookFileKey');

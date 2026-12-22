@@ -276,7 +276,11 @@ export default function Home() {
                 ? "Sign in expired. Please try again."
                 : oauthError === "INVALID_STATE"
                   ? "Security check failed. Please try signing in again."
-                  : "Sign in failed. Please try again or use email login."}
+                  : oauthError === "EMAIL_SIGN_IN_REQUIRED"
+                    ? "This email already has an OlogyWood account. Use its original sign-in method; Spotify cannot link it by email alone."
+                    : oauthError === "UNVERIFIED_EMAIL"
+                      ? "Google did not confirm your email address. Use a verified Google account or sign in with email."
+                      : "Sign in failed. Please try again or use email login."}
             </p>
             <Button
               size="sm"

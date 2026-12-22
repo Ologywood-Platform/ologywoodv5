@@ -1,9 +1,7 @@
 import sgMail from "@sendgrid/mail";
 import { ENV } from "../_core/env";
-import { randomBytes } from 'crypto';
-import { getDb } from '../db';
-import { users } from '../../drizzle/schema';
-import { eq } from 'drizzle-orm';
+import { issueEmailVerification, consumeEmailVerification } from './authLifecycleService';
+import { escapeFanEmailHtml } from './fanEmailFormatting';
 
 interface ConfirmationEmailData {
   recipientEmail: string;
@@ -27,85 +25,12 @@ class EmailConfirmationService {
    * Stores the token in the database on the user's row so it survives server restarts.
    */
   async generateConfirmationToken(email: string, userId: number): Promise<string> {
-    const token = randomBytes(32).toString('hex');
-
-    try {
-      const db = await getDb();
-      if (db) {
-        await db.update(users).set({
-          emailVerificationToken: token,
-          emailVerificationSentAt: new Date(),
-        }).where(eq(users.id, userId));
-      }
-    } catch (error) {
-      console.error('[EmailConfirmation] Failed to persist token to DB:', error);
-      // Token was generated but not persisted — verification will fail later
-    }
-
-    return token;
+    return issueEmailVerification(email, userId);
   }
 
-  /**
-   * Verify confirmation token by looking it up in the database.
-   * Tokens expire after 24 hours.
-   */
+  /** Atomically consume and mark the current bound email verified. */
   async verifyConfirmationToken(token: string): Promise<{ valid: boolean; email?: string; userId?: number }> {
-    try {
-      const db = await getDb();
-      if (!db) {
-        return { valid: false };
-      }
-
-      // Find user with this token
-      const result = await db.select({
-        id: users.id,
-        email: users.email,
-        emailVerified: users.emailVerified,
-        emailVerificationToken: users.emailVerificationToken,
-        emailVerificationSentAt: users.emailVerificationSentAt,
-      }).from(users).where(eq(users.emailVerificationToken, token)).limit(1);
-
-      if (result.length === 0) {
-        return { valid: false };
-      }
-
-      const user = result[0];
-
-      // Check if already verified
-      if (user.emailVerified) {
-        // Clear the token since it's already used
-        await db.update(users).set({
-          emailVerificationToken: null,
-        }).where(eq(users.id, user.id));
-        return { valid: false };
-      }
-
-      // Check if token has expired (24 hours)
-      if (user.emailVerificationSentAt) {
-        const expiresAt = new Date(user.emailVerificationSentAt.getTime() + 24 * 60 * 60 * 1000);
-        if (new Date() > expiresAt) {
-          // Clear expired token
-          await db.update(users).set({
-            emailVerificationToken: null,
-          }).where(eq(users.id, user.id));
-          return { valid: false };
-        }
-      }
-
-      // Token is valid — clear it so it can't be reused
-      await db.update(users).set({
-        emailVerificationToken: null,
-      }).where(eq(users.id, user.id));
-
-      return {
-        valid: true,
-        email: user.email || undefined,
-        userId: user.id,
-      };
-    } catch (error) {
-      console.error('[EmailConfirmation] Failed to verify token:', error);
-      return { valid: false };
-    }
+    return consumeEmailVerification(token);
   }
 
   /**
@@ -123,7 +48,7 @@ class EmailConfirmationService {
         </div>
         
         <div style="padding: 30px; background-color: #f9f9f9;">
-          <p style="font-size: 16px; margin: 0 0 20px 0;">Hi ${data.recipientName},</p>
+          <p style="font-size: 16px; margin: 0 0 20px 0;">Hi ${escapeFanEmailHtml(data.recipientName)},</p>
           
           <p style="font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
             Thank you for signing up! To complete your registration and start booking amazing artists and venues, please confirm your email address.
@@ -172,7 +97,7 @@ class EmailConfirmationService {
         html: htmlContent,
       });
     } catch (error) {
-      console.error("[Email] Failed to send confirmation email:", error);
+      console.error("[Email] Failed to send confirmation email");
       throw error;
     }
   }
@@ -192,7 +117,7 @@ class EmailConfirmationService {
         </div>
         
         <div style="padding: 30px; background-color: #f9f9f9;">
-          <p style="font-size: 16px; margin: 0 0 20px 0;">Hi ${data.recipientName},</p>
+          <p style="font-size: 16px; margin: 0 0 20px 0;">Hi ${escapeFanEmailHtml(data.recipientName)},</p>
           
           <p style="font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
             Here's a fresh confirmation link for your email address. This link will expire in ${data.expiresIn || '24 hours'}.
@@ -223,7 +148,7 @@ class EmailConfirmationService {
         html: htmlContent,
       });
     } catch (error) {
-      console.error("[Email] Failed to send resend confirmation email:", error);
+      console.error("[Email] Failed to send resend confirmation email");
       throw error;
     }
   }
@@ -304,7 +229,7 @@ class EmailConfirmationService {
         html: htmlContent,
       });
     } catch (error) {
-      console.error('[Email] Failed to send email change confirmation:', error);
+      console.error('[Email] Failed to send email change confirmation');
       throw error;
     }
   }
@@ -358,7 +283,7 @@ class EmailConfirmationService {
         html: htmlContent,
       });
     } catch (error) {
-      console.error('[Email] Failed to send email revert confirmation:', error);
+      console.error('[Email] Failed to send email revert confirmation');
       throw error;
     }
   }

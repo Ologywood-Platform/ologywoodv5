@@ -2,8 +2,8 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { publicProcedure, protectedProcedure, router } from "../_core/trpc";
 import * as db from "../db";
-import { storagePut } from "../storage";
 import { sendDisputeStatusUpdate, sendDisputeFiled } from "../email";
+import { uploadBoundedDisputeEvidence } from '../services/disputeEvidenceSecurity';
 
 const disputeTypeSchema = z.enum([
   "payment_issue",
@@ -212,43 +212,7 @@ export const disputeRouter = router({
         throw new TRPCError({ code: "FORBIDDEN", message: "Only the reporter can upload evidence" });
       }
 
-      const dataUrlMatch = input.fileData.match(/^data:([^;,]+);base64,([\s\S]+)$/);
-      if (dataUrlMatch && dataUrlMatch[1].toLowerCase() !== input.mimeType) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Evidence MIME type does not match its data" });
-      }
-      const base64Data = dataUrlMatch ? dataUrlMatch[2] : input.fileData;
-      const buffer = Buffer.from(base64Data, "base64");
-      const timestamp = Date.now();
-      const randomSuffix = Math.random().toString(36).substring(7);
-      const ext = ({
-        "image/jpeg": "jpg",
-        "image/png": "png",
-        "image/webp": "webp",
-        "application/pdf": "pdf",
-      } as const)[input.mimeType];
-      const fileKey = `dispute-evidence/${dispute.id}/${timestamp}-${randomSuffix}.${ext}`;
-
-      const { url } = await storagePut(fileKey, buffer, input.mimeType);
-
-      // Append to existing evidence URLs
-      const existingUrls = dispute.evidenceUrls ? JSON.parse(dispute.evidenceUrls) : [];
-      existingUrls.push(url);
-      await db.updateDisputeStatus(dispute.id, {
-        status: dispute.status,
-        adminNotes: dispute.adminNotes || undefined,
-      });
-      // Update evidence URLs directly
-      const dbInstance = await (await import("../db")).getDb();
-      if (dbInstance) {
-        const { bookingDisputes } = await import("../../drizzle/schema");
-        const { eq } = await import("drizzle-orm");
-        await dbInstance
-          .update(bookingDisputes)
-          .set({ evidenceUrls: JSON.stringify(existingUrls) })
-          .where(eq(bookingDisputes.id, dispute.id));
-      }
-
-      return { url, success: true };
+      return uploadBoundedDisputeEvidence(ctx.user.id, input);
     }),
 
   /**

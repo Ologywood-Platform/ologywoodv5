@@ -6,6 +6,7 @@
 import { getDb } from "../db";
 import { riderTemplates } from "../../drizzle/schema";
 import { eq, and } from "drizzle-orm";
+import { requireSavedRiderWriteAccess } from "./savedRiderEntitlementService";
 import {
   ALL_TEMPLATES,
   SIMPLE_BOOKING_RIDER,
@@ -56,6 +57,7 @@ export async function createRiderTemplate(
   templateData: Record<string, any>,
   templateType: string = "custom"
 ) {
+  await requireSavedRiderWriteAccess(artistId);
   const db = await getDb();
   if (!db) throw new Error("Database not available");
 
@@ -88,6 +90,7 @@ export async function updateRiderTemplate(
   templateName?: string,
   templateData?: Record<string, any>
 ) {
+  await requireSavedRiderWriteAccess(artistId);
   const db = await getDb();
   if (!db) throw new Error("Database not available");
 
@@ -266,6 +269,15 @@ export async function setDefaultRiderTemplate(
   templateId: number | null,
   artistId: number
 ) {
+  // Choosing a saved template is a write; clearing it remains available after
+  // downgrade. Check ownership before changing any existing default.
+  if (templateId !== null) {
+    await requireSavedRiderWriteAccess(artistId);
+    const template = await getRiderTemplate(templateId);
+    if (!template || template.artistId !== artistId) {
+      throw new Error("Rider template not found or unauthorized");
+    }
+  }
   const db = await getDb();
   if (!db) throw new Error("Database not available");
 
@@ -282,10 +294,6 @@ export async function setDefaultRiderTemplate(
 
   // Set the new default
   if (templateId !== null) {
-    const template = await getRiderTemplate(templateId);
-    if (!template || template.artistId !== artistId) {
-      throw new Error("Rider template not found or unauthorized");
-    }
     await db
       .update(riderTemplates)
       .set({ isDefault: true })

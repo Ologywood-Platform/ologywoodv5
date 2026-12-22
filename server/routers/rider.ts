@@ -87,13 +87,8 @@ export const riderRouter = router({
       const templateType = input.templateType || "simple_booking";
       if (isAthleteTemplate(templateType)) await requireOwnedAthleteProfile(userId);
 
-      // Tier enforcement: Rider Builder requires Starter plan or higher
-      const { getSubscriptionByUserId } = await import("../db");
-      const subscription = await getSubscriptionByUserId(userId);
-      const userTier = subscription?.tier || "free";
-      if (userTier === "free") {
-        throw new Error("Rider Builder requires a Starter plan or higher. Please upgrade your subscription.");
-      }
+      // Saved-template write entitlement is enforced in the service for every
+      // creation path, including defaults and duplicates, using current access.
 
       // Validate required fields before saving
       const formData = input.templateData?.formData || input.templateData || {};

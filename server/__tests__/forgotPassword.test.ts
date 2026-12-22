@@ -6,6 +6,8 @@ describe('Forgot Password Flow', () => {
   describe('Backend - Auth Router Endpoints', () => {
     const authRouterPath = join(__dirname, '../routers/auth.ts');
     const authContent = readFileSync(authRouterPath, 'utf-8');
+    // Behavioral guarantees are exercised by authLifecycleSecurity.sql.test.ts.
+    const lifecycleContent = readFileSync(join(__dirname, '../services/authLifecycleService.ts'), 'utf-8');
 
     it('should have forgotPassword endpoint defined', () => {
       expect(authContent).toContain('forgotPassword: publicProcedure');
@@ -15,12 +17,12 @@ describe('Forgot Password Flow', () => {
       expect(authContent).toContain('resetPassword: publicProcedure');
     });
 
-    it('should import passwordResetTokens from schema', () => {
-      expect(authContent).toContain('passwordResetTokens');
+    it('should delegate reset completion to the transactional lifecycle service', () => {
+      expect(authContent).toContain('await completePasswordReset(input.token, hashedPassword)');
     });
 
     it('should import randomBytes for secure token generation', () => {
-      expect(authContent).toContain("import { randomBytes } from 'crypto'");
+      expect(lifecycleContent).toContain("randomBytes } from 'node:crypto'");
     });
 
     it('should import forgotPasswordLimiter for rate limiting', () => {
@@ -32,11 +34,11 @@ describe('Forgot Password Flow', () => {
     });
 
     it('should generate a 32-byte hex token', () => {
-      expect(authContent).toContain("randomBytes(32).toString('hex')");
+      expect(lifecycleContent).toContain("randomBytes(32).toString('hex')");
     });
 
     it('should set token expiry to 1 hour', () => {
-      expect(authContent).toContain('60 * 60 * 1000');
+      expect(lifecycleContent).toContain('INTERVAL 1 HOUR');
     });
 
     it('should prevent email enumeration by always returning success', () => {
@@ -55,17 +57,16 @@ describe('Forgot Password Flow', () => {
     });
 
     it('should check if token is already used', () => {
-      expect(authContent).toContain('resetToken.usedAt');
-      expect(authContent).toContain('already been used');
+      expect(lifecycleContent).toContain('AND usedAt IS NULL AND expiresAt>CURRENT_TIMESTAMP(3)');
     });
 
     it('should check if token is expired', () => {
-      expect(authContent).toContain('resetToken.expiresAt');
+      expect(lifecycleContent).toContain('expiresAt>CURRENT_TIMESTAMP(3)');
       expect(authContent).toContain('expired');
     });
 
     it('should mark token as used after successful reset', () => {
-      expect(authContent).toContain('usedAt: new Date()');
+      expect(lifecycleContent).toContain('SET usedAt=CURRENT_TIMESTAMP(3)');
     });
 
     it('should create session token after successful reset (auto-login)', () => {

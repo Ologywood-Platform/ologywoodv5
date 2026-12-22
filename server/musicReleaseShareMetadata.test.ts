@@ -2,6 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { publicFetchTransportFixture } from './testSupport/publicFetchFixture';
 
 const mocks = vi.hoisted(() => {
   class Unavailable extends Error {
@@ -13,10 +14,13 @@ const mocks = vi.hoisted(() => {
   return {
     getPublicMusicSingle: vi.fn(),
     getPublicMusicReleaseOgImage: vi.fn(),
+    resolve4: vi.fn(),
+    resolve6: vi.fn(),
     Unavailable,
   };
 });
 
+vi.mock('node:dns/promises', () => ({ resolve4: mocks.resolve4, resolve6: mocks.resolve6 }));
 vi.mock('./services/musicReleasePublicService', () => ({
   getPublicMusicSingle: mocks.getPublicMusicSingle,
   getPublicMusicReleaseOgImage: mocks.getPublicMusicReleaseOgImage,
@@ -109,7 +113,11 @@ describe('public music single crawler metadata', () => {
 });
 
 describe('public music cover OG image privacy', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => {
+    mocks.resolve4.mockResolvedValue(['93.184.216.34']);
+    mocks.resolve6.mockResolvedValue([]);
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('checks current publication eligibility before reading an existing image cache entry', async () => {
     const app = express();
@@ -117,10 +125,9 @@ describe('public music cover OG image privacy', () => {
     const id = 90991; // Test-local unique ID avoids the module-level cache of other cases.
     const sourceUrl = 'https://d111111.cloudfront.net/project/releases/covers/12/current-cover.webp';
     const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#456' } }).png().toBuffer();
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(png, {
-      status: 200,
-      headers: { 'content-type': 'image/png', 'content-length': String(png.length) },
-    })));
+    const wire = publicFetchTransportFixture();
+    wire.fixtures.set(sourceUrl, { chunks: [png],
+      headers: { 'content-type': 'image/png', 'content-length': String(png.length) } });
     mocks.getPublicMusicReleaseOgImage.mockResolvedValueOnce({
       cacheIdentity: `music-${id}-releases/covers/12/current-cover.webp`,
       sourceUrl,
@@ -129,7 +136,8 @@ describe('public music cover OG image privacy', () => {
     const first = await request(app).get(`/api/og-image/music/${id}`);
     expect(first.status).toBe(200);
     expect(first.headers['content-type']).toMatch(/^image\/jpeg/);
-    expect(fetch).toHaveBeenCalledWith(sourceUrl, expect.objectContaining({ redirect: 'error' }));
+    expect(wire.calls.map(call => call.url.href)).toEqual([sourceUrl]);
+    expect(wire.calls[0].options).toMatchObject({ rejectUnauthorized: true, agent: false });
 
     // Publication changes after the cache fill. A cache-first implementation
     // would leak the former cover here; the route must query the service first.
@@ -138,6 +146,7 @@ describe('public music cover OG image privacy', () => {
     expect(second.status).toBe(404);
     expect(second.text).toBe('Not found');
     expect(mocks.getPublicMusicReleaseOgImage).toHaveBeenCalledTimes(2);
+    expect(wire.calls).toHaveLength(1);
   });
 
   it('refuses a non-storage source even when a mocked source reaches the proxy', async () => {

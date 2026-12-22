@@ -212,63 +212,32 @@ export async function updateRiderRevision(id: number, data: Partial<InsertRiderR
   return await getRiderRevisionById(id);
 }
 
+import { createDatabasePoolConfig, safeDatabaseErrorCode } from "./dbConnectionConfig";
+
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      
-      // Parse DATABASE_URL to extract connection parameters
-      const url = new URL(process.env.DATABASE_URL);
-      
-      // Determine if this is TiDB Cloud or AWS RDS based on hostname
-      const isTiDB = url.hostname.includes('tidbcloud.com');
-      const isAWSRDS = url.hostname.includes('rds.amazonaws.com');
-      
-      const poolConfig: any = {
-        host: url.hostname,
-        port: parseInt(url.port || '3306'),
-        user: url.username,
-        password: url.password,
-        database: url.pathname.slice(1),
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0,
-        enableKeepAlive: true
-      };
-      
-      // TiDB Cloud requires SSL, AWS RDS doesn't (unless explicitly enabled)
-      if (isTiDB) {
-        poolConfig.ssl = {}; // Enable SSL for TiDB with default settings
-      } else if (isAWSRDS) {
-        poolConfig.ssl = false; // AWS RDS doesn't require SSL by default
-      }
-      
-      const pool = mysql.createPool(poolConfig);
-      
+      const pool = mysql.createPool(createDatabasePoolConfig(process.env.DATABASE_URL));
+
       // Test connection immediately
       try {
         const connection = await pool.getConnection();
-        const result = await connection.query('SELECT 1 as test');
-        connection.release();
-      } catch (testError: any) {
-        console.error("[Database] Connection test failed:", {
-          message: testError.message,
-          code: testError.code,
-          errno: testError.errno,
-          sqlState: testError.sqlState
-        });
+        try {
+          await connection.query('SELECT 1 as test');
+        } finally {
+          connection.release();
+        }
+      } catch (testError: unknown) {
+        // Close the failed pool; never retry with weaker TLS or plaintext.
+        await pool.end().catch(() => {});
         throw testError;
       }
-      
+
       _pool = pool;
       _db = drizzle(pool, { schema, mode: 'default' }) as any;
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("[Database] Failed to connect:", {
-        message: error.message,
-        code: error.code,
-        errno: error.errno,
-        sqlState: error.sqlState,
-        host: error.host,
-        port: error.port
+        code: safeDatabaseErrorCode(error)
       });
       _db = null;
       _pool = null;
@@ -877,11 +846,29 @@ export async function getBookingsByArtistId(artistId: number): Promise<Booking[]
   return await db.select().from(bookings).where(eq(bookings.artistId, artistId));
 }
 
-export async function getBookingsByVenueId(venueId: number): Promise<Booking[]> {
-  await ensureScheduleSchema();
+/** venueId is a venue PROFILE id for these rows, never a client user id. */
+export async function getBookingsByVenueProfileId(venueProfileId: number): Promise<Booking[]> {
   const db = await getDb();
   if (!db) return [];
-  return await db.select().from(bookings).where(eq(bookings.venueId, venueId));
+  return await db.select().from(bookings).where(and(
+    eq(bookings.venueId, venueProfileId),
+    sql`COALESCE(${bookings.bookingSource}, '') NOT IN ('client', 'client_booking')`,
+  ));
+}
+
+/** venueId is a USER id exclusively for the two supported client sources. */
+export async function getBookingsByClientUserId(userId: number): Promise<Booking[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return await db.select().from(bookings).where(and(
+    eq(bookings.venueId, userId),
+    inArray(bookings.bookingSource, ['client', 'client_booking']),
+  ));
+}
+
+/** Legacy venue callers remain profile-scoped; client callers must use the explicit user method. */
+export async function getBookingsByVenueId(venueId: number): Promise<Booking[]> {
+  return getBookingsByVenueProfileId(venueId);
 }
 
 export async function updateBooking(id: number, data: Partial<InsertBooking>): Promise<Booking | undefined> {
@@ -2146,14 +2133,25 @@ export async function getUserById(userId: number): Promise<User | null> {
 }
 
 /**
- * Get a venue profile by verification token.
+ * Persist the canonical account capability and venue marker together. The
+ * namespace routes both canonical and venue redemption through the same lock.
  */
-export async function getVenueProfileByToken(token: string): Promise<VenueProfile | null> {
-  const db = await getDb();
-  if (!db) return null;
-  // venueProfiles doesn't have a token column; search by verificationToken if it exists
-  // For now, return null as this is a specialized lookup
-  return null;
+export async function issueVenueEmailVerification(userId: number, profileId: number, email: string): Promise<string> {
+  const { issueEmailVerification } = await import('./services/authLifecycleService');
+  const { persistVenueVerificationMarker } = await import('./services/venueEmailVerificationLifecycle');
+  return issueEmailVerification(email, userId, (connection, capability) => persistVenueVerificationMarker(connection, userId, profileId, capability), 'venue');
+}
+
+/** Redeem once, never a pre-read lookup. Both profile and account writes are atomic. */
+export async function consumeVenueEmailVerification(token: string): Promise<{ profile: Pick<VenueProfile, 'id' | 'userId' | 'organizationName'>; email: string } | null> {
+  if (!token.startsWith('venue.')) return null;
+  const { consumeEmailVerification } = await import('./services/authLifecycleService');
+  let profile: Pick<VenueProfile, 'id' | 'userId' | 'organizationName'> | null = null;
+  const result = await consumeEmailVerification(token, async (connection, userId) => {
+    const [rows] = await connection.execute('SELECT id,userId,organizationName FROM venue_profiles WHERE userId=? FOR UPDATE', [userId]);
+    profile = rows[0] ?? null;
+  });
+  return result.valid && result.email && profile ? { profile, email: result.email } : null;
 }
 
 /**
@@ -3191,16 +3189,21 @@ export type PurchasedReleaseSummary = Pick<
   'id' | 'artistId' | 'title' | 'genre' | 'audioFileKey' | 'coverArtKey' | 'durationSeconds' | 'fileFormat'
 >;
 
+import { verifiedPurchaseEmail } from './services/purchaseOwnership';
+
 export async function getUserPurchases(
   userId: number,
   userEmail?: string,
+  emailVerified: unknown = false,
 ): Promise<Array<ReleasePurchase & { release: PurchasedReleaseSummary | null }>> {
   const db = await getDb();
   if (!db) return [];
-  // Match by userId OR by email (handles cases where purchase was made before login or on different session)
+  // Immutable ownership wins. A verified mailbox may read genuinely unbound
+  // guest receipts, but never a purchase bound to any other account.
   const conditions = [eq(releasePurchases.buyerUserId, userId)];
-  if (userEmail) {
-    conditions.push(eq(releasePurchases.buyerEmail, userEmail));
+  const verifiedEmail = verifiedPurchaseEmail({ email: userEmail, emailVerified });
+  if (verifiedEmail) {
+    conditions.push(sql`${releasePurchases.buyerUserId} IS NULL AND BINARY LOWER(TRIM(${releasePurchases.buyerEmail})) = ${verifiedEmail}`);
   }
   const rows = await db.select({
     ...getTableColumns(releasePurchases),

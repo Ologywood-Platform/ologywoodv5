@@ -93,7 +93,8 @@ vi.mock('drizzle-orm', () => ({
   sql: vi.fn(),
 }));
 
-vi.mock('./utils/rateLimiter', () => ({
+vi.mock('./utils/rateLimiter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./utils/rateLimiter')>()),
   signupLimiter: { check: vi.fn().mockReturnValue({ allowed: true }) },
   loginLimiter: { check: vi.fn().mockReturnValue({ allowed: true }) },
   resendEmailLimiter: { check: vi.fn().mockReturnValue({ allowed: true }) },

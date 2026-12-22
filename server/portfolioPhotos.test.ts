@@ -27,12 +27,14 @@ function databaseFixture({
   const pageQuery = {
     from: vi.fn(),
     innerJoin: vi.fn(),
+    leftJoin: vi.fn(),
     where: vi.fn(),
     orderBy: vi.fn(),
     limit: vi.fn(),
   };
   pageQuery.from.mockReturnValue(pageQuery);
   pageQuery.innerJoin.mockReturnValue(pageQuery);
+  pageQuery.leftJoin.mockReturnValue(pageQuery);
   pageQuery.where.mockReturnValue(pageQuery);
   pageQuery.orderBy.mockReturnValue(pageQuery);
   pageQuery.limit.mockImplementation(async () => {
@@ -43,10 +45,12 @@ function databaseFixture({
   const countQuery = {
     from: vi.fn(),
     innerJoin: vi.fn(),
+    leftJoin: vi.fn(),
     where: vi.fn(),
   };
   countQuery.from.mockReturnValue(countQuery);
   countQuery.innerJoin.mockReturnValue(countQuery);
+  countQuery.leftJoin.mockReturnValue(countQuery);
   countQuery.where.mockImplementation(async () => {
     if (rejectWith) throw rejectWith;
     return [{ totalCount }];
@@ -88,6 +92,9 @@ describe('portfolio photo service', () => {
     expect(pageQuery.orderBy).toHaveBeenCalledOnce();
     expect(pageQuery.where).toHaveBeenCalledOnce();
     expect(countQuery.where).toHaveBeenCalledOnce();
+    expect(pageQuery.leftJoin).toHaveBeenCalledOnce();
+    expect(countQuery.leftJoin).toHaveBeenCalledOnce();
+    expect(pageQuery.where.mock.calls[0][0]).toBe(countQuery.where.mock.calls[0][0]);
   });
 
   it('uses the cursor only for the page query while preserving the total count for the full matching set', async () => {
@@ -172,15 +179,19 @@ describe('events.getPortfolioPhotos', () => {
   });
 
   it('keeps getRecentPhotos backwards compatible while bounding unsafe positive limits', async () => {
-    mocks.getArtistRecentPhotos.mockResolvedValue([]);
+    const first = databaseFixture();
 
     await caller().getRecentPhotos({ artistId: 7, limit: 4 });
-    expect(mocks.getArtistRecentPhotos).toHaveBeenLastCalledWith(7, 4);
+    expect(first.pageQuery.limit).toHaveBeenLastCalledWith(4);
+    expect(first.pageQuery.leftJoin).toHaveBeenCalledOnce();
 
+    const second = databaseFixture();
     await caller().getRecentPhotos({ artistId: 7, limit: 999 });
-    expect(mocks.getArtistRecentPhotos).toHaveBeenLastCalledWith(7, 24);
+    expect(second.pageQuery.limit).toHaveBeenLastCalledWith(24);
 
+    const third = databaseFixture();
     await caller().getRecentPhotos({ artistId: 7, limit: 0 });
-    expect(mocks.getArtistRecentPhotos).toHaveBeenLastCalledWith(7, 3);
+    expect(third.pageQuery.limit).toHaveBeenLastCalledWith(3);
+    expect(mocks.getArtistRecentPhotos).not.toHaveBeenCalled();
   });
 });

@@ -176,7 +176,8 @@ describe('booking workflow runtime integration', () => {
   });
 
   it('creates a client booking with the rider and confirms both client and artist notification paths', async () => {
-    const result = await appRouter.createCaller(venueContext).booking.clientCreate({
+    const verifiedClientContext = { ...venueContext, user: { ...venueContext.user, email: 'client@test.invalid', emailVerified: true } };
+    const result = await appRouter.createCaller(verifiedClientContext).booking.clientCreate({
       artistId: 7, eventDate: '2026-12-11', eventType: 'festival', venueName: 'Client Venue',
       venueAddress: '123 Main St, Atlanta, GA', clientName: 'Client User', clientEmail: 'client@test.invalid',
       clientPhone: '4045550100', eventDetails: 'Client request', totalFee: 500,

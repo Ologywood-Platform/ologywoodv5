@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import { storageGet, storagePut } from '../storage';
 import { sdk } from '../_core/sdk';
 import { getPool } from '../db';
-import { ensureMerchItemsSchema } from '../services/merchSchemaService';
+import { admittedUpload, admittedDiskStorage, readAdmittedUploadFile, uploadRequestSignal, UploadAdmissionError } from '../middleware/uploadAdmission';
 import { EBOOK_FILE_FORMAT_VALUES, MAX_EBOOK_SIZE_BYTES } from '../../shared/bookCommerce';
 import { positiveRouteId } from './routeInput';
 
@@ -12,8 +12,8 @@ const router = Router();
 const EBOOK_MIME_TYPES = ['application/pdf', 'application/epub+zip'] as const;
 
 const ebookUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_EBOOK_SIZE_BYTES },
+  storage: admittedDiskStorage(),
+  limits: { fileSize: MAX_EBOOK_SIZE_BYTES, files: 1, fields: 1, parts: 3, fieldSize: 16, fieldNameSize: 100 },
   fileFilter: (_req, file, cb) => {
     if (EBOOK_MIME_TYPES.includes(file.mimetype as (typeof EBOOK_MIME_TYPES)[number])) cb(null, true);
     else cb(new Error('Only PDF and EPUB eBook files are allowed'));
@@ -34,21 +34,36 @@ function isSafeEbookStorageKey(value: unknown): value is string {
     && /^ebooks\/\d+\/\d+\/[a-zA-Z0-9._-]{1,220}$/.test(value);
 }
 
-router.post('/upload/:itemId', ebookUpload.single('ebook'), async (req: Request, res: Response) => {
-  try {
-    let user;
-    try {
-      user = await sdk.authenticateRequest(req);
-    } catch {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
+async function getEbookUploadContext(req: Request) {
+  let user;
+  try { user = await sdk.authenticateRequest(req); }
+  catch { throw new UploadAdmissionError('Authentication required', 401); }
+  const itemId = positiveRouteId(req.params.itemId);
+  if (itemId === null) throw new UploadAdmissionError('Invalid book item');
+  const pool = getPool();
+  if (!pool) throw new UploadAdmissionError('Database unavailable', 503);
+  // Missing deployment schema fails closed; uploading never performs runtime DDL.
+  const [rows] = await pool.execute(
+    'SELECT id, userId, productCategory, bookFormat FROM merch_items WHERE id = ? LIMIT 1',
+    [itemId],
+  );
+  const item = (rows as any[])[0];
+  if (!item || Number(item.userId) !== user.id) throw new UploadAdmissionError('Book item not found', 404);
+  if (item.productCategory !== 'book' || item.bookFormat !== 'ebook') {
+    throw new UploadAdmissionError('This item is not configured as an eBook');
+  }
+  return { user, itemId, pool };
+}
 
-    const itemId = positiveRouteId(req.params.itemId);
-    if (itemId === null) return res.status(400).json({ error: 'Invalid book item' });
+router.post('/upload/:itemId', admittedUpload({
+  authorize: getEbookUploadContext, maxBodyBytes: MAX_EBOOK_SIZE_BYTES + 16 * 1024, heavy: true, disk: true,
+}, ebookUpload.single('ebook'), async (req: Request, res: Response, { user, itemId, pool }) => {
+  try {
     if (!req.file) return res.status(400).json({ error: 'Select a PDF or EPUB file' });
     if (Object.keys(req.body ?? {}).some((key) => key !== 'rightsConfirmed')) {
       return res.status(400).json({ error: 'Unknown eBook upload field' });
     }
+    req.file.buffer = await readAdmittedUploadFile(req, req.file);
     if (!hasValidEbookSignature(req.file.buffer, req.file.mimetype)) {
       return res.status(400).json({ error: 'The eBook file contents do not match its declared format' });
     }
@@ -56,24 +71,11 @@ router.post('/upload/:itemId', ebookUpload.single('ebook'), async (req: Request,
       return res.status(400).json({ error: 'Confirm that you own or control the rights needed to sell this eBook' });
     }
 
-    const pool = getPool();
-    if (!pool) return res.status(503).json({ error: 'Database unavailable' });
-    await ensureMerchItemsSchema(pool as any);
-
-    const [rows] = await pool.execute(
-      'SELECT id, userId, productCategory, bookFormat FROM merch_items WHERE id = ? LIMIT 1',
-      [itemId],
-    );
-    const item = (rows as any[])[0];
-    if (!item || Number(item.userId) !== user.id) return res.status(404).json({ error: 'Book item not found' });
-    if (item.productCategory !== 'book' || item.bookFormat !== 'ebook') {
-      return res.status(400).json({ error: 'This item is not configured as an eBook' });
-    }
-
     const format = req.file.mimetype === EBOOK_MIME_TYPES[1] ? EBOOK_FILE_FORMAT_VALUES[1] : EBOOK_FILE_FORMAT_VALUES[0];
     const originalName = safeFileName(req.file.originalname);
     const key = `ebooks/${user.id}/${itemId}/${randomUUID()}-${originalName}`;
-    await storagePut(key, req.file.buffer, req.file.mimetype);
+    await storagePut(key, req.file.buffer, req.file.mimetype, { signal: uploadRequestSignal(req) });
+    uploadRequestSignal(req).throwIfAborted();
 
     await pool.execute(
       `UPDATE merch_items
@@ -89,7 +91,9 @@ router.post('/upload/:itemId', ebookUpload.single('ebook'), async (req: Request,
     if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'eBook files must be under 25 MB' });
     return res.status(500).json({ error: 'eBook upload failed' });
   }
-});
+}));
+
+import { ownsPurchase } from '../services/purchaseOwnership';
 
 router.get('/download/:accessId', async (req: Request, res: Response) => {
   try {
@@ -105,7 +109,6 @@ router.get('/download/:accessId', async (req: Request, res: Response) => {
 
     const pool = getPool();
     if (!pool) return res.status(503).json({ error: 'Database unavailable' });
-    await ensureMerchItemsSchema(pool as any);
 
     const [rows] = await pool.execute(
       `SELECT a.id, a.buyerUserId, a.buyerEmail, a.downloadCount, a.maxDownloads, a.status,
@@ -119,9 +122,7 @@ router.get('/download/:accessId', async (req: Request, res: Response) => {
     const access = (rows as any[])[0];
     if (!access || access.paymentStatus !== 'paid' || access.status !== 'active') return res.status(404).json({ error: 'Download not available' });
 
-    const userEmail = String(user.email || '').trim().toLowerCase();
-    const buyerEmail = String(access.buyerEmail || '').trim().toLowerCase();
-    const ownsAccess = Number(access.buyerUserId) === user.id || Boolean(userEmail && buyerEmail && userEmail === buyerEmail);
+    const ownsAccess = ownsPurchase(access, user);
     if (!ownsAccess) return res.status(403).json({ error: 'You do not have access to this eBook' });
     if (Number(access.downloadCount) >= Number(access.maxDownloads)) {
       return res.status(403).json({ error: `Download limit reached (${access.maxDownloads} downloads). Contact support for assistance.` });

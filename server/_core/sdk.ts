@@ -4,9 +4,10 @@ import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
-import type { User } from "../../drizzle/schema";
+import { users, type User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
+import { accountSessionVersion } from '../services/authLifecycleService';
 
 const CRON_OPEN_ID_PREFIX = "cron_";
 
@@ -46,6 +47,8 @@ export type SessionPayload = {
   openId: string;
   appId: string;
   name: string;
+  sessionVersion?: number;
+  issuedAt?: number;
 };
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
@@ -199,6 +202,35 @@ class SDKServer {
     } as GetUserInfoResponse;
   }
 
+  /**
+   * Trusted Manus callback integration: caller must first validate OAuth state
+   * and the allowed redirect URI. Exchange a fresh one-use authorization CODE,
+   * never an old session cookie, then bind the resulting application session to
+   * the authenticated account snapshot. Kept separate from authenticateRequest
+   * so a revoked human JWT can never re-elevate its own generation.
+   */
+  async createSessionFromOAuthCode(code: string, state: string): Promise<string> {
+    const token = await this.exchangeCodeForToken(code, state);
+    const identity = await this.getUserInfo(token.accessToken);
+    // ExchangeToken already binds the one-use code to this configured client.
+    // Older user-info APIs include projectId; newer contracts may omit it.
+    if (!identity.openId || identity.openId.startsWith(CRON_OPEN_ID_PREFIX) ||
+        (identity.projectId !== undefined && identity.projectId !== ENV.appId)) throw ForbiddenError('Invalid OAuth identity');
+    let user = await db.getUserByOpenId(identity.openId);
+    if (!user) {
+      const database = await db.getDb();
+      if (!database) throw ForbiddenError('Authentication database unavailable');
+      await database.insert(users).values({ openId: identity.openId, name: identity.name || null,
+        email: identity.email ?? null, loginMethod: identity.loginMethod ?? identity.platform ?? null,
+        role: 'user', lastSignedIn: new Date() });
+      user = await db.getUserByOpenId(identity.openId);
+    }
+    if (!user) throw ForbiddenError('User not found');
+    return this.createSessionToken(user.openId || '', {
+      name: user.name || '', sessionVersion: accountSessionVersion(user),
+    });
+  }
+
   private parseCookies(cookieHeader: string | undefined) {
     if (!cookieHeader) {
       return new Map<string, string>();
@@ -214,22 +246,45 @@ class SDKServer {
   }
 
   /**
-   * Create a session token for a Manus user openId
-   * @example
-   * const sessionToken = await sdk.createSessionToken(userInfo.openId);
+   * Provider callbacks may omit sessionVersion after independently validating a
+   * fresh OAuth assertion. Credential flows MUST pass the exact version whose
+   * password/state was authenticated; never upgrade a stale snapshot by lookup.
    */
   async createSessionToken(
     openId: string,
-    options: { expiresInMs?: number; name?: string } = {}
+    options: { expiresInMs?: number; name?: string; sessionVersion?: number } = {}
   ): Promise<string> {
+    if (!openId || openId.startsWith(CRON_OPEN_ID_PREFIX)) throw ForbiddenError('Invalid human session identity');
+    let version = options.sessionVersion;
+    if (version === undefined) {
+      const user = await db.getUserByOpenId(openId);
+      if (!user) throw ForbiddenError('User not found');
+      // Backward-compatible only for fresh provider logins. Email callers must
+      // explicitly bind to their authenticated snapshot to prevent reset races.
+      if (user.loginMethod === 'email' && !user.oauthProvider) throw ForbiddenError('Authenticated session version required');
+      version = accountSessionVersion(user);
+    }
+    if (!Number.isSafeInteger(version) || version < 0) throw ForbiddenError('Invalid session version');
     return this.signSession(
       {
         openId,
         appId: ENV.appId,
         name: options.name || "",
+        sessionVersion: version,
       },
       options
     );
+  }
+
+  /** Fail closed for credential enrollment using old or long-lived cookies. */
+  async requireRecentAuthentication(req: Request, user: User): Promise<void> {
+    const session = await this.verifySession(this.parseCookies(req.headers.cookie).get(COOKIE_NAME));
+    const now = Math.floor(Date.now() / 1000);
+    if (!session || session.openId !== user.openId || !session.issuedAt ||
+        session.issuedAt > now || now - session.issuedAt > 10 * 60 ||
+        session.sessionVersion !== accountSessionVersion(user)) {
+      throw ForbiddenError('Please sign in again before changing account credentials');
+    }
   }
 
   async signSession(
@@ -245,15 +300,17 @@ class SDKServer {
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
+      ...(payload.sessionVersion === undefined ? {} : { sessionVersion: payload.sessionVersion }),
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt(Math.floor(issuedAt / 1000))
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
 
   async verifySession(
     cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
+  ): Promise<SessionPayload | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -264,11 +321,12 @@ class SDKServer {
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
-      const { openId, appId, name } = payload as Record<string, unknown>;
+      const { openId, appId, name, sessionVersion, iat } = payload as Record<string, unknown>;
 
       if (
         !isNonEmptyString(openId) ||
-        !isNonEmptyString(appId)
+        !isNonEmptyString(appId) || appId !== ENV.appId ||
+        (sessionVersion !== undefined && (!Number.isSafeInteger(sessionVersion) || (sessionVersion as number) < 0))
       ) {
         console.warn("[Auth] Session payload missing required fields (openId or appId)");
         return null;
@@ -278,6 +336,8 @@ class SDKServer {
         openId,
         appId,
         name: typeof name === 'string' ? name : '',
+        sessionVersion: sessionVersion as number | undefined,
+        issuedAt: typeof iat === 'number' && Number.isSafeInteger(iat) ? iat : undefined,
       };
     } catch (error) {
       console.warn("[Auth] Session verification failed", String(error));
@@ -322,7 +382,7 @@ class SDKServer {
     // Cron short-circuit: if openId starts with cron_ prefix, it's a scheduled task
     if (session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
       const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
-      if (!userInfo.taskUid) throw ForbiddenError("Cron session missing task_uid");
+      if (!userInfo.taskUid || userInfo.openId !== session.openId) throw ForbiddenError("Cron session identity invalid");
       return buildCronUser(userInfo);
     }
 
@@ -334,6 +394,7 @@ class SDKServer {
     if (!user) {
       try {
         const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
+        if (userInfo.openId !== session.openId || userInfo.taskUid) throw ForbiddenError('Platform session identity invalid');
         await db.upsertUser({
           openId: userInfo.openId,
           name: userInfo.name || null,
@@ -350,6 +411,13 @@ class SDKServer {
 
     if (!user) {
       throw ForbiddenError("User not found");
+    }
+
+    const version = accountSessionVersion(user);
+    // Missing legacy claim is accepted only until the first revocation. Never
+    // retry a revoked human cookie through the platform/cron authentication path.
+    if ((session.sessionVersion === undefined ? 0 : session.sessionVersion) !== version) {
+      throw ForbiddenError('Session revoked. Please sign in again');
     }
 
     await db.upsertUser({

@@ -6,10 +6,13 @@ const f = vi.hoisted(() => ({
   createBooking: vi.fn(), updateBooking: vi.fn(), getBooking: vi.fn(),
   locks: vi.fn(), check: vi.fn(), scheduleGuard: vi.fn(), workflowGuard: vi.fn(),
   email: vi.fn(), notification: vi.fn(), legacyCancel: vi.fn(), rider: vi.fn(),
+  reserveBudget: vi.fn(),
 }));
 
 // Keep the actual appRouter, bookingWorkflowRouter, schedule confirmation service,
 // workflow service and frozen agreement builder. Replace persistence and delivery only.
+// The actual performance-request budget policy runs against this durable transport boundary.
+vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserveBudget }));
 vi.mock('./db', async original => ({
   ...await original<typeof import('./db')>(),
   getDb: vi.fn(async () => ({})), getPool: () => f.sql,
@@ -66,8 +69,9 @@ class FictionalSql {
     scheduleStartAt: null, scheduleEndAt: null, scheduleTimezone: 'UTC', scheduleAllDay: true,
     preparationMinutes: 0, travelMinutes: 0,
   };
-  users = [{ id: 101, name: 'Fictional artist', email: 'artist@test.invalid' },
-    { id: 202, name: 'Fictional booker', email: 'booker@test.invalid' }];
+  users = [{ id: 101, name: 'Fictional artist', email: 'artist@test.invalid', emailVerified: true },
+    { id: 202, name: 'Fictional booker', email: 'booker@test.invalid', emailVerified: true }];
+  pendingRequests: any[] = [];
   workflow: any = null;
   versions: any[] = [];
   consents: any[] = [];
@@ -126,13 +130,16 @@ class FictionalSql {
       this.booking.status = 'cancelled'; return [{ affectedRows: 1 }, []];
     }
     if (q.includes('FROM availability')) return [[], []];
+    if (q.startsWith('SELECT id FROM bookings WHERE artistId=? AND venueId=?') && q.includes("bookingSource='artist_request'") && q.includes("status='pending'") && q.includes('FOR UPDATE')) {
+      return [this.pendingRequests.filter(row => row.artistId === values[0] && row.venueId === values[1] && row.bookingSource === 'artist_request' && row.status === 'pending' && new Date(row.eventDate) >= values[2] && new Date(row.eventDate) < values[3]).map(row => ({ id: row.id })), []];
+    }
     if (q.includes('FROM bookings WHERE artistId=')) return [['confirmed', 'completed'].includes(this.booking.status) ? [{ id: 9 }] : [], []];
     if (q.startsWith('INSERT INTO availability') || q.startsWith('INSERT INTO notifications')) return [{ affectedRows: 1, insertId: ++this.seq }, []];
     throw new Error(`Unmocked fictional SQL: ${q}`);
   }
 }
 
-const context = (id: number, role: string) => ({ user: { id, role, email: 'caller@test.invalid', name: 'Fictional caller' }, req: { headers: {}, ip: '127.0.0.1' }, res: {} }) as any;
+const context = (id: number, role: string) => ({ user: { ...f.sql.users.find((user: any) => user.id === id), id, role }, req: { headers: {}, ip: '127.0.0.1' }, res: {} }) as any;
 const artistCaller = () => appRouter.createCaller(context(101, 'artist'));
 const bookerCaller = () => appRouter.createCaller(context(202, 'venue'));
 let request = 0;
@@ -169,6 +176,7 @@ beforeEach(() => {
   f.getBooking.mockImplementation(async () => ({ ...f.sql.booking }));
   f.scheduleGuard.mockResolvedValue(undefined); f.workflowGuard.mockResolvedValue(undefined);
   f.check.mockResolvedValue(undefined); f.rider.mockResolvedValue(null);
+  f.reserveBudget.mockReset().mockResolvedValue(undefined);
   f.email.mockResolvedValue(undefined); f.notification.mockResolvedValue(undefined);
   f.locks.mockImplementation(async (_owners: number[], work: any) => {
     const saved = f.sql.save();
@@ -264,10 +272,32 @@ describe('canonical artist exact-version confirmation remains the sole managed c
 
 const performanceInput = { venueId: 800, eventName: 'Fictional performance', eventDate: '2027-01-20', eventTime: '20:00', message: 'Fictional request' };
 describe('actual requestToPerform persists the selected frozen compensation model', () => {
+  it('rejects an unverified account before budget, persistence, schedule or delivery', async () => {
+    f.sql.users[0].emailVerified = false;
+    const saved = f.sql.save();
+    await expect(artistCaller().booking.requestToPerform(performanceInput)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(f.reserveBudget).not.toHaveBeenCalled();
+    expect(f.createBooking).not.toHaveBeenCalled();
+    expect(f.scheduleGuard).not.toHaveBeenCalled();
+    await expectNoWrites(saved);
+  });
+  it.each(['TOO_MANY_REQUESTS', 'SERVICE_UNAVAILABLE'] as const)('fails closed on %s from the durable budget before persistence, schedule or delivery', async code => {
+    f.reserveBudget.mockRejectedValueOnce(new TRPCError({ code }));
+    const saved = f.sql.save();
+    await expect(artistCaller().booking.requestToPerform(performanceInput)).rejects.toMatchObject({ code });
+    expect(f.reserveBudget).toHaveBeenCalledWith({ operation: 'email-request:account:15m', subjectId: 'account:101', limit: 5, windowSeconds: 900 });
+    expect(f.createBooking).not.toHaveBeenCalled();
+    expect(f.scheduleGuard).not.toHaveBeenCalled();
+    await expectNoWrites(saved);
+  });
   it('retains notes and proposed event counts in both the booking and frozen package', async () => {
     const message = 'Original request notes\n\nProposed event arrangements (artist review required):\nPerformers and crew for this event: 3\nExpected audience size: 200';
     await artistCaller().booking.requestToPerform({ ...performanceInput, message });
     const details = performanceInput.eventName + '\n\n' + message;
+    expect(f.reserveBudget).toHaveBeenCalledWith({ operation: 'email-request:account:15m', subjectId: 'account:101', limit: 5, windowSeconds: 900 });
+    expect(f.reserveBudget).toHaveBeenCalledWith({ operation: 'performance-request:recipient:5m', subjectId: 'account:202', limit: 1, windowSeconds: 300 });
+    expect(f.reserveBudget.mock.invocationCallOrder.at(-1)!).toBeLessThan(f.createBooking.mock.invocationCallOrder[0]);
+    expect(f.email).toHaveBeenCalledWith(expect.objectContaining({ venueEmail: 'booker@test.invalid' }));
     expect(f.createBooking).toHaveBeenCalledWith(expect.objectContaining({ eventDetails: details }));
     expect(f.sql.booking.eventDetails).toBe(details);
     const pkg = JSON.parse(f.sql.versions[0].packageJson);
@@ -287,6 +317,7 @@ describe('actual requestToPerform persists the selected frozen compensation mode
     const saved = f.sql.save();
     await expect(artistCaller().booking.requestToPerform({ ...performanceInput, message: 'x'.repeat(10_000) })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(f.createBooking).not.toHaveBeenCalled();
+    expect(f.reserveBudget).not.toHaveBeenCalled();
     expect(f.scheduleGuard).not.toHaveBeenCalled();
     expect(f.email).not.toHaveBeenCalled();
     await expectNoWrites(saved);
@@ -326,6 +357,7 @@ describe('actual requestToPerform persists the selected frozen compensation mode
   it.each([{ paymentTermsType: 'unknown' }, { proposedFee: -1 }])('rejects invalid input %j before persistence or delivery', async invalid => {
     const saved = f.sql.save();
     await expect(artistCaller().booking.requestToPerform({ ...performanceInput, ...invalid } as any)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(f.reserveBudget).not.toHaveBeenCalled();
     expect(f.createBooking).not.toHaveBeenCalled(); expect(f.scheduleGuard).not.toHaveBeenCalled(); await expectNoWrites(saved);
   });
 });

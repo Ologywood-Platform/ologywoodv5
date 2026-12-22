@@ -10,6 +10,7 @@ import * as db from "../db";
 import { sdk } from "../_core/sdk";
 import { getMusicPreview } from "../services/releasePreviewMedia";
 import { positiveRouteId } from "./routeInput";
+import { hasGuestPurchaseSession, ownsPurchase } from "../services/purchaseOwnership";
 
 const router = Router();
 
@@ -39,13 +40,11 @@ router.get("/:purchaseId", async (req: Request, res: Response) => {
       return res.status(404).json({ error: "Purchase not found" });
     }
 
-    // Verify ownership. A guest purchase may only be accessed with the exact
-    // Stripe session ID that was returned in its success URL.
-    const userEmail = user?.email?.toLowerCase();
-    const purchaseEmail = purchase.buyerEmail?.toLowerCase();
+    // Bound buyer IDs are authoritative. Unbound receipts require either a
+    // verified matching mailbox or their exact private checkout capability.
     const sessionToken = typeof req.query.session_id === 'string' ? req.query.session_id : null;
-    const isAuthenticatedOwner = Boolean(user && (purchase.buyerUserId === user.id || (userEmail && purchaseEmail && userEmail === purchaseEmail)));
-    const isGuestSessionOwner = purchase.buyerUserId === null && sessionToken === purchase.stripeCheckoutSessionId;
+    const isAuthenticatedOwner = ownsPurchase(purchase, user);
+    const isGuestSessionOwner = hasGuestPurchaseSession(purchase, sessionToken);
     const isOwner = isAuthenticatedOwner || isGuestSessionOwner;
 
     if (!isOwner) {

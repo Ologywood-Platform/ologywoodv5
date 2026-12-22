@@ -22,6 +22,7 @@ import { and, eq, ne, or } from 'drizzle-orm';
 import { ensureSandboxPostSchema } from '../services/sandboxPostSchemaService';
 import { isTrustedMusicCoverSource } from '../services/musicCoverSource';
 import { getPublicMusicReleaseOgImage, PublicMusicReleaseUnavailableError } from '../services/musicReleasePublicService';
+import { safePublicFetch, PublicFetchError } from '../services/safePublicFetch';
 
 const router = Router();
 
@@ -56,65 +57,33 @@ function setCachedImage(key: string, buffer: Buffer): void {
   imageCache.set(key, { buffer, timestamp: Date.now() });
 }
 
-async function fetchAndConvertToJpeg(imageUrl: string, fit: 'cover' | 'contain' = 'cover', rejectRedirects = false): Promise<Buffer | null> {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+async function fetchAndConvertToJpeg(imageUrl: string, fit: 'cover' | 'contain' = 'cover'): Promise<Buffer | null> {
   try {
     const publicOrigin = (process.env.BASE_URL || 'https://www.ologywood.com').replace(/\/$/, '');
+    // A stored root-relative storage path is resolved without accepting //authority.
+    if (imageUrl.startsWith('//')) return null;
     const resolvedImageUrl = imageUrl.startsWith('/') ? `${publicOrigin}${imageUrl}` : imageUrl;
-    console.log(`[OG Image Proxy] Fetching: ${resolvedImageUrl}`);
-    
-    const controller = new AbortController();
-    timeout = setTimeout(() => controller.abort(), 10000); // Covers headers and body reads.
-    
-    const response = await fetch(resolvedImageUrl, {
-      headers: {
-        'Accept': 'image/*',
-        'User-Agent': 'OlogywoodOGProxy/1.0',
-      },
-      signal: controller.signal,
-      redirect: rejectRedirects ? 'error' : 'follow',
-    });
-    
-    if (!response.ok) {
-      console.error(`[OG Image Proxy] Failed to fetch image: HTTP ${response.status} from ${resolvedImageUrl}`);
-      return null;
-    }
-
-    const contentType = response.headers.get('content-type') || '';
-    const contentLength = Number(response.headers.get('content-length') || 0);
-    if (contentLength > MAX_SOURCE_IMAGE_BYTES) {
-      console.error(`[OG Image Proxy] Source image too large (${contentLength} bytes): ${resolvedImageUrl}`);
-      return null;
-    }
-
-    const hasImageContentType = contentType.startsWith('image/');
     const hasSupportedImageExtension = /\.(?:jpe?g|png|webp|gif|avif)(?:[?#].*)?$/i.test(resolvedImageUrl);
-    const isGenericBinaryImage = contentType.startsWith('application/octet-stream') && hasSupportedImageExtension;
-    if (!hasImageContentType && !isGenericBinaryImage) {
-      console.error(`[OG Image Proxy] Non-image content-type: ${contentType} from ${resolvedImageUrl}`);
-      return null;
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    // The bounded remote read is complete; sharp conversion is local work.
-    if (timeout) {
-      clearTimeout(timeout);
-      timeout = undefined;
-    }
+    // Unlike a fetch + AbortController alone, the helper pins DNS, forbids redirects,
+    // enforces content-length AND actual streamed bytes, and a total timeout.
+    // The content-type header is validated before the first body chunk is read.
+    const { body: buffer } = await safePublicFetch(resolvedImageUrl, {
+      maxBytes: MAX_SOURCE_IMAGE_BYTES,
+      timeoutMs: 10_000,
+      accept: 'image/*',
+      validateContentType: contentType => contentType.startsWith('image/') ||
+        (contentType.startsWith('application/octet-stream') && hasSupportedImageExtension),
+    });
 
     if (buffer.length < 100) {
-      console.error(`[OG Image Proxy] Image too small (${buffer.length} bytes), likely invalid: ${resolvedImageUrl}`);
       return null;
     }
     if (buffer.length > MAX_SOURCE_IMAGE_BYTES) {
-      console.error(`[OG Image Proxy] Source image exceeded limit after download (${buffer.length} bytes): ${resolvedImageUrl}`);
       return null;
     }
 
     const metadata = await sharp(buffer, { limitInputPixels: MAX_SOURCE_IMAGE_PIXELS }).metadata();
     if (!metadata.width || !metadata.height || metadata.width * metadata.height > MAX_SOURCE_IMAGE_PIXELS) {
-      console.error(`[OG Image Proxy] Source image exceeds pixel limits: ${resolvedImageUrl}`);
       return null;
     }
 
@@ -132,17 +101,11 @@ async function fetchAndConvertToJpeg(imageUrl: string, fit: 'cover' | 'contain' 
       })
       .toBuffer();
 
-    console.log(`[OG Image Proxy] Converted to JPEG: ${jpegBuffer.length} bytes from ${resolvedImageUrl}`);
     return jpegBuffer;
-  } catch (error: any) {
-    if (error.name === 'AbortError') {
-      console.error(`[OG Image Proxy] Timeout fetching image: ${imageUrl}`);
-    } else {
-      console.error(`[OG Image Proxy] Error converting image from ${imageUrl}:`, error.message);
-    }
+  } catch (error) {
+    // Never log caller-controlled URLs (signed URLs/calendar tokens may be secrets).
+    console.error('[OG Image Proxy] Source rejected:', error instanceof PublicFetchError ? error.code : 'INVALID_IMAGE');
     return null;
-  } finally {
-    if (timeout) clearTimeout(timeout);
   }
 }
 
@@ -204,7 +167,7 @@ router.get('/music/:id', async (req: Request, res: Response) => {
       return res.status(503).send('Service unavailable');
     }
 
-    const jpegBuffer = await fetchAndConvertToJpeg(image.sourceUrl, 'contain', true);
+    const jpegBuffer = await fetchAndConvertToJpeg(image.sourceUrl, 'contain');
     if (!jpegBuffer) return serveFallbackImage(res, cacheKey);
     setCachedImage(cacheKey, jpegBuffer);
     res.setHeader('Content-Type', 'image/jpeg');

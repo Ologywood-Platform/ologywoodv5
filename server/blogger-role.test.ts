@@ -55,9 +55,17 @@ describe('Blogger Role Feature', () => {
       expect(canManageBlog({ role: 'admin', openId: 'admin-user' }, 'owner')).toBe(true);
       expect(canManageBlog({ role: 'artist', openId: 'owner' }, 'owner')).toBe(true);
       expect(canManageBlog(
-        { role: 'artist', openId: 'linked-owner', email: 'OWNER@example.com' },
+        { id: 7, role: 'artist', openId: 'linked-owner', email: 'OWNER@example.com', emailVerified: true },
         { openId: 'original-owner', email: 'owner@example.com' },
       )).toBe(true);
+      expect(canManageBlog(
+        { id: 7, role: 'artist', openId: 'linked-owner', email: 'OWNER@example.com', emailVerified: false },
+        { openId: 'original-owner', email: 'owner@example.com' },
+      )).toBe(false);
+      expect(canManageBlog(
+        { id: 8, role: 'artist', openId: 'linked-owner', email: 'OWNER@example.com', emailVerified: true },
+        { openId: 'original-owner', email: 'owner@example.com' },
+      )).toBe(false);
       expect(blogRouterContent).toContain('canManageBlog(user)');
     });
   });

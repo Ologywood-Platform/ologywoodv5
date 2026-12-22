@@ -25,6 +25,7 @@ import googleCalendarSyncRoutes from '../routes/googleCalendarSync';
 import { createRateLimiter, RATE_LIMIT_CONFIGS, startRateLimitCleanup } from "../middleware/rateLimiter";
 import { cacheManager } from "../middleware/cacheManager";
 import { globalErrorHandler, notFoundHandler } from "../error-handler";
+import { contactBodyLimit } from '../middleware/contactBodyLimit';
 import { securityHeadersMiddleware } from "../middleware/securityHeaders";
 import { installHttpsRedirect } from "../middleware/httpsRedirect";
 import { ogTagMiddleware } from "../middleware/ogTags";
@@ -33,6 +34,7 @@ import { registerStorageProxy } from "./storageProxy";
 import ogPageRoutes from '../routes/ogPage';
 import googleAuthRoutes from '../routes/googleAuth';
 import spotifyAuthRoutes from '../routes/spotifyAuth';
+import manusAuthRoutes from '../routes/manusAuth';
 import { contractExpiryRemindersHandler } from '../routes/scheduledContractReminders';
 import { premiereRemindersHandler } from '../routes/scheduledPremiereReminders';
 import { creditExpirationHandler } from '../handlers/creditExpiration';
@@ -115,6 +117,9 @@ async function startServer() {
   // Media bytes use bounded raw chunks; start metadata never enters the 50 MB JSON parser.
   app.use('/api/media-uploads', express.json({ limit: '16kb' }), mediaUploadRoutes);
   
+  // Contact (including tRPC batches) must not reach the upload-sized parser.
+  app.use('/api/trpc', contactBodyLimit);
+
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
@@ -174,6 +179,9 @@ async function startServer() {
 
   // Spotify OAuth routes (BEFORE Vite setup)
   app.use('/api/auth', spotifyAuthRoutes);
+
+  // Browser-bound platform initiation and fresh-code application session minting.
+  app.use('/api', manusAuthRoutes);
 
   // OG Page endpoint - serves OG-rich HTML for social media crawlers
   // This is the primary OG solution for production since the Manus deployment

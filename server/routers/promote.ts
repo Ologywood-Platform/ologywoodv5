@@ -14,6 +14,7 @@ import { promotionRequests } from "../../drizzle/schema";
 import { eq, desc } from "drizzle-orm";
 import Stripe from "stripe";
 import { paymentIntentWithoutRedirects } from '../services/stripePaymentIntentConfig';
+import { acquireSecurityLease, reserveSecurityBudget } from '../services/securityOperationBudget';
 
 const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: "2025-12-15.clover",
@@ -46,6 +47,9 @@ export const promoteRouter = router({
     }).strict())
     .mutation(async ({ input, ctx }) => {
       const { type, name, description, genre, location, date, eventId, platform, tone } = input;
+      if (ctx.user.emailVerified !== true) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Please verify your email before generating ad copy.' });
+      }
 
       let callToActionUrl: string | undefined;
       if (eventId !== undefined) {
@@ -117,8 +121,27 @@ Platform guidelines: ${platformGuides[platform]}
 
 Generate compelling, ready-to-use ad copy.`;
 
+      const subjectId = `account:${ctx.user.id}`;
+      // Free plans explicitly include Promote. All plans share conservative admission,
+      // charged before transport with no refund for failed/ambiguous provider attempts.
+      // 24k covers the bounded UTF-8 input + prompts + output, NOT a currency quote.
+      // Distinct operation names prevent accidental policy/window collisions.
+      await reserveSecurityBudget({ operation: 'promote.ad.cooldown', subjectId, limit: 1, windowSeconds: 30 });
+      await reserveSecurityBudget({ operation: 'promote.ad.account.tokens', subjectId, units: 24_000, limit: 240_000, windowSeconds: 86400 });
+      await reserveSecurityBudget({ operation: 'promote.ad.global.tokens', subjectId: 'global', units: 24_000, limit: 6_000_000, windowSeconds: 86400 });
+      // The shared LLM transport must enforce its hard deadline below this lease TTL.
+      // Start before acquisition so database queueing cannot age an account lease
+      // and then start fresh provider work after its admission deadline.
+      const providerSignal = AbortSignal.timeout(45_000);
+      const releaseAccount = await acquireSecurityLease({ operation: 'promote.ad.concurrent', subjectId, limit: 1, ttlSeconds: 120 });
+      let releaseGlobal: (() => Promise<void>) | undefined;
       try {
+        providerSignal.throwIfAborted();
+        releaseGlobal = await acquireSecurityLease({ operation: 'promote.ad.concurrent', subjectId: 'global', limit: 4, ttlSeconds: 120 });
+        providerSignal.throwIfAborted();
         const result = await invokeLLM({
+          max_tokens: 768,
+          signal: providerSignal,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -166,11 +189,16 @@ Generate compelling, ready-to-use ad copy.`;
         }
         return adCopy;
       } catch (error: any) {
+        if (error instanceof TRPCError) throw error;
         console.error("[Promote] AI generation error", { kind: error instanceof Error ? error.name : "UnknownError" });
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Failed to generate ad copy. Please try again.",
         });
+      } finally {
+        // A failed release remains safely occupied until expiry; never replace a
+        // successful result or a meaningful quota error with a cleanup error.
+        await Promise.allSettled([releaseAccount(), ...(releaseGlobal ? [releaseGlobal()] : [])]);
       }
     }),
 

@@ -8,6 +8,7 @@ import {
 } from "../../drizzle/schema";
 import { requireVerifiedCronTask } from "../services/cronAuth";
 import { sanitizeFanEmailSubject } from "../services/fanEmailFormatting";
+import { liveFanJoinLink } from "../services/ologyLivePaidLinkPolicy";
 
 /**
  * Session Reminders Handler
@@ -30,6 +31,10 @@ export async function sessionRemindersHandler(req: Request, res: Response) {
       bookingId: ologyLiveBookings.id,
       scheduledAt: ologyLiveBookings.scheduledAt,
       joinLink: ologyLiveBookings.joinLink,
+      status: ologyLiveBookings.status,
+      paymentStatus: ologyLiveBookings.paymentStatus,
+      cancelledAt: ologyLiveBookings.cancelledAt,
+      refundedAt: ologyLiveBookings.refundedAt,
       fanId: ologyLiveBookings.fanId,
       talentId: ologyLiveBookings.talentId,
       experienceTitle: ologyLiveExperiences.title,
@@ -68,7 +73,7 @@ export async function sessionRemindersHandler(req: Request, res: Response) {
             sessionTitle: booking.experienceTitle || "Live Session",
             talentName: talent?.name || "Your host",
             platform: booking.experiencePlatform || "the session platform",
-            joinLink: booking.joinLink || "",
+            joinLink: liveFanJoinLink(booking) || "",
             minutesUntil,
             duration: booking.experienceDuration || 30,
           });

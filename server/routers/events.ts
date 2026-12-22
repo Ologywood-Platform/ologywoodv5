@@ -9,9 +9,12 @@ function eventErrorKind(error: unknown): string {
 }
 import {
   getPortfolioPhotos,
+  getReadablePortfolioStats,
+  getReadableRecentPortfolioPhotos,
   PORTFOLIO_PHOTO_DEFAULT_LIMIT,
   PORTFOLIO_PHOTO_MAX_LIMIT,
 } from '../services/portfolioPhotoService';
+import { createPrivateEventAccess } from '../services/privateEventAccess';
 import { EVENT_TYPE_VALUES } from '../../shared/eventTypes';
 
 const eventId = z.number().int().safe().positive();
@@ -467,7 +470,10 @@ export const eventsRouter = router({
   // Get event recurrence details
   getRecurrence: publicProcedure
     .input(z.object({ eventId }).strict())
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      if (!await createPrivateEventAccess(ctx.user?.id ?? null).canReadEventId(input.eventId)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Event not found' });
+      }
       try {
         const recurrence = await db.getEventRecurrence(input.eventId);
         return recurrence;
@@ -504,10 +510,10 @@ export const eventsRouter = router({
     .input(z.object({ 
       artistId: eventId,
     }).strict())
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       try {
         const history = await db.getArtistEventHistory(input.artistId);
-        return history;
+        return await createPrivateEventAccess(ctx.user?.id ?? null).filterHistory(history);
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Failed to fetch history');
       }
@@ -539,7 +545,11 @@ export const eventsRouter = router({
   // Get event photos
   getPhotos: publicProcedure
     .input(z.object({ eventHistoryId: eventId }).strict())
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      const history = await db.getEventHistoryById(input.eventHistoryId);
+      if (!await createPrivateEventAccess(ctx.user?.id ?? null).canReadHistory(history)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'History entry not found' });
+      }
       try {
         const photos = await db.getEventPhotos(input.eventHistoryId);
         return photos;
@@ -695,9 +705,9 @@ export const eventsRouter = router({
   // Get portfolio stats for an artist
   getPortfolioStats: publicProcedure
     .input(z.object({ artistId: eventId }).strict())
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       try {
-        return await db.getArtistPortfolioStats(input.artistId);
+        return await getReadablePortfolioStats(input.artistId, ctx.user?.id ?? null);
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Failed to fetch portfolio stats');
       }
@@ -712,9 +722,9 @@ export const eventsRouter = router({
       direction: z.literal('forward').optional(),
       limit: z.number().int().min(1).max(PORTFOLIO_PHOTO_MAX_LIMIT).default(PORTFOLIO_PHOTO_DEFAULT_LIMIT),
     }).strict())
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       try {
-        return await getPortfolioPhotos(input);
+        return await getPortfolioPhotos(input, ctx.user?.id ?? null);
       } catch {
         // Do not expose database state or return a false empty result on outage.
         throw new TRPCError({
@@ -727,13 +737,13 @@ export const eventsRouter = router({
   // Get recent portfolio photos for artist profile preview
   getRecentPhotos: publicProcedure
     .input(z.object({ artistId: eventId, limit: z.number().int().min(0).max(1_000_000).optional() }).strict())
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       try {
         // Keep omitted/zero limits backward compatible while bounding large requests.
-        return await db.getArtistRecentPhotos(input.artistId, Math.min(
+        return await getReadableRecentPortfolioPhotos(input.artistId, Math.min(
           PORTFOLIO_PHOTO_MAX_LIMIT,
           Math.max(1, input.limit || 3),
-        ));
+        ), ctx.user?.id ?? null);
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Failed to fetch recent photos');
       }
@@ -743,6 +753,9 @@ export const eventsRouter = router({
   saveEvent: protectedProcedure
     .input(z.object({ eventId }).strict())
     .mutation(async ({ input, ctx }) => {
+      if (!await createPrivateEventAccess(ctx.user.id).canReadEventId(input.eventId)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Event not found' });
+      }
       try {
         const saved = await db.saveEvent(input.eventId, ctx.user.id);
         return {
@@ -788,7 +801,9 @@ export const eventsRouter = router({
     .query(async ({ input, ctx }) => {
       try {
         const events = await db.getUserSavedEvents(ctx.user.id);
-        return events;
+        const access = createPrivateEventAccess(ctx.user.id);
+        const readable = await Promise.all(events.map(event => access.canReadEventId(event.eventId)));
+        return events.filter((_, index) => readable[index]);
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Failed to fetch saved events');
       }
@@ -817,11 +832,11 @@ export const eventsRouter = router({
       artistId: eventId,
       daysAhead: z.number().int().min(1).max(365).default(90),
     }).strict())
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       try {
         const events = await db.getArtistUpcomingEvents(input.artistId);
         // Note: daysAhead can be applied in application code if needed
-        return events;
+        return await createPrivateEventAccess(ctx.user?.id ?? null).filterEvents(events);
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Failed to fetch events');
       }

@@ -7,7 +7,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY . .
 RUN npm install -g corepack@latest \
-    && corepack pnpm install \
+    && corepack pnpm install --frozen-lockfile \
     && corepack pnpm run build
 
 ENV NODE_ENV=production

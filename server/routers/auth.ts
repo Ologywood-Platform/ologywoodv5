@@ -1,10 +1,9 @@
 import { z } from 'zod';
 import { publicProcedure, protectedProcedure, router } from '../_core/trpc';
 import { getDb } from '../db';
-import { users, passwordResetTokens } from '../../drizzle/schema';
-import { eq, and, sql } from 'drizzle-orm';
+import { users } from '../../drizzle/schema';
+import { eq } from 'drizzle-orm';
 import bcrypt from 'bcrypt';
-import { randomBytes } from 'crypto';
 import { emailConfirmationService } from '../services/emailConfirmationService';
 import { sdk } from '../_core/sdk';
 import { getSessionCookieOptions } from '../_core/cookies';
@@ -16,10 +15,18 @@ import { signupLimiter, loginLimiter, loginEmailLimiter, resendEmailLimiter, for
 import { sendEmail } from '../email';
 import { escapeFanEmailHtml } from '../services/fanEmailFormatting';
 import { getRequestClientIp } from '../utils/clientIp';
+import { accountSessionVersion, completePasswordReset, issuePasswordReset, mutateCredentials } from '../services/authLifecycleService';
+import { authVerificationAccountLimiter, requireAuthLimit, limitAuthCompletion, limitAuthVerification } from '../services/authLifecycleLimits';
+import { uploadBoundedProfilePhoto } from '../services/profilePhotoSecurity';
 
 /** Extract client IP from tRPC context */
 function getClientIp(ctx: any): string {
   return getRequestClientIp(ctx.req);
+}
+
+async function requireRecentCredentialAuthentication(ctx: any): Promise<void> {
+  try { await sdk.requireRecentAuthentication(ctx.req, ctx.user); }
+  catch { throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Please sign in again before changing account credentials.' }); }
 }
 
 // Validation schemas
@@ -54,25 +61,14 @@ export const authRouter = router({
   // Verify email confirmation token
   verifyEmail: publicProcedure
     .input(z.object({ token: authTokenSchema }).strict())
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      await limitAuthVerification(getClientIp(ctx), input.token);
       try {
         const result = await emailConfirmationService.verifyConfirmationToken(input.token);
 
         if (!result.valid) {
           throw new Error('Invalid or expired confirmation token');
         }
-
-        const db = await getDb();
-        if (!db) {
-          throw new Error('Database not available');
-        }
-
-        // Update user to mark email as verified
-        const { updateUserEmailIdentity } = await import('../services/userEmailIdentityService');
-        await updateUserEmailIdentity(result.userId!, {
-          emailVerified: true,
-          lastSignedIn: new Date(),
-        });
 
         return {
           success: true,
@@ -131,6 +127,7 @@ export const authRouter = router({
           message: 'If an account exists with that email, a verification link has been sent.',
         };
 
+        await requireAuthLimit(authVerificationAccountLimiter, `account:${user.id}`);
         const token = await emailConfirmationService.generateConfirmationToken(input.email, user.id);
         const frontendUrl = process.env.BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000';
         const verificationLink = `${frontendUrl}/verify-email?token=${token}`;
@@ -144,7 +141,7 @@ export const authRouter = router({
 
         return {
           success: true,
-          message: 'Confirmation email sent successfully',
+          message: 'If an account exists with that email, a verification link has been sent.',
         };
       } catch (error) {
         console.error('[Auth] Resend confirmation failed');
@@ -187,61 +184,22 @@ export const authRouter = router({
           });
         }
 
-        // Check if there's an existing OAuth user without an email that should be linked
-        // This handles the case where a user signed up via Manus OAuth (which doesn't store email)
-        // and now wants to add email/password login to their existing account
-        const oauthUserToLink = await db.select().from(users).where(
-          and(
-            sql`${users.email} IS NULL`,
-            eq(users.openId, process.env.OWNER_OPEN_ID || '__none__')
-          )
-        ).limit(1);
-
-        // Also check for any OAuth user whose openId matches a pattern we can link
-        // For non-owner users, check if there's an unlinked OAuth account by name match
-        let userToLink = oauthUserToLink.length > 0 ? oauthUserToLink[0] : null;
-
-        // Hash password
+        // Public registration only ever inserts a new ordinary account. Linking
+        // existing OAuth identities requires authenticated credential enrollment.
         const hashedPassword = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-
-        let newUser: any[];
-        let newUserId: number;
-
-        if (userToLink) {
-          // Link existing OAuth account: add email, name, and password
-          const { updateUserEmailIdentity } = await import('../services/userEmailIdentityService');
-          await updateUserEmailIdentity(userToLink.id, {
-            email: normalizedEmail,
-            ...(userToLink.email?.toLowerCase().trim() !== normalizedEmail ? { emailVerified: false } : {}),
-            name: input.name,
-            passwordHash: hashedPassword,
-            loginMethod: 'email',
-            lastSignedIn: new Date(),
-          });
-
-          newUserId = userToLink.id;
-          newUser = await db.select().from(users).where(eq(users.id, newUserId)).limit(1);
-          console.log('[Auth] Linked OAuth account');
-        } else {
-          // Create brand new user
-          const result = await db.insert(users).values({
-            email: normalizedEmail,
-            name: input.name,
-            role: 'user',
-            loginMethod: 'email',
-            openId: `email_${normalizedEmail}`,
-            passwordHash: hashedPassword,
-            lastSignedIn: new Date(),
-            emailVerified: false,
-          });
-
-          newUserId = (result as any)[0]?.insertId ?? (result as any).insertId;
-          if (!newUserId) {
-            throw new Error('Failed to create user');
-          }
-
-          newUser = await db.select().from(users).where(eq(users.id, newUserId)).limit(1);
-        }
+        const result = await db.insert(users).values({
+          email: normalizedEmail,
+          name: input.name,
+          role: 'user',
+          loginMethod: 'email',
+          openId: `email_${normalizedEmail}`,
+          passwordHash: hashedPassword,
+          lastSignedIn: new Date(),
+          emailVerified: false,
+        });
+        const newUserId = (result as any)[0]?.insertId ?? (result as any).insertId;
+        if (!newUserId) throw new Error('Failed to create user');
+        const newUser = await db.select().from(users).where(eq(users.id, newUserId)).limit(1);
 
         if (!newUser || newUser.length === 0) {
           throw new Error('Failed to retrieve new user');
@@ -267,7 +225,7 @@ export const authRouter = router({
         // Create session token for the new user
         const sessionToken = await sdk.createSessionToken(
           newUser[0].openId || '',
-          { name: newUser[0].name || '' }
+          { name: newUser[0].name || '', sessionVersion: accountSessionVersion(newUser[0]) }
         );
 
         // Set session cookie on the response
@@ -354,7 +312,7 @@ export const authRouter = router({
         if (!user.passwordHash) {
           throw new TRPCError({
             code: 'UNAUTHORIZED',
-            message: 'OAUTH_NO_PASSWORD',
+            message: 'Invalid email or password',
           });
         }
 
@@ -375,7 +333,7 @@ export const authRouter = router({
         // Create session token
         const sessionToken = await sdk.createSessionToken(
           user.openId || '',
-          { name: user.name || '' }
+          { name: user.name || '', sessionVersion: accountSessionVersion(user) }
         );
 
         // Set session cookie on the response
@@ -411,16 +369,9 @@ export const authRouter = router({
       password: passwordSchema,
     }).strict())
     .mutation(async ({ input, ctx }) => {
-      // Rate limit: same as login
-      const ipCheck = await loginLimiter.checkAsync(`ip:setpw:${getClientIp(ctx)}`);
-      if (!ipCheck.allowed) {
-        const retryMinutes = Math.ceil(ipCheck.retryAfterMs / 60_000);
-        throw new TRPCError({
-          code: 'TOO_MANY_REQUESTS',
-          message: `Too many attempts. Please try again in ${retryMinutes} minute${retryMinutes === 1 ? '' : 's'}.`,
-        });
-      }
+      await limitAuthCompletion(getClientIp(ctx), undefined, ctx.user.id);
       try {
+        await requireRecentCredentialAuthentication(ctx);
         const db = await getDb();
         if (!db) {
           throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database not available' });
@@ -441,16 +392,12 @@ export const authRouter = router({
 
         // Hash and store the new password
         const hashedPassword = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-        await db.update(users).set({
-          passwordHash: hashedPassword,
-          loginMethod: 'email',
-          lastSignedIn: new Date(),
-        }).where(eq(users.id, user.id));
+        const updated = await mutateCredentials({ kind: 'set', account: user,
+          authenticatedVersion: accountSessionVersion(ctx.user), passwordHash: hashedPassword });
 
         // Create session token and log them in
         const sessionToken = await sdk.createSessionToken(
-          user.openId || '',
-          { name: user.name || '' }
+          updated.openId || '', { name: updated.name || '', sessionVersion: accountSessionVersion(updated) }
         );
 
         if (ctx.res) {
@@ -481,10 +428,11 @@ export const authRouter = router({
   // Change password (authenticated users)
   changePassword: protectedProcedure
     .input(z.object({
-      currentPassword: z.string().min(1, 'Current password is required'),
+      currentPassword: z.string().min(1, 'Current password is required').max(256),
       newPassword: passwordSchema,
-    }))
+    }).strict())
     .mutation(async ({ input, ctx }) => {
+      await limitAuthCompletion(getClientIp(ctx), undefined, ctx.user.id);
       try {
         const db = await getDb();
         if (!db) {
@@ -515,9 +463,12 @@ export const authRouter = router({
 
         // Hash and store new password
         const hashedPassword = await bcrypt.hash(input.newPassword, BCRYPT_ROUNDS);
-        await db.update(users).set({
-          passwordHash: hashedPassword,
-        }).where(eq(users.id, userId));
+        const updated = await mutateCredentials({ kind: 'change', account: user,
+          authenticatedVersion: accountSessionVersion(ctx.user), passwordHash: hashedPassword });
+        const sessionToken = await sdk.createSessionToken(updated.openId || '', {
+          name: updated.name || '', sessionVersion: accountSessionVersion(updated),
+        });
+        if (ctx.res) ctx.res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(ctx.req), maxAge: ONE_YEAR_MS });
 
         return {
           success: true,
@@ -540,7 +491,9 @@ export const authRouter = router({
       password: passwordSchema,
     }).strict())
     .mutation(async ({ input, ctx }) => {
+      await limitAuthCompletion(getClientIp(ctx), undefined, ctx.user.id);
       try {
+        await requireRecentCredentialAuthentication(ctx);
         const db = await getDb();
         if (!db) {
           throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database not available' });
@@ -566,25 +519,25 @@ export const authRouter = router({
           throw new TRPCError({ code: 'CONFLICT', message: 'This email is already associated with another account.' });
         }
 
-        // Hash the password
         const hashedPassword = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-
-        // Update the user's email and password
-        const { updateUserEmailIdentity } = await import('../services/userEmailIdentityService');
-        const emailChanged = user.email?.toLowerCase().trim() !== normalizedEmail;
-        await updateUserEmailIdentity(userId, {
-          email: normalizedEmail,
-          ...(emailChanged ? { emailVerified: false } : {}),
-          passwordHash: hashedPassword,
-          loginMethod: 'email',
-          lastSignedIn: new Date(),
+        const updated = await mutateCredentials({ kind: 'link', account: user,
+          authenticatedVersion: accountSessionVersion(ctx.user), passwordHash: hashedPassword, email: normalizedEmail });
+        const sessionToken = await sdk.createSessionToken(updated.openId || '', {
+          name: updated.name || '', sessionVersion: accountSessionVersion(updated),
         });
-
-        console.log('[Auth] linkEmailPassword: email linked');
+        if (ctx.res) ctx.res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(ctx.req), maxAge: ONE_YEAR_MS });
+        // Sending happens only after credential transaction commits. Persistence
+        // failures are surfaced; transport failures can be retried via Resend.
+        const token = await emailConfirmationService.generateConfirmationToken(normalizedEmail, userId);
+        try {
+          const frontendUrl = process.env.BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000';
+          await emailConfirmationService.sendConfirmationEmail({ recipientEmail: normalizedEmail,
+            recipientName: user.name || 'User', verificationLink: `${frontendUrl}/verify-email?token=${token}`, expiresIn: '24 hours' });
+        } catch { console.error('[Auth] Linked-account verification delivery failed'); }
 
         return {
           success: true,
-          message: emailChanged ? 'Email and password linked. Please verify your new email before using verified-account features.' : 'Email and password linked successfully! You can now log in with email and password.',
+          message: 'Email and password linked. Please verify your new email before using verified-account features.',
         };
       } catch (error) {
         if (error instanceof TRPCError) throw error;
@@ -632,16 +585,7 @@ export const authRouter = router({
 
         const user = userResult[0];
 
-        // Generate secure random token
-        const token = randomBytes(32).toString('hex');
-        const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
-
-        // Store token in database
-        await db.insert(passwordResetTokens).values({
-          userId: user.id,
-          token,
-          expiresAt,
-        });
+        const token = await issuePasswordReset(user);
 
         // Build reset link
         const baseUrl = process.env.BASE_URL || 'https://www.ologywood.com';
@@ -700,59 +644,15 @@ export const authRouter = router({
       newPassword: passwordSchema,
     }).strict())
     .mutation(async ({ input, ctx }) => {
+      await limitAuthCompletion(getClientIp(ctx), input.token);
       try {
-        const db = await getDb();
-        if (!db) {
-          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database not available' });
-        }
-
-        // Find token
-        const tokenResult = await db.select().from(passwordResetTokens)
-          .where(eq(passwordResetTokens.token, input.token))
-          .limit(1);
-
-        if (tokenResult.length === 0) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid or expired reset link. Please request a new one.' });
-        }
-
-        const resetToken = tokenResult[0];
-
-        // Check if already used
-        if (resetToken.usedAt) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'This reset link has already been used. Please request a new one.' });
-        }
-
-        // Check if expired
-        if (new Date() > resetToken.expiresAt) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'This reset link has expired. Please request a new one.' });
-        }
-
-        // Find user
-        const userResult = await db.select().from(users).where(eq(users.id, resetToken.userId)).limit(1);
-        if (userResult.length === 0) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found.' });
-        }
-
-        const user = userResult[0];
-
-        // Hash and store new password
         const hashedPassword = await bcrypt.hash(input.newPassword, BCRYPT_ROUNDS);
-        await db.update(users).set({
-          passwordHash: hashedPassword,
-          loginMethod: 'email',
-          lastSignedIn: new Date(),
-        }).where(eq(users.id, user.id));
-
-        // Mark token as used
-        await db.update(passwordResetTokens).set({
-          usedAt: new Date(),
-        }).where(eq(passwordResetTokens.id, resetToken.id));
-
-        // Create session token and log them in
-        const sessionToken = await sdk.createSessionToken(
-          user.openId || '',
-          { name: user.name || '' }
-        );
+        const user = await completePasswordReset(input.token, hashedPassword);
+        // Exact committed version: a concurrent reset cannot elevate this cookie
+        // to the newer version. Normal reset auto-login is preserved.
+        const sessionToken = await sdk.createSessionToken(user.openId || '', {
+          name: user.name || '', sessionVersion: accountSessionVersion(user),
+        });
 
         if (ctx.res) {
           const cookieOptions = getSessionCookieOptions(ctx.req);
@@ -835,12 +735,13 @@ export const authRouter = router({
       mimeType: avatarMimeSchema,
     }).strict())
     .mutation(async ({ ctx, input }) => {
-      const { handlePhotoUpload } = await import('../handlers/imageUploadHandler');
-      const { url } = await handlePhotoUpload(input, ctx.user.id, 'user-avatars');
-
+      if (ctx.user.emailVerified !== true) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Please verify your email address before uploading a profile picture.' });
+      }
       const db = await getDb();
       if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
 
+      const { url } = await uploadBoundedProfilePhoto(input, ctx.user.id, 'avatar');
       await db.update(users).set({ customAvatarUrl: url }).where(eq(users.id, ctx.user.id));
 
       return { url, success: true };

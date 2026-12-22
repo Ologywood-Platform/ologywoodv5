@@ -19,6 +19,7 @@ import {
 } from "../services/nilSessionContract";
 import { ensureOlogyLiveBookingsSchema } from "../services/ologyLiveSchemaService";
 import { requireOwnedAthleteProfile } from "../services/nilComplianceService";
+import { projectLiveFanBooking } from "../services/ologyLivePaidLinkPolicy";
 
 const phase2Id = z.number().int().safe().positive();
 const contractStatus = z.string().trim().min(1).max(30).regex(/^[a-z_]+$/i, "Invalid contract status");
@@ -440,6 +441,9 @@ export const ologyLivePhase2Router = router({
         id: ologyLiveBookings.id,
         experienceId: ologyLiveBookings.experienceId,
         status: ologyLiveBookings.status,
+        paymentStatus: ologyLiveBookings.paymentStatus,
+        cancelledAt: ologyLiveBookings.cancelledAt,
+        refundedAt: ologyLiveBookings.refundedAt,
         scheduledAt: ologyLiveBookings.scheduledAt,
         amount: ologyLiveBookings.amount,
         joinLink: ologyLiveBookings.joinLink,
@@ -459,7 +463,7 @@ export const ologyLivePhase2Router = router({
         .orderBy(desc(ologyLiveBookings.scheduledAt))
         .limit(50);
 
-      return bookings;
+      return bookings.map(projectLiveFanBooking);
     }),
   // ============= QUESTIONS (Submit in Advance) =============
 

@@ -41,6 +41,13 @@ export function getSessionCookieOptions(
 
   const isSecure = isSecureRequest(req);
 
+  const publicHost = req.headers['x-original-host'] ?? req.headers['x-forwarded-host'] ?? req.headers.host;
+  const isEmbeddedPreview = typeof publicHost === 'string' && !publicHost.includes(',') &&
+    /\.(?:manus\.computer|manus\.space)(?::443)?$/i.test(publicHost);
+  if (isSecure && isEmbeddedPreview) {
+    return { httpOnly: true, path: '/', sameSite: 'none', secure: true };
+  }
+
   return {
     httpOnly: true,
     path: "/",

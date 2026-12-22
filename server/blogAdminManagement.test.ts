@@ -18,9 +18,11 @@ describe('Blog Management counts and access', () => {
 
   it('recognizes a creator-owner by verified email when the linked open ID differs', () => {
     const owner = {
+      id: 7,
       role: 'artist',
       openId: 'linked-creator-open-id',
       email: 'GARYCHISOLM30@GMAIL.COM',
+      emailVerified: true,
     };
     const configuration = {
       openId: 'original-owner-open-id',

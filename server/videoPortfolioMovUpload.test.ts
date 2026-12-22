@@ -209,7 +209,8 @@ describe('Video Portfolio authenticated chunk sessions', () => {
 
   it('wires authenticated raw chunks, conversion, assembly, signature checks, and duplicate finalization protection', () => {
     const route = readFileSync(resolve(process.cwd(), 'server/routes/videoUpload.ts'), 'utf8');
-    expect(route).toContain("express.raw({ type: 'application/octet-stream', limit: '5mb' })");
+    expect(route).toContain("express.raw({ type: 'application/octet-stream', limit: PORTFOLIO_UPLOAD_CHUNK_BYTES, inflate: false })");
+    expect(route).toContain("router.post('/portfolio/chunk', admittedUpload({ authorize: getPortfolioChunkContext");
     expect(route).toContain('sdk.authenticateRequest');
     expect(route).toContain('assertUploadSessionOwner');
     expect(route).toContain('body.length !== expectedLength');

@@ -30,7 +30,8 @@ describe('artist profile and media security boundaries', () => {
     expect(source).toContain('const artistBase64Data = z.string().min(1).max(700_000_000)');
     expect(source).toContain('function decodeArtistBase64');
     expect(source).toContain('File MIME type does not match the data URL.');
-    expect(source).toContain("const { url } = await handlePhotoUpload(input, ctx.user.id, 'artist-profile-photos')");
+    expect(source).toContain("const { url } = await uploadBoundedProfilePhoto(input, ctx.user.id, 'artist')");
+    expect(source).toContain('fileData: z.string().min(1).max(13_333_400)');
     expect(source).toContain('decodeArtistBase64(input.fileData, input.fileType, 10 * 1024 * 1024)');
   });
 

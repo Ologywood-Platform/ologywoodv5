@@ -9,6 +9,7 @@ import { ENV } from '../_core/env';
 import { reconcileOlogyLiveReservations } from '../services/ologyLiveCheckoutService';
 import { canonicalBroadcastEndedAt, publicLiveExperience } from '../services/ologyLivePublicExperience';
 import { isPublicFreeBroadcast, parsePublicBroadcastUrl } from '../../shared/ologyLiveBroadcast';
+import { projectLiveFanBooking, savedLiveJoinLink } from '../services/ologyLivePaidLinkPolicy';
 import {
   LiveScheduleError,
   assertLiveIntervalAvailable,
@@ -454,7 +455,8 @@ export const ologyLiveRouter = router({
     await reconcileOlogyLiveReservations({ userId: ctx.user.id });
     const db = await getDb();
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
-    return db.select().from(ologyLiveBookings).where(eq(ologyLiveBookings.fanId, ctx.user.id)).orderBy(desc(ologyLiveBookings.scheduledAt));
+    const bookings = await db.select().from(ologyLiveBookings).where(eq(ologyLiveBookings.fanId, ctx.user.id)).orderBy(desc(ologyLiveBookings.scheduledAt));
+    return bookings.map(projectLiveFanBooking);
   }),
 
   cancelBooking: protectedProcedure.input(z.object({ bookingId: z.number().int().safe().positive(), reason: z.string().trim().max(500).optional() }).strict()).mutation(async ({ ctx, input }) => {
@@ -501,7 +503,13 @@ export const ologyLiveRouter = router({
         await assertLiveIntervalAvailable(conn, ctx.user.id, liveSlotInterval(slot), { liveSlotId: slot.id }, [booking.fanId]);
         const values: unknown[] = [];
         let statement = "UPDATE ology_live_bookings SET status='confirmed'";
-        if (input.joinLink) { statement += ', joinLink=?'; values.push(input.joinLink); }
+        // Saved paid-session links are first attached here, after verified
+        // payment and the authoritative scheduling check under this same lock.
+        const joinLink = input.joinLink || savedLiveJoinLink(experience);
+        if (joinLink) {
+          statement += input.joinLink ? ', joinLink=?' : ', joinLink=COALESCE(joinLink,?)';
+          values.push(joinLink);
+        }
         statement += " WHERE id=? AND talentId=? AND status='pending' AND paymentStatus='paid'";
         values.push(booking.id, ctx.user.id);
         const write = await sqlWrite(conn, statement, values);
@@ -599,7 +607,7 @@ async function withLockedLiveTalentForReservation(
     const platformFee = price * (PLATFORM_FEE_PERCENT / 100);
     const write = await sqlWrite(conn,
       "INSERT INTO ology_live_bookings (experienceId,fanId,talentId,scheduledAt,duration,status,amount,platformFee,paymentStatus,platform,joinLink,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-      [experience.id, fanId, experience.talentId, slot.startTime, experience.duration, price === 0 ? 'confirmed' : 'pending', String(price), String(platformFee), price === 0 ? 'paid' : 'unpaid', experience.platform, truthy(experience.linkSentAfterBooking) ? null : experience.platformLink, notes],
+      [experience.id, fanId, experience.talentId, slot.startTime, experience.duration, price === 0 ? 'confirmed' : 'pending', String(price), String(platformFee), price === 0 ? 'paid' : 'unpaid', experience.platform, price === 0 ? savedLiveJoinLink(experience) : null, notes],
     );
     if (!write.insertId) throw new Error('Booking reservation was not created.');
     await syncLiveSlotCapacity(conn, slot, true);

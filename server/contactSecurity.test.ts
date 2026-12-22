@@ -23,7 +23,8 @@ describe('contact form security boundaries', () => {
   });
 
   it('does not write submitted contact PII to fallback logs', () => {
-    expect(source).toContain('no contact payload logged');
+    const logCalls = source.match(/console\.(?:log|warn|error)\([^;]*\);/g) ?? [];
+    expect(logCalls).toEqual(["console.error('[Contact] Team delivery failed');"]);
     expect(source).not.toContain("JSON.stringify({ name, email, subject, message");
   });
 });

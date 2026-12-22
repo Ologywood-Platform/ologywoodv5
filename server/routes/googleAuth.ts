@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db';
 import { users } from '../../drizzle/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { sdk } from '../_core/sdk';
 import { getOAuthSessionCookieOptions } from '../_core/cookies';
 import { COOKIE_NAME, ONE_YEAR_MS } from '@shared/const';
@@ -10,6 +10,7 @@ import { getUserSubscription } from '../services/pricingTierService';
 import { persistAvatarToS3 } from '../utils/persistAvatar';
 import { createOAuthState, safeOAuthReturnPath, verifyOAuthState } from '../services/oauthState';
 import { singleQueryString } from './routeInput';
+import { authenticateGoogleIdentity } from '../services/googleIdentityService';
 
 const router = Router();
 
@@ -142,6 +143,15 @@ router.get('/google/callback', async (req: Request, res: Response) => {
       verified_email?: boolean;
     };
 
+    // Do not infer mailbox ownership from a provider label or an email string.
+    // This claim comes only from Google's authenticated user-info response.
+    if (googleUser.verified_email !== true || typeof googleUser.id !== 'string' ||
+        !googleUser.id.trim() || typeof googleUser.email !== 'string' ||
+        !googleUser.email.trim() || !googleUser.email.includes('@')) {
+      return res.redirect(302, `${origin}/?oauth_error=UNVERIFIED_EMAIL`);
+    }
+    googleUser.email = googleUser.email.trim().toLowerCase();
+
     console.log('[Google OAuth] User info received');
 
     const db = await getDb();
@@ -158,18 +168,14 @@ router.get('/google/callback', async (req: Request, res: Response) => {
 
     // Check if user already exists with this Google ID
     const existingGoogleUser = await db.select().from(users)
-      .where(eq(users.oauthProviderId, googleUser.id))
+      .where(and(eq(users.oauthProvider, 'google'), eq(users.oauthProviderId, googleUser.id)))
       .limit(1);
 
     let user;
 
     if (existingGoogleUser.length > 0) {
-      // Existing Google user — update last sign in
-      user = existingGoogleUser[0];
-      await db.update(users).set({
-        lastSignedIn: new Date(),
-        avatarUrl: avatarUrl || user.avatarUrl,
-      }).where(eq(users.id, user.id));
+      user = await authenticateGoogleIdentity({ userId: existingGoogleUser[0].id,
+        providerId: googleUser.id, verifiedEmail: googleUser.email, linking: false, avatarUrl });
       console.log('[Google OAuth] Existing user login');
     } else {
       // Check if there's an existing account with the same email (account linking)
@@ -178,16 +184,8 @@ router.get('/google/callback', async (req: Request, res: Response) => {
         .limit(1);
 
       if (existingEmailUser.length > 0) {
-        // Link Google to existing email account
-        user = existingEmailUser[0];
-        const { updateUserEmailIdentity } = await import('../services/userEmailIdentityService');
-        await updateUserEmailIdentity(user.id, {
-          oauthProvider: 'google',
-          oauthProviderId: googleUser.id,
-          avatarUrl: avatarUrl || user.avatarUrl,
-          emailVerified: true, // Google verified the email
-          lastSignedIn: new Date(),
-        });
+        user = await authenticateGoogleIdentity({ userId: existingEmailUser[0].id,
+          providerId: googleUser.id, verifiedEmail: googleUser.email, linking: true, avatarUrl });
         console.log('[Google OAuth] Linked Google to existing account');
       } else {
         // Create brand new user
@@ -222,7 +220,7 @@ router.get('/google/callback', async (req: Request, res: Response) => {
     // Create session token
     const sessionToken = await sdk.createSessionToken(
       user.openId || `google_${googleUser.id}`,
-      { name: user.name || googleUser.name, expiresInMs: ONE_YEAR_MS }
+      { name: user.name || googleUser.name, expiresInMs: ONE_YEAR_MS, sessionVersion: user.sessionVersion }
     );
 
     // Set session cookie and redirect via HTML page.

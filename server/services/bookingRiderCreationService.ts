@@ -9,6 +9,7 @@ import { ensureRiderDocumentSchema } from './riderDocumentSchemaService';
 import { captureDefaultRiderDocumentForBooking, persistDefaultRiderDocumentForBooking } from './bookingRiderDocumentService';
 import { ensureBookingWorkflowSchema } from './bookingWorkflowSchemaService';
 import { enrollNewBookingOnConnection } from './bookingWorkflowService';
+import { assertNoPendingPerformanceRequest } from './pendingPerformanceRequest';
 
 /** Booking, optional PDF version, workflow membership and first package commit together. */
 export async function createBookingWithRiderDocument(data: InsertBooking): Promise<Booking> {
@@ -38,6 +39,7 @@ export async function createBookingWithRiderDocument(data: InsertBooking): Promi
       const [currentVenues] = await connection.execute<RowDataPacket[]>('SELECT userId FROM venue_profiles WHERE id = ? FOR UPDATE', [data.venueId]);
       if (Number(currentVenues[0]?.userId) !== otherUserId) throw new TRPCError({ code: 'CONFLICT', message: 'Booking ownership changed. Refresh and retry' });
     }
+    await assertNoPendingPerformanceRequest(connection, data);
     const snapshot = await captureDefaultRiderDocumentForBooking(connection, data.artistId);
     const database = drizzle(connection, { schema, mode: 'default' });
     const result = await database.insert(bookings).values(data);

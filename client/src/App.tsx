@@ -2,7 +2,6 @@ import { Suspense, lazy } from "react";
 import { Toaster } from "sonner";
 import CookieConsent from "./components/CookieConsent";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/NotFound";
 import { Route, Switch, Redirect, useLocation } from 'wouter';
 import ErrorBoundary, { PageErrorBoundary } from "./components/ErrorBoundary";
 import { CanonicalUpdater } from "./components/CanonicalUpdater";
@@ -21,6 +20,7 @@ import { SiteHeader } from "./components/SiteHeader";
 // LAZY LOADED — Code-split for smaller initial bundle
 // ============================================
 const Home = lazy(() => import("./pages/Home"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 const ArtistDashboardV3 = lazy(() => import('@/pages/ArtistDashboardV3').then(m => ({ default: m.ArtistDashboardV3 })));
 const Browse = lazy(() => import("./pages/Browse"));
 const ArtistProfile = lazy(() => import("./pages/ArtistProfile"));

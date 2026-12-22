@@ -24,10 +24,19 @@ export async function updateUserEmailIdentity(userId: number, patch: IdentityPat
   const dependencies = deps || { ensureSchema: ensureFanEmailSchema, withUserLock: withFanEmailUserLock, revoke: revokeAllFanEmailConsentsForUser };
   await dependencies.ensureSchema();
   await dependencies.withUserLock(userId, async connection => {
-    const [rows] = await connection.execute('SELECT email,emailVerified FROM users WHERE id=? LIMIT 1 FOR UPDATE', [userId]);
+    const [rows] = await connection.execute('SELECT email,emailVerified,passwordHash FROM users WHERE id=? LIMIT 1 FOR UPDATE', [userId]);
     const current = rows[0];
     if (!current) throw new Error('Account identity unavailable');
     if (emailIdentityChanged(current, patch)) await dependencies.revoke(userId, connection);
-    await connection.execute(`UPDATE users SET ${entries.map(([key]) => `\`${key}\`=?`).join(',')} WHERE id=?`, [...entries.map(([, value]) => value), userId]);
+    const emailChanged = patch.email !== undefined && normalizedEmail(patch.email) !== normalizedEmail(current.email);
+    const passwordChanged = patch.passwordHash !== undefined && patch.passwordHash !== current.passwordHash;
+    const authChanged = emailChanged || passwordChanged;
+    const safeEntries = authChanged ? entries.filter(([key]) => key !== 'emailVerificationToken') : entries;
+    // Clear the issuance metadata for every address revision, including A->B->A.
+    const assignments = safeEntries.map(([key]) => `\`${key}\`=?`);
+    if (authChanged) assignments.push('emailVerificationToken=NULL', 'emailVerificationSentAt=NULL', 'sessionVersion=sessionVersion+1');
+    if (emailChanged && patch.emailVerified === undefined) assignments.push('emailVerified=FALSE');
+    await connection.execute(`UPDATE users SET ${assignments.join(',')} WHERE id=?`, [...safeEntries.map(([, value]) => value), userId]);
+    if (authChanged) await connection.execute('UPDATE password_reset_tokens SET usedAt=CURRENT_TIMESTAMP(3) WHERE userId=? AND usedAt IS NULL', [userId]);
   });
 }

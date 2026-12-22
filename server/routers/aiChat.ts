@@ -7,11 +7,11 @@ import { router, publicProcedure } from "../_core/trpc";
 import { invokeLLM } from "../_core/llm";
 import { TRPCError } from "@trpc/server";
 import { aiChatLimiter } from "../utils/rateLimiter";
+import { getRequestClientIp } from "../utils/clientIp";
+import { acquireSecurityLease, reserveSecurityBudget } from "../services/securityOperationBudget";
 
-function getClientIp(ctx: any): string {
-  return ctx.req?.headers?.['x-forwarded-for']?.toString()?.split(',')[0]?.trim()
-    || ctx.req?.socket?.remoteAddress
-    || 'unknown';
+function getClientIp(ctx: { req?: Parameters<typeof getRequestClientIp>[0] }): string {
+  return getRequestClientIp(ctx.req);
 }
 
 export const PROFILE_GALLERY_GUIDANCE = 'On a public talent profile, click or tap a Portfolio photo to view the full original image without cropping. Previous photo, Next photo and left/right arrow keys browse loaded photos; Close photo viewer, Escape or the dark backdrop returns to the profile. Load more photos brings in additional uploaded photos in small pages. Music initially shows three songs and Video Portfolio six clips; Show all expands longer lists and Show less shortens them. Viewing does not change saved creator order, uploads, publication, prices, purchases, or sharing links. Collapsing extra music cards stops their previews through existing cleanup. For changing a video title/order, use My Dashboard → Video Portfolio; for arranging singles, use the existing Reorder Singles control.';
@@ -423,25 +423,52 @@ export const aiChatRouter = router({
       // Add current user message
       messages.push({ role: "user", content: input.message });
 
+      // Per resolver (including every batched RPC), never once per HTTP request.
+      // Durable preparation failures propagate: no local/unlimited paid fallback.
+      const release = await acquireSecurityLease({
+        operation: 'ai-chat-global-concurrency', subjectId: 'global', limit: 4, ttlSeconds: 120,
+      });
+      const signal = AbortSignal.timeout(45_000);
       try {
-        const result = await invokeLLM({
-          messages,
-          max_tokens: 500,
+        // Reserve global scopes first so changing visitor IPs cannot create an
+        // unbounded number of durable IP rows after the global budget is spent.
+        await reserveSecurityBudget({
+          operation: 'ai-chat-global-day', subjectId: 'global', limit: 1000, windowSeconds: 86400,
+        });
+        await reserveSecurityBudget({
+          operation: 'ai-chat-global-minute', subjectId: 'global', limit: 100, windowSeconds: 60,
+        });
+        await reserveSecurityBudget({
+          operation: 'ai-chat-ip-minute', subjectId: `ip:${getClientIp(ctx)}`, limit: 30, windowSeconds: 60,
         });
 
-        const responseContent = result.choices?.[0]?.message?.content;
-        const textResponse = typeof responseContent === 'string'
-          ? responseContent.slice(0, 4000)
-          : 'I\'m sorry, I couldn\'t process that. Please try again or contact support@ologywood.com.';
+        try {
+          // Deadline is shorter than the lease TTL, including budget wait time.
+          signal.throwIfAborted();
+          const result = await invokeLLM({
+            messages,
+            max_tokens: 500,
+            signal,
+          });
 
-        return {
-          response: textResponse,
-        };
-      } catch (error: any) {
-        console.error("[AIChat] LLM request failed");
-        return {
-          response: "I'm experiencing technical difficulties right now. Please visit our Help Center at /help or email support@ologywood.com for assistance.",
-        };
+          const responseContent = result.choices?.[0]?.message?.content;
+          const textResponse = typeof responseContent === 'string'
+            ? responseContent.slice(0, 4000)
+            : 'I\'m sorry, I couldn\'t process that. Please try again or contact support@ologywood.com.';
+
+          return {
+            response: textResponse,
+          };
+        } catch {
+          console.error("[AIChat] LLM request failed");
+          return {
+            response: "I'm experiencing technical difficulties right now. Please visit our Help Center at /help or email support@ologywood.com for assistance.",
+          };
+        }
+      } finally {
+        // A failed release retains the durable slot until expiry, never admits
+        // extra work, and must not expose SQL/provider details to the visitor.
+        await release().catch(() => console.error('[AIChat] Usage lease release failed'));
       }
     }),
 });

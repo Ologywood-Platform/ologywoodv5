@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { sendEmail } from "../email";
 import { contactFormLimiter } from "../utils/rateLimiter";
 import { escapeFanEmailHtml } from "../services/fanEmailFormatting";
+import { getRequestClientIp } from "../utils/clientIp";
 
 const CONTACT_SUBJECTS = [
   'General Inquiry',
@@ -26,7 +27,7 @@ export const contactRouter = router({
         subject: z.enum(CONTACT_SUBJECTS),
         message: z.string().trim().min(10, "Message must be at least 10 characters").max(5000),
         // Honeypot field — bots will fill this in, real users won't see it
-        website: z.string().trim().max(0, "Bot detected").optional().default(""),
+        website: z.string().trim().max(2048).optional().default(""),
       }).strict()
     )
     .mutation(async ({ input, ctx }) => {
@@ -38,15 +39,12 @@ export const contactRouter = router({
 
       // Honeypot check — if the hidden field has any value, it's a bot
       if (website && website.length > 0) {
-        console.log('[Contact] Honeypot triggered — bot submission blocked');
         // Return success to not tip off the bot
         return { success: true };
       }
 
       // Rate limit by IP address
-      const clientIp = ctx.req?.headers?.['x-forwarded-for']?.toString()?.split(',')[0]?.trim()
-        || ctx.req?.socket?.remoteAddress
-        || 'unknown';
+      const clientIp = getRequestClientIp(ctx.req);
       
       const ipCheck = await contactFormLimiter.checkAsync(`ip:${clientIp}`);
       if (!ipCheck.allowed) {
@@ -114,6 +112,14 @@ ${safeMessage}
         html: teamEmailHtml,
       });
 
+      if (!teamEmailSent) {
+        console.error('[Contact] Team delivery failed');
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Your message could not be submitted. Please try again later.',
+        });
+      }
+
       // Send a confirmation email to the visitor
       const confirmationHtml = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -148,11 +154,7 @@ ${safeMessage}
         html: confirmationHtml,
       });
 
-      if (!teamEmailSent) {
-        console.error('[Contact] Failed to send contact form to team');
-        console.error('[Contact] Team delivery failed; no contact payload logged');
-      }
-
+      // Confirmation is best-effort; success means the team message was accepted.
       return { success: true };
     }),
 });

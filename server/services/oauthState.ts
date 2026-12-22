@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import { ENV } from '../_core/env';
+import { safeReturnPath as safeOAuthReturnPath } from '../../shared/safeReturnPath';
+
+export { safeOAuthReturnPath };
 
 const STATE_VERSION = 1;
 const STATE_TTL_MS = 10 * 60 * 1000;
-const MAX_RETURN_PATH_LENGTH = 512;
 
 export type OAuthStatePayload = Record<string, unknown> & {
   returnPath?: string;
@@ -19,18 +21,6 @@ function sign(encodedPayload: string): string {
   const secret = stateSecret();
   if (!secret) throw new Error('OAuth state signing is not configured');
   return crypto.createHmac('sha256', secret).update(encodedPayload).digest('base64url');
-}
-
-export function safeOAuthReturnPath(value: unknown, fallback = '/'): string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_RETURN_PATH_LENGTH) return fallback;
-  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\') || /[\u0000-\u001f\u007f]/.test(value)) return fallback;
-  try {
-    const parsed = new URL(value, 'https://ologywood.invalid');
-    if (parsed.origin !== 'https://ologywood.invalid') return fallback;
-  } catch {
-    return fallback;
-  }
-  return value;
 }
 
 export function createOAuthState(payload: OAuthStatePayload): string {

@@ -62,6 +62,7 @@ export type InvokeParams = {
   tool_choice?: ToolChoice;
   maxTokens?: number;
   max_tokens?: number;
+  signal?: AbortSignal;
   outputSchema?: OutputSchema;
   output_schema?: OutputSchema;
   responseFormat?: ResponseFormat;
@@ -265,6 +266,21 @@ const normalizeResponseFormat = ({
   };
 };
 
+// Bound provider allocation, not just the text returned to the browser.
+export const MAX_LLM_OUTPUT_TOKENS = 4096;
+const DEFAULT_LLM_OUTPUT_TOKENS = 1024;
+
+function resolveMaxTokens(params: InvokeParams): number {
+  const requested = [params.maxTokens, params.max_tokens].filter(
+    (value): value is number => value !== undefined
+  );
+  if (requested.some(value => !Number.isSafeInteger(value) || value < 1)) {
+    throw new Error("LLM max_tokens must be a positive safe integer");
+  }
+  // If both supported aliases are supplied, never discard the smaller cap.
+  return Math.min(MAX_LLM_OUTPUT_TOKENS, ...(requested.length ? requested : [DEFAULT_LLM_OUTPUT_TOKENS]));
+}
+
 export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   assertApiKey();
 
@@ -296,7 +312,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     payload.tool_choice = normalizedToolChoice;
   }
 
-  payload.max_tokens = 32768
+  payload.max_tokens = resolveMaxTokens(params);
   payload.thinking = {
     "budget_tokens": 128
   }
@@ -319,6 +335,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
       authorization: `Bearer ${ENV.forgeApiKey}`,
     },
     body: JSON.stringify(payload),
+    signal: params.signal,
   });
 
   if (!response.ok) {

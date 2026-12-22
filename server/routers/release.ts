@@ -32,6 +32,7 @@ import { trustedCheckoutOrigin } from "../services/trustedOrigin";
 import { captureCheckoutFanEmailBestEffort } from "../services/purchaseFulfillmentSafety";
 import { commitReleasePurchase } from "../services/releasePurchaseFulfillmentService";
 import { getStripeClientForWebhookMode } from "../services/stripeWebhookMode";
+import { hasGuestPurchaseSession, ownsPurchase } from "../services/purchaseOwnership";
 
 const stripe = deferredStripe(() => new Stripe(getDefaultStripeApiKey(), {
   apiVersion: "2025-12-15.clover",
@@ -646,7 +647,7 @@ export const releaseRouter = router({
    * Get all purchases for the current user (My Purchases page).
    */
   myPurchases: protectedProcedure.query(async ({ ctx }) => {
-    const purchases = await db.getUserPurchases(ctx.user.id, ctx.user.email || undefined);
+    const purchases = await db.getUserPurchases(ctx.user.id, ctx.user.email || undefined, ctx.user.emailVerified);
     // Resolve cover art URLs for each release
     const results = await Promise.all(
       purchases.map(async (p) => {
@@ -691,11 +692,7 @@ export const releaseRouter = router({
       // First check if purchase already exists
       const existing = await db.getPurchaseBySessionId(input.sessionId);
       if (existing) {
-        const isGuestPurchase = existing.buyerUserId === null;
-        const isOwner = isGuestPurchase || Boolean(ctx.user && (
-          existing.buyerUserId === ctx.user.id ||
-          (ctx.user.email && existing.buyerEmail?.toLowerCase() === ctx.user.email.toLowerCase())
-        ));
+        const isOwner = ownsPurchase(existing, ctx.user) || hasGuestPurchaseSession(existing, input.sessionId);
         if (!isOwner) return { status: 'not_found' as const, purchaseId: null };
         return { status: 'already_exists' as const, purchaseId: existing.id };
       }
@@ -724,6 +721,9 @@ export const releaseRouter = router({
         // Double-check idempotency
         const doubleCheck = await db.getPurchaseBySessionId(session.id);
         if (doubleCheck) {
+          if (!ownsPurchase(doubleCheck, ctx.user) && !hasGuestPurchaseSession(doubleCheck, input.sessionId)) {
+            return { status: 'not_found' as const, purchaseId: null };
+          }
           return { status: 'already_exists' as const, purchaseId: doubleCheck.id };
         }
 
@@ -761,7 +761,12 @@ export const releaseRouter = router({
           platformFeeCents,
           artistNetCents: amountPaid - platformFeeCents,
         });
-        if (!created) return { status: 'already_exists' as const, purchaseId: purchase.id };
+        if (!created) {
+          if (!ownsPurchase(purchase, ctx.user) && !hasGuestPurchaseSession(purchase, input.sessionId)) {
+            return { status: 'not_found' as const, purchaseId: null };
+          }
+          return { status: 'already_exists' as const, purchaseId: purchase.id };
+        }
         await captureCheckoutFanEmailBestEffort(session, {
           buyerUserId: metadataBuyerId,
           purchaseId: `release:${session.id}`,
@@ -836,9 +841,7 @@ export const releaseRouter = router({
       if (!purchase) return null;
       // Verify ownership
       const isGuestPurchase = purchase.buyerUserId === null;
-      const isOwner = isGuestPurchase || Boolean(ctx.user && (
-        purchase.buyerUserId === ctx.user.id || purchase.buyerEmail?.toLowerCase() === ctx.user.email?.toLowerCase()
-      ));
+      const isOwner = ownsPurchase(purchase, ctx.user) || hasGuestPurchaseSession(purchase, input.sessionId);
       if (!isOwner) {
         return null;
       }
@@ -872,7 +875,7 @@ export const releaseRouter = router({
    * Get user's music library for the player — all visible purchased tracks with streaming URLs.
    */
   myLibrary: protectedProcedure.query(async ({ ctx }) => {
-    const purchases = await db.getUserPurchases(ctx.user.id, ctx.user.email || undefined);
+    const purchases = await db.getUserPurchases(ctx.user.id, ctx.user.email || undefined, ctx.user.emailVerified);
     // Purchase history is transactional; the player is one item per playable release.
     const visible = selectUniquePlayablePurchases(purchases);
     const results = await Promise.all(
@@ -919,8 +922,7 @@ export const releaseRouter = router({
       if (!purchase) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Purchase not found' });
       }
-      const isOwner = purchase.buyerUserId === ctx.user.id ||
-        (ctx.user.email && purchase.buyerEmail?.toLowerCase() === ctx.user.email.toLowerCase());
+      const isOwner = ownsPurchase(purchase, ctx.user);
       if (!isOwner) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not your purchase' });
       }
@@ -942,8 +944,7 @@ export const releaseRouter = router({
       if (!purchase) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Purchase not found' });
       }
-      const isOwner = purchase.buyerUserId === ctx.user.id ||
-        (ctx.user.email && purchase.buyerEmail?.toLowerCase() === ctx.user.email.toLowerCase());
+      const isOwner = ownsPurchase(purchase, ctx.user);
       if (!isOwner) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not your purchase' });
       }
@@ -961,8 +962,7 @@ export const releaseRouter = router({
       if (!purchase) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Purchase not found' });
       }
-      const isOwner = purchase.buyerUserId === ctx.user.id ||
-        (ctx.user.email && purchase.buyerEmail?.toLowerCase() === ctx.user.email.toLowerCase());
+      const isOwner = ownsPurchase(purchase, ctx.user);
       if (!isOwner) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not your purchase' });
       }

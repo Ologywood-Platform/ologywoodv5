@@ -61,6 +61,7 @@ import { stripeConnectRouter } from "./routers/stripeConnect";
 import { contactRouter } from "./routers/contact";
 import { notificationsRouter } from "./routers/notifications";
 import { disputeRouter } from "./routers/dispute";
+import { bookingConfirmationRecipient, enforceBookingRequestLimits } from "./utils/bookingRequestAbuse";
 import { ticketingRouter } from "./routers/ticketing";
 import { touringRouter } from "./routers/touring";
 import { referralRouter } from "./routers/referral";
@@ -85,6 +86,7 @@ import { eduRouter } from './routers/edu';
 import { newsletterLimiter } from "./utils/rateLimiter";
 import * as notif from "./services/notificationService";
 import { isPlatformOwner } from './services/platformOwnerAccess';
+import { reservePerformanceRequestEmailBudget } from './services/performanceVerificationEmailBudget';
 
 
 // Helper to check if user is an artist
@@ -240,15 +242,24 @@ const legacyRiderTemplateData = z.record(z.string().trim().min(1).max(100), z.un
   }
 });
 
+import { isClientBookingSource, resolveBookingParties } from './services/bookingPartyPolicy';
+
+async function getBookingParties(user: { id: number }, booking: { venueId: number; artistId: number; bookingSource?: string | null }) {
+  const artistProfile = await db.getArtistProfileByUserId(user.id);
+  // A client source can never acquire venue authority through a colliding id.
+  const venueProfile = isClientBookingSource(booking.bookingSource)
+    ? null
+    : await db.getVenueProfileByUserId(user.id);
+  return resolveBookingParties(booking, {
+    userId: user.id,
+    artistProfileId: artistProfile?.id,
+    venueProfileId: venueProfile?.id,
+  });
+}
+
 async function isBookingParty(user: { id: number; role: string }, booking: { venueId: number; artistId: number; bookingSource?: string | null }): Promise<boolean> {
   if (user.role === 'admin') return true;
-  const venueProfile = await db.getVenueProfileByUserId(user.id);
-  const artistProfile = await db.getArtistProfileByUserId(user.id);
-  return Boolean(
-    (venueProfile && booking.venueId === venueProfile.id)
-    || (artistProfile && booking.artistId === artistProfile.id)
-    || (booking.bookingSource === 'client_booking' && booking.venueId === user.id)
-  );
+  return (await getBookingParties(user, booking)).isParty;
 }
 
 function toPublicReview(review: any) {
@@ -559,7 +570,7 @@ export const appRouter = router({
         // Keep the visible admin flag aligned with the server-side owner policy.
         // This preserves owner access on deployments where OWNER_EMAIL is not set,
         // while ordinary artist accounts remain non-admin.
-        const isAdmin = role === 'admin' || isPlatformOwner({ id, openId, email });
+        const isAdmin = role === 'admin' || isPlatformOwner({ id, openId, email, emailVerified });
         return { id, openId, name, email, loginMethod, role, emailVerified, oauthProvider, avatarUrl, customAvatarUrl, createdAt, updatedAt, lastSignedIn, hasPassword: !!passwordHash, isAdmin: !!isAdmin };
       } catch (error) {
         console.error('[Auth.me] Error');
@@ -644,16 +655,17 @@ export const appRouter = router({
        // Upload and set profile photo
     uploadProfilePhoto: artistProcedure
       .input(z.object({
-        fileData: artistBase64Data,
+        fileData: z.string().min(1).max(13_333_400),
         fileName: artistFileName,
         mimeType: artistImageMime,
       }).strict())
       .mutation(async ({ ctx, input }) => {
-        const { url } = await handlePhotoUpload(input, ctx.user.id, 'artist-profile-photos');
         const profile = await db.getArtistProfileByUserId(ctx.user.id);
         if (!profile) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Artist profile not found' });
         }
+        const { uploadBoundedProfilePhoto } = await import('./services/profilePhotoSecurity');
+        const { url } = await uploadBoundedProfilePhoto(input, ctx.user.id, 'artist');
         await db.updateArtistProfile(profile.id, { profilePhotoUrl: url });
         return { url, success: true };
       }),
@@ -1524,6 +1536,13 @@ export const appRouter = router({
         clientPhone: bookingPhone,
       }).strict())
       .mutation(async ({ ctx, input }) => {
+        const confirmationEmail = bookingConfirmationRecipient(ctx.user, input.clientEmail);
+        await enforceBookingRequestLimits({
+          userId: ctx.user.id,
+          artistId: input.artistId,
+          confirmationEmail,
+          req: ctx.req,
+        });
         await ensureScheduleSchema();
         const scheduleFields = await checkBookingScheduleRequest({ artistId: input.artistId, venueId: ctx.user.id, bookingSource: 'client_booking', eventDate: input.eventDate, schedule: input.schedule });
         
@@ -1579,7 +1598,7 @@ export const appRouter = router({
               venueAddress: addressParts,
               totalFee: input.totalFee,
               eventDetails: input.eventDetails,
-            }).catch((err) => console.error('[ClientBooking] Artist email failed:', err));
+            }).catch(() => console.error('[ClientBooking] Artist email failed'));
           }
           
           // In-app notification to artist
@@ -1591,9 +1610,10 @@ export const appRouter = router({
           }).catch(() => {});
         }
         
-        // Send confirmation email to the client who booked
-        email.sendClientBookingConfirmationEmail({
-          clientEmail: input.clientEmail,
+        // Only confirm to a verified account mailbox. Preserve on-behalf contact
+        // fields in the booking and artist notice, without mailing the claimed address.
+        if (confirmationEmail) email.sendClientBookingConfirmationEmail({
+          clientEmail: confirmationEmail,
           clientName: input.clientName,
           artistName: artistProfile?.artistName || 'Artist',
           artistId: input.artistId,
@@ -1605,7 +1625,7 @@ export const appRouter = router({
           venueAddress: addressParts,
           totalFee: input.totalFee,
           eventDetails: input.eventDetails,
-        }).catch((err) => console.error('[ClientBooking] Client confirmation email failed:', err));
+        }).catch(() => console.error('[ClientBooking] Client confirmation email failed'));
         
         return { success: true, bookingId: booking.id };
       }),
@@ -1626,7 +1646,8 @@ export const appRouter = router({
         if (details.length > 10_000) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['message'], message: 'Event name and message together must not exceed 10,000 characters' });
       }))
       .mutation(async ({ ctx, input }) => {
-        await ensureScheduleSchema();
+        // A provider label is not proof of mailbox ownership.
+        bookingConfirmationRecipient(ctx.user, ctx.user.email || '');
         // Get the artist's profile
         const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
         if (!artistProfile) {
@@ -1645,6 +1666,15 @@ export const appRouter = router({
           throw new TRPCError({ code: 'BAD_REQUEST', message: `This venue is unavailable on the selected date (${dateBlockStatus.reason}). Please choose a different date.` });
         }
 
+        // Charge every admitted RPC before record creation or notification/mail.
+        // Resolve the destination from its persisted owner, never submitted input.
+        const venueUser = await db.getUserById(venueProfile.userId);
+        await reservePerformanceRequestEmailBudget({
+          actorUserId: ctx.user.id,
+          recipientUserId: venueProfile.userId,
+          recipientEmail: venueUser?.email,
+        });
+
         const formattedDate = new Date(input.eventDate).toLocaleDateString('en-US', {
           year: 'numeric', month: 'long', day: 'numeric'
         });
@@ -1659,7 +1689,10 @@ export const appRouter = router({
 
         const scheduleFields = await checkBookingScheduleRequest({ artistId: artistProfile.id, venueId: venueProfile.id, bookingSource: 'artist_request', eventDate: input.eventDate, schedule: input.schedule });
 
-        // Create a booking for this performance request
+        // The shared creator checks artist/venue/UTC date pending duplicates
+        // inside its existing participant-lock transaction. Do not wrap it in
+        // another schedule transaction: duplicate conflicts must reach the
+        // caller before any notification or mail, with no new booking/workflow.
         const booking = await db.createBooking({
           ...scheduleFields,
           artistId: artistProfile.id,
@@ -1686,7 +1719,6 @@ export const appRouter = router({
         });
 
         // Send email to venue owner
-        const venueUser = await db.getUserById(venueProfile.userId);
         if (venueUser?.email) {
           email.sendPerformanceRequestEmail({
             venueEmail: venueUser.email,
@@ -1698,7 +1730,7 @@ export const appRouter = router({
             message: input.message,
             paymentTermsType: input.paymentTermsType,
             proposedFee: input.proposedFee,
-          }).catch((err) => console.error('[RequestToPerform] Email failed:', err));
+          }).catch(() => console.error('[RequestToPerform] Email failed'));
         }
 
         return { success: true, bookingId: booking.id };
@@ -1706,9 +1738,7 @@ export const appRouter = router({
 
     // Get bookings created by current user as a client (non-venue bookings)
     getMyClientBookings: protectedProcedure.query(async ({ ctx }) => {
-      const allBookings = await db.getBookingsByVenueId(ctx.user.id);
-      // Filter to only client bookings (bookingSource = client_booking) or all if user is not a venue
-      const clientBookings = allBookings.filter(b => b.bookingSource === 'client_booking');
+      const clientBookings = await db.getBookingsByClientUserId(ctx.user.id);
       // Enrich with artist info
       const enriched = await Promise.all(
         clientBookings.map(async (booking) => {
@@ -1783,7 +1813,12 @@ export const appRouter = router({
     getMyVenueBookings: venueProcedure.query(async ({ ctx }) => {
       const profile = await db.getVenueProfileByUserId(ctx.user.id);
       if (!profile) return [];
-      const bookings = await db.getBookingsByVenueId(profile.id);
+      const venueBookings = await db.getBookingsByVenueProfileId(profile.id);
+      // Keep the response boundary source-scoped even if a repository adapter
+      // returns legacy mixed rows. Do not enrich or load messages for outsiders.
+      const bookings = venueBookings.filter(booking => resolveBookingParties(booking, {
+        userId: ctx.user.id, venueProfileId: profile.id,
+      }).isVenue);
       if (!bookings || bookings.length === 0) return [];
       // Enrich bookings with artist name and rider message flag
       const enrichedBookings = await Promise.all(
@@ -2115,7 +2150,9 @@ export const appRouter = router({
         if (!booking) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
         }
-        if (booking.venueId !== venueProfile.id) {
+        if (!resolveBookingParties(booking, {
+          userId: ctx.user.id, venueProfileId: venueProfile.id,
+        }).isBooker) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         }
         if (booking.status !== 'confirmed' && booking.status !== 'completed') {
@@ -2303,15 +2340,12 @@ export const appRouter = router({
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
         }
         
-        // Verify user is involved in this booking
-        const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
-        const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
-        const isArtist = artistProfile && booking.artistId === artistProfile.id;
-        const isVenue = venueProfile && booking.venueId === venueProfile.id;
-        if (!isArtist && !isVenue) {
+        // Match exactly one booker namespace, plus the booked artist.
+        const parties = await getBookingParties(ctx.user, booking);
+        if (!parties.isParty) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         }
-        
+
         await db.updateBooking(input.bookingId, {
           riderTemplateId: input.riderTemplateId,
           riderStatus: 'pending',
@@ -2327,11 +2361,7 @@ export const appRouter = router({
         const booking = await db.getBookingById(input.bookingId);
         if (!booking) return null;
 
-        const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
-        const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
-        const isArtistParty = artistProfile && booking.artistId === artistProfile.id;
-        const isVenueParty = venueProfile && booking.venueId === venueProfile.id;
-        if (!isArtistParty && !isVenueParty && ctx.user.role !== 'admin') {
+        if (!(await isBookingParty(ctx.user, booking))) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'You do not have access to this booking rider' });
         }
         
@@ -3962,6 +3992,8 @@ export const appRouter = router({
         templateData: legacyRiderTemplateData.optional(),
       }).strict())
       .mutation(async ({ ctx, input }) => {
+        const { requireSavedRiderWriteAccess } = await import('./services/savedRiderEntitlementService');
+        await requireSavedRiderWriteAccess(ctx.user.id);
         const template = await db.createRiderTemplate({
           artistId: ctx.user.id,
           templateName: input.templateName,
@@ -3978,6 +4010,8 @@ export const appRouter = router({
         templateData: legacyRiderTemplateData.optional(),
       }).strict())
       .mutation(async ({ ctx, input }) => {
+        const { requireSavedRiderWriteAccess } = await import('./services/savedRiderEntitlementService');
+        await requireSavedRiderWriteAccess(ctx.user.id);
         const template = await db.getRiderTemplateById(input.templateId);
         if (!template || template.artistId !== ctx.user.id) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Template not found' });

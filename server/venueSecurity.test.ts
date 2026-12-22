@@ -47,7 +47,11 @@ describe('Venue security boundaries', () => {
 
   it('uses encoded random verification tokens and does not log raw exceptions', () => {
     const source = read('./routers/venue.ts');
-    expect(source).toContain("randomBytes(32).toString('base64url')");
+    const lifecycle = read('./services/authLifecycleService.ts');
+    expect(source).toContain('await db.issueVenueEmailVerification(ctx.user.id, profile.id, userEmail)');
+    expect(source).toContain('encodeURIComponent(verificationToken)');
+    expect(lifecycle).toContain("randomBytes(32).toString('hex')");
+    expect(lifecycle).toContain("purpose === 'venue' ? 'venue.' : ''");
     expect(source).toContain("error instanceof Error ? error.constructor.name : typeof error");
     expect(source).not.toContain("console.error('[Venue] Send verification email error:', error);");
   });

@@ -2,7 +2,7 @@ import { scheduleDateSchema, scheduleTimezoneSchema } from '../../shared/schedul
 import { setVenueScheduledDates, setVenueScheduledRecurringBlock } from '../services/bookingScheduleService';
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { transaction } from "../messaging/store";
 import { ensureMailbox } from "../messaging/auth";
 import { createRequest } from "../messaging/requests";
@@ -15,6 +15,12 @@ import * as notif from "../services/notificationService";
 import { venueProfileViews, bookings } from "../../drizzle/schema";
 import { eq, and, gte, sql, desc } from "drizzle-orm";
 import { escapeFanEmailHtml as escapeHtml } from '../services/fanEmailFormatting';
+import { safePublicFetch, validatePublicHttpUrl, PublicFetchError } from '../services/safePublicFetch';
+import { reserveVenueVerificationEmailBudget } from '../services/performanceVerificationEmailBudget';
+import { uploadBoundedProfilePhoto } from '../services/profilePhotoSecurity';
+import { trackBoundedVenueProfileView } from '../services/profileViewSecurity';
+import { limitAuthVerification } from '../services/authLifecycleLimits';
+import { getRequestClientIp } from '../utils/clientIp';
 
 const venueProfileId = z.number().int().safe().positive();
 const venueLimit = z.number().int().min(1).max(100);
@@ -32,14 +38,15 @@ const operatingHours = z.object({
   thursday: operatingDay, friday: operatingDay, saturday: operatingDay, sunday: operatingDay,
 }).strict();
 const amenities = z.record(z.string().trim().min(1).max(80), z.boolean()).refine((value) => Object.keys(value).length <= 100, 'Too many amenities');
-const httpUrl = z.string().trim().url().max(2_000).refine((value) => /^https?:\/\//i.test(value), 'URL must use HTTP(S)');
+const httpUrl = z.string().trim().url().max(2_000).refine((value) => {
+  try { validatePublicHttpUrl(value); return true; } catch { return false; }
+}, 'URL must use HTTP(S), without credentials, and point to a public host');
 const calendarDate = scheduleDateSchema;
 const publicCalendarUrl = httpUrl.refine((value) => {
-  const hostname = new URL(value).hostname.toLowerCase();
-  return hostname !== 'localhost' && hostname !== '::1' && hostname !== '0.0.0.0' &&
-    !hostname.endsWith('.local') && !hostname.startsWith('127.') && !hostname.startsWith('10.') &&
-    !hostname.startsWith('192.168.') && !/^172\.(1[6-9]|2\d|3[01])\./.test(hostname) && !hostname.startsWith('169.254.');
+  try { validatePublicHttpUrl(value); return true; } catch { return false; }
 }, 'Calendar URL must point to a public host');
+const MAX_CALENDAR_BYTES = 1024 * 1024;
+const MAX_CALENDAR_EVENTS = 500;
 
 function venueErrorKind(error: unknown): string {
   return error instanceof Error ? error.name : 'UnknownError';
@@ -329,15 +336,7 @@ export const venueRouter = router({
           });
         }
 
-        const { buffer, extension: fileExtension } = decodeVenueImage(input.fileData, input.mimeType);
-
-        // Generate unique file key
-        const timestamp = Date.now();
-        const randomSuffix = Math.random().toString(36).substring(7);
-        const fileKey = `venue-profile-photos/${ctx.user.id}/${timestamp}-${randomSuffix}.${fileExtension}`;
-
-        // Upload to S3
-        const { url } = await storagePut(fileKey, buffer, input.mimeType);
+        const { url } = await uploadBoundedProfilePhoto(input, ctx.user.id, 'venue');
 
         // Save the photo URL to the venue profile
         await db.updateVenueProfile(profile.id, { profilePhotoUrl: url });
@@ -536,19 +535,32 @@ export const venueRouter = router({
         });
       }
 
-      const userEmail = ctx.user.email;
-      if (!userEmail) {
+      // This action sends only to the current account mailbox. Never resend to
+      // an already verified account or an already verified venue profile.
+      if (profile.emailVerified === true || ctx.user.emailVerified === true) {
+        return { success: true, message: 'Email is already verified' };
+      }
+
+      const parsedEmail = z.string().trim().email().max(320).safeParse(ctx.user.email);
+      if (!parsedEmail.success) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: 'User email not found',
         });
       }
+      const userEmail = parsedEmail.data;
 
-      // Generate verification token
-      const verificationToken = randomBytes(32).toString('base64url');
+      await reserveVenueVerificationEmailBudget({
+        actorUserId: ctx.user.id,
+        recipientEmail: userEmail,
+      });
+
+      // Persist account-bound issuance + venue marker before any transport. The
+      // canonical page redeems both atomically; the old venue URL has no page.
+      const verificationToken = await db.issueVenueEmailVerification(ctx.user.id, profile.id, userEmail);
       const verificationLink = `${
         process.env.FRONTEND_URL || 'http://localhost:3000'
-      }/verify-venue-email?token=${verificationToken}`;
+      }/verify-email?token=${encodeURIComponent(verificationToken)}`;
 
       // Send verification email
       const emailSent = await sendVenueVerificationEmail({
@@ -581,31 +593,27 @@ export const venueRouter = router({
    */
   verifyEmail: publicProcedure
     .input(z.object({ token: z.string().trim().min(32).max(512) }).strict())
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      await limitAuthVerification(getRequestClientIp(ctx.req), input.token);
       try {
-        const profile = await db.getVenueProfileByToken(input.token);
-        if (!profile) {
+        const verified = await db.consumeVenueEmailVerification(input.token);
+        if (!verified) {
           throw new TRPCError({
             code: 'NOT_FOUND',
             message: 'Invalid or expired verification token',
           });
         }
 
-        // Send confirmation email
-        const user = await db.getUserById(profile.userId);
-        if (user && typeof user === 'object' && 'email' in user) {
-          const email = (user as any).email;
-          if (email) {
-            await sendVenueVerificationConfirmationEmail({
-              venueEmail: email,
-              venueName: (profile as any).organizationName || 'Venue',
-            });
-          }
-        }
+        // Use the address proven inside redemption, not a racing account re-read.
+        // Transport failure must not turn committed verification into a failure.
+        await sendVenueVerificationConfirmationEmail({
+          venueEmail: verified.email,
+          venueName: verified.profile.organizationName || 'Venue',
+        }).catch(() => console.error('[Venue] Verification confirmation email failed'));
 
         return { success: true, message: 'Email verified successfully' };
       } catch (error) {
-      console.error('[Venue] Verify email error:', venueErrorKind(error));
+        console.error('[Venue] Verify email error:', venueErrorKind(error));
         if (error instanceof TRPCError) throw error;
         throw new TRPCError({
           code: 'INTERNAL_SERVER_ERROR',
@@ -736,41 +744,63 @@ export const venueRouter = router({
       const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
       if (!venueProfile) throw new TRPCError({ code: 'NOT_FOUND', message: 'Venue profile not found' });
 
-      // Fetch the iCal feed
-      const response = await fetch(input.icalUrl);
-      if (!response.ok) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Could not fetch calendar URL. Make sure it is a public iCal link.' });
+      // Validate every DNS address, pin the connection, refuse redirects and bound
+      // actual streamed bytes + total DNS/connect/header/body time before parsing.
+      let icalText: string;
+      try {
+        const { body } = await safePublicFetch(input.icalUrl, {
+          maxBytes: MAX_CALENDAR_BYTES,
+          timeoutMs: 10_000,
+          accept: 'text/calendar, text/plain;q=0.9',
+        });
+        icalText = body.toString('utf8');
+      } catch (error) {
+        if (error instanceof PublicFetchError && error.code === 'TOO_LARGE') {
+          throw new TRPCError({ code: 'PAYLOAD_TOO_LARGE', message: 'Calendar feed exceeds the 1 MB import limit.' });
+        }
+        if (error instanceof PublicFetchError && error.code === 'TIMEOUT') {
+          throw new TRPCError({ code: 'TIMEOUT', message: 'Calendar fetch timed out. Please use a responsive public iCal feed.' });
+        }
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Could not fetch calendar URL. Use a direct public HTTP(S) iCal link without redirects or credentials.' });
       }
-      const icalText = await response.text();
+      if (!/^BEGIN:VCALENDAR\s*$/m.test(icalText) || !/^END:VCALENDAR\s*$/m.test(icalText)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'The URL did not return a valid iCal calendar.' });
+      }
 
-      // Parse iCal events (simple parser for VEVENT blocks)
+      // Reject oversized event sets (including past/invalid events) before any
+      // scheduling writes. The byte ceiling also bounds split/regex allocations.
       const events: { summary: string; startDate: string }[] = [];
-      const veventBlocks = icalText.split('BEGIN:VEVENT');
+      const veventBlocks = icalText.split(/^BEGIN:VEVENT\s*$/m);
+      if (veventBlocks.length - 1 > MAX_CALENDAR_EVENTS) {
+        throw new TRPCError({ code: 'PAYLOAD_TOO_LARGE', message: 'Calendar feed exceeds the 500-event import limit.' });
+      }
       const today = new Date();
       today.setHours(0, 0, 0, 0);
+      const maxDate = new Date(today);
+      maxDate.setDate(maxDate.getDate() + 90);
 
       for (let i = 1; i < veventBlocks.length; i++) {
         const block = veventBlocks[i];
-        const endIdx = block.indexOf('END:VEVENT');
-        const content = endIdx > -1 ? block.substring(0, endIdx) : block;
+        const endIdx = block.search(/^END:VEVENT\s*$/m);
+        if (endIdx < 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Calendar contains an incomplete event.' });
+        const content = block.substring(0, endIdx);
 
         // Extract DTSTART
-        const dtStartMatch = content.match(/DTSTART[^:]*:(\d{4})(\d{2})(\d{2})/);
+        const dtStartMatch = content.match(/^DTSTART(?:;[^:\r\n]*)?:(\d{4})(\d{2})(\d{2})(?:T\d{6}Z?)?\s*$/m);
         if (!dtStartMatch) continue;
 
         const year = parseInt(dtStartMatch[1]);
         const month = parseInt(dtStartMatch[2]);
         const day = parseInt(dtStartMatch[3]);
         const eventDate = new Date(year, month - 1, day);
+        if (eventDate.getFullYear() !== year || eventDate.getMonth() !== month - 1 || eventDate.getDate() !== day) continue;
 
         // Only import future events (next 90 days)
-        const maxDate = new Date();
-        maxDate.setDate(maxDate.getDate() + 90);
         if (eventDate < today || eventDate > maxDate) continue;
 
         // Extract SUMMARY
-        const summaryMatch = content.match(/SUMMARY:(.+)/);
-        const summary = summaryMatch ? summaryMatch[1].trim().replace(/\\n/g, ' ').replace(/\\,/g, ',') : 'External event';
+        const summaryMatch = content.match(/^SUMMARY:([^\r\n]+)/m);
+        const summary = summaryMatch ? summaryMatch[1].trim().replace(/\\n/g, ' ').replace(/\\,/g, ',').slice(0, 245) : 'External event';
 
         const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
         events.push({ summary, startDate: dateStr });
@@ -807,15 +837,8 @@ export const venueRouter = router({
    */
   trackProfileView: publicProcedure
     .input(z.object({ venueId: venueProfileId }).strict())
-    .mutation(async ({ input }) => {
-      try {
-        const database = await getDb();
-        if (!database) return { success: true };
-        await database.insert(venueProfileViews).values({ venueId: input.venueId });
-      } catch (error) {
-        console.error('Error tracking venue profile view:', venueErrorKind(error));
-      }
-      return { success: true };
+    .mutation(async ({ ctx, input }) => {
+      return trackBoundedVenueProfileView(input.venueId, ctx.req, ctx.user?.id);
     }),
 
   /**

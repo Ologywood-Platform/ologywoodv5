@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { AlertCircle, CheckCircle, Mail, Loader2, XCircle } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
 import { toast } from 'sonner';
+import { safeReturnPath } from '@shared/safeReturnPath';
 
 export function VerifyEmail() {
   const [, navigate] = useLocation();
@@ -25,7 +26,7 @@ export function VerifyEmail() {
     const params = new URLSearchParams(search);
     const token = params.get('token');
     const emailParam = params.get('email');
-    const returnPathParam = params.get('returnPath');
+    const returnPath = safeReturnPath(params.get('returnPath'), '/get-started');
 
     if (emailParam) {
       setEmail(decodeURIComponent(emailParam));
@@ -41,9 +42,8 @@ export function VerifyEmail() {
             if (result.email) setEmail(result.email);
             toast.success('Email verified successfully!');
             // If there's a returnPath (e.g., team invite), redirect there instead of onboarding
-            const destination = returnPathParam ? decodeURIComponent(returnPathParam) : '/get-started';
             setTimeout(() => {
-              window.location.href = destination;
+              window.location.href = safeReturnPath(returnPath, '/get-started');
             }, 3000);
           } else {
             setStatus('error');
@@ -140,8 +140,7 @@ export function VerifyEmail() {
               onClick={() => {
                 const params = new URLSearchParams(search);
                 const returnPathParam = params.get('returnPath');
-                const destination = returnPathParam ? decodeURIComponent(returnPathParam) : '/get-started';
-                window.location.href = destination;
+                window.location.href = safeReturnPath(returnPathParam, '/get-started');
               }}
             >
               {new URLSearchParams(search).get('returnPath') ? 'Continue' : 'Continue to Account Setup'}

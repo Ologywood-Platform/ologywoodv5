@@ -11,6 +11,7 @@ import { Mail, Lock, User, Loader2, ArrowLeft, CheckCircle } from 'lucide-react'
 import { toast } from 'sonner';
 import { trpc } from '@/lib/trpc';
 import { getLoginUrl } from '@/const';
+import { safeReturnPath } from '@shared/safeReturnPath';
 
 interface QuickSignupModalProps {
   isOpen: boolean;
@@ -41,7 +42,8 @@ export function QuickSignupModal({
   const [redirectParam, setRedirectParam] = useState<string | null>(null);
 
   useEffect(() => {
-    setRedirectParam(new URLSearchParams(window.location.search).get('redirect'));
+    const redirect = new URLSearchParams(window.location.search).get('redirect');
+    setRedirectParam(redirect === null ? null : safeReturnPath(redirect));
   }, [isOpen]);
 
   // Reset form state when modal opens/closes and sync tab with defaultTab
@@ -141,11 +143,11 @@ export function QuickSignupModal({
       // Redirect to verify-email page so user knows to check their inbox
       if (result.requiresEmailVerification) {
         const verifyUrl = redirectParam
-          ? `/verify-email?email=${encodeURIComponent(signupData.email)}&returnPath=${encodeURIComponent(redirectParam)}`
+          ? `/verify-email?email=${encodeURIComponent(signupData.email)}&returnPath=${encodeURIComponent(safeReturnPath(redirectParam))}`
           : `/verify-email?email=${encodeURIComponent(signupData.email)}`;
         window.location.href = verifyUrl;
       } else if (redirectParam) {
-        window.location.href = redirectParam;
+        window.location.href = safeReturnPath(redirectParam);
       } else {
         setTimeout(() => window.location.reload(), 500);
       }
@@ -181,7 +183,7 @@ export function QuickSignupModal({
       }
       
       if (redirectParam) {
-        window.location.href = redirectParam;
+        window.location.href = safeReturnPath(redirectParam);
       } else {
         setTimeout(() => window.location.reload(), 500);
       }
@@ -443,7 +445,7 @@ export function QuickSignupModal({
                   variant="outline"
                   className="w-full flex items-center justify-center gap-3 h-12 text-base font-medium border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:hover:border-gray-600 dark:hover:bg-gray-800 transition-all shadow-sm"
                   onClick={() => {
-                    const returnPath = redirectParam || (window.location.pathname + window.location.search);
+                    const returnPath = safeReturnPath(redirectParam || (window.location.pathname + window.location.search));
                     window.location.href = `/api/auth/google?returnPath=${encodeURIComponent(returnPath)}`;
                   }}
                 >
@@ -459,7 +461,7 @@ export function QuickSignupModal({
                 <Button
                   className="w-full flex items-center justify-center gap-3 h-12 text-base font-medium bg-[#1DB954] hover:bg-[#1ed760] text-white border-0 transition-all shadow-sm"
                   onClick={() => {
-                    const returnPath = redirectParam || '/';
+                    const returnPath = safeReturnPath(redirectParam);
                     window.location.href = `/api/auth/spotify?returnPath=${encodeURIComponent(returnPath)}`;
                   }}
                 >
@@ -631,7 +633,7 @@ export function QuickSignupModal({
                   variant="outline"
                   className="w-full flex items-center justify-center gap-3 h-12 text-base font-medium border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:hover:border-gray-600 dark:hover:bg-gray-800 transition-all shadow-sm"
                   onClick={() => {
-                    const returnPath = redirectParam || (window.location.pathname + window.location.search);
+                    const returnPath = safeReturnPath(redirectParam || (window.location.pathname + window.location.search));
                     window.location.href = `/api/auth/google?returnPath=${encodeURIComponent(returnPath)}`;
                   }}
                 >
@@ -647,7 +649,7 @@ export function QuickSignupModal({
                 <Button
                   className="w-full flex items-center justify-center gap-3 h-12 text-base font-medium bg-[#1DB954] hover:bg-[#1ed760] text-white border-0 transition-all shadow-sm"
                   onClick={() => {
-                    const returnPath = redirectParam || '/';
+                    const returnPath = safeReturnPath(redirectParam);
                     window.location.href = `/api/auth/spotify?returnPath=${encodeURIComponent(returnPath)}`;
                   }}
                 >

@@ -7,6 +7,8 @@
 import { Router, type Request, type Response } from "express";
 import { storagePut } from "../storage";
 import { sdk } from "../_core/sdk";
+import { TRPCError } from '@trpc/server';
+import { inspectUploadBase64, requireReleaseUploadOwner, reserveUploadResources, withUploadAdmission } from '../services/resourceUploadSecurity';
 
 const router = Router();
 
@@ -101,10 +103,19 @@ export function decodeReleaseBase64(value: unknown, mimeType: AllowedMimeType, m
 }
 
 async function authenticate(req: Request, res: Response) {
+  let user;
   try {
-    return await sdk.authenticateRequest(req);
+    user = await sdk.authenticateRequest(req);
   } catch {
     sendError(res, 401, "Authentication required");
+    return null;
+  }
+  try {
+    await requireReleaseUploadOwner(user);
+    return user;
+  } catch (error) {
+    sendError(res, error instanceof TRPCError && error.code === 'FORBIDDEN' ? 403 : 503,
+      error instanceof TRPCError ? error.message : 'Upload admission is temporarily unavailable.');
     return null;
   }
 }
@@ -124,21 +135,27 @@ router.post("/audio", async (req: Request, res: Response) => {
     return sendError(res, 400, "Provide a valid audio file name and supported audio format.");
   }
 
-  const buffer = decodeReleaseBase64(body.fileData, body.mimeType, MAX_AUDIO_SIZE);
-  if (!buffer) {
-    return sendError(res, 400, "Audio data must be valid base64 and no larger than 50 MB.");
-  }
-
   try {
-    const { url, key } = await storagePut(buildKey("audio", user.id, body.mimeType), buffer, body.mimeType);
+    if (typeof body.fileData !== 'string') return sendError(res, 400, 'Provide valid base64 audio data.');
+    const { encoded, bytes } = inspectUploadBase64(body.fileData, body.mimeType, MAX_AUDIO_SIZE);
+    const mimeType = body.mimeType;
+    const { url, key } = await withUploadAdmission(user.id, async signal => {
+      await reserveUploadResources(user.id, bytes);
+      return storagePut(buildKey('audio', user.id, mimeType), Buffer.from(encoded, 'base64'), mimeType, { signal });
+    });
     return res.json({
       success: true,
       fileKey: key,
       url,
-      fileSizeBytes: buffer.length,
+      fileSizeBytes: bytes,
       fileFormat: extensionByMimeType[body.mimeType].toUpperCase(),
     });
   } catch (error) {
+    if (error instanceof TRPCError) {
+      const status = error.code === 'TOO_MANY_REQUESTS' ? 429 : error.code === 'SERVICE_UNAVAILABLE' ? 503 : 400;
+      if (status === 429) res.set('Retry-After', String((error as any).retryAfterSeconds ?? 60));
+      return sendError(res, status, error.message);
+    }
     console.error("[Release Upload] Audio upload error", { kind: error instanceof Error ? error.name : "UnknownError" });
     return sendError(res, 500, "Failed to upload audio file");
   }
@@ -153,21 +170,27 @@ router.post("/cover", async (req: Request, res: Response) => {
     return sendError(res, 400, "Provide a valid cover art file name and supported image format.");
   }
 
-  const buffer = decodeReleaseBase64(body.fileData, body.mimeType, MAX_IMAGE_SIZE);
-  if (!buffer) {
-    return sendError(res, 400, "Cover art data must be valid base64 and no larger than 10 MB.");
-  }
-
   try {
-    const { url, key } = await storagePut(buildKey("covers", user.id, body.mimeType), buffer, body.mimeType);
+    if (typeof body.fileData !== 'string') return sendError(res, 400, 'Provide valid base64 image data.');
+    const { encoded, bytes } = inspectUploadBase64(body.fileData, body.mimeType, MAX_IMAGE_SIZE);
+    const mimeType = body.mimeType;
+    const { url, key } = await withUploadAdmission(user.id, async signal => {
+      await reserveUploadResources(user.id, bytes);
+      return storagePut(buildKey('covers', user.id, mimeType), Buffer.from(encoded, 'base64'), mimeType, { signal });
+    });
     return res.json({
       success: true,
       fileKey: key,
       url,
-      fileSizeBytes: buffer.length,
+      fileSizeBytes: bytes,
       fileFormat: extensionByMimeType[body.mimeType].toUpperCase(),
     });
   } catch (error) {
+    if (error instanceof TRPCError) {
+      const status = error.code === 'TOO_MANY_REQUESTS' ? 429 : error.code === 'SERVICE_UNAVAILABLE' ? 503 : 400;
+      if (status === 429) res.set('Retry-After', String((error as any).retryAfterSeconds ?? 60));
+      return sendError(res, status, error.message);
+    }
     console.error("[Release Upload] Cover upload error", { kind: error instanceof Error ? error.name : "UnknownError" });
     return sendError(res, 500, "Failed to upload cover art");
   }

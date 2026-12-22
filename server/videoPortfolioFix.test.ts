@@ -73,7 +73,9 @@ describe('legacy video portfolio schema repair', () => {
 describe('portfolio upload and playback integration', () => {
   it('uses a multipart S3 endpoint with ownership, size, duration, category, and catalog-limit checks', () => {
     const route = projectFile('server/routes/videoUpload.ts');
-    expect(route).toContain("router.post('/portfolio', portfolioUpload.fields([");
+    expect(route).toContain("router.post('/portfolio', admittedUpload({");
+    expect(route).toContain('authorize: getAdmittedPortfolioContext');
+    expect(route).toContain('}, portfolioUpload.fields([');
     expect(route).toContain("{ name: 'video', maxCount: 1 }");
     expect(route).toContain("{ name: 'thumbnail', maxCount: 1 }");
     expect(route).toContain('sdk.authenticateRequest');
@@ -81,10 +83,11 @@ describe('portfolio upload and playback integration', () => {
     expect(route).toContain('100 * 1024 * 1024');
     expect(route).toContain('duration > 120');
     expect(route).toContain('VIDEO_PORTFOLIO_CATEGORIES.includes(category)');
-    expect(route).toContain('storagePut(fileKey, file.buffer, file.mimetype)');
-    expect(route).toContain('storagePut(thumbnailKey, thumbnail.buffer, thumbnail.mimetype)');
+    expect(route).toContain('storagePut(fileKey, file.buffer, file.mimetype, { signal: uploadRequestSignal(req) })');
+    expect(route).toContain('storagePut(thumbnailKey, thumbnail.buffer, thumbnail.mimetype, { signal: uploadRequestSignal(req) })');
     expect(route).toContain('thumbnailUrl, category, duration');
-    expect(route).toContain('ensureVideoPortfolioSchema');
+    // Upload admission must fail closed against missing preparation, not execute DDL.
+    expect(route).not.toContain('ensureVideoPortfolioSchema');
   });
 
   it('opens an explicit file picker, uploads bounded chunks without base64, and always clears loading state', () => {

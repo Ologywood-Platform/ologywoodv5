@@ -2,6 +2,7 @@ import { ENV } from "./_core/env";
 import { getEmailLogoImage } from "../shared/emailBranding";
 import { escapeFanEmailHtml } from "./services/fanEmailFormatting";
 import { safeFanEmailHref, sanitizeFanEmailSubject } from "./services/fanEmailFormatting";
+import { emailTransportTimeoutMs, sanitizeEmailSubject } from "./utils/emailInputSafety";
 
 /**
  * Email notification service for Ologywood platform
@@ -30,10 +31,10 @@ export async function sendEmail({ to, subject, html }: EmailParams, options?: { 
       if (unsubscribe.origin !== base.origin || unsubscribe.pathname !== '/api/email/unsubscribe'
         || !unsubscribe.searchParams.get('fanToken') || /[\r\n]/.test(options.unsubscribeUrl)) return false;
     }
-    console.log(`[Email] Sending to: ${to}, subject: ${subject}`);
+    const safeSubject = sanitizeEmailSubject(subject);
     const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
       method: 'POST',
-      ...(options ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
+      signal: AbortSignal.timeout(emailTransportTimeoutMs(options?.timeoutMs)),
       headers: {
         'Authorization': `Bearer ${ENV.sendgridApiKey}`,
         'Content-Type': 'application/json',
@@ -48,7 +49,7 @@ export async function sendEmail({ to, subject, html }: EmailParams, options?: { 
           email: ENV.sendgridFromEmail,
           name: 'Ologywood',
         },
-        subject,
+        subject: safeSubject,
         content: [
           {
             type: 'text/html',
@@ -63,15 +64,16 @@ export async function sendEmail({ to, subject, html }: EmailParams, options?: { 
     });
 
     if (response.ok || response.status === 202) {
-      console.log(`[Email] Sent successfully to ${to}`);
+      console.log('[Email] Provider accepted message');
       return true;
     } else {
-      const errorText = await response.text();
-      console.error('[Email] SendGrid failed:', response.status, errorText);
+      // Provider bodies may echo recipient/content/secrets. Never read or log them.
+      console.error('[Email] Provider rejected message', { status: response.status });
       return false;
     }
-  } catch (error) {
-    console.error('[Email] SendGrid error:', error);
+  } catch {
+    // Exception messages can contain request bodies, URLs or credentials.
+    console.error('[Email] Transport failed or timed out');
     return false;
   }
 }
@@ -1274,10 +1276,10 @@ export async function sendClientBookingConfirmationEmail(params: {
         <h1 style="color: white; margin: 0; font-size: 24px;">Booking Request Sent!</h1>
       </div>
       <div style="padding: 30px 24px;">
-        <p style="color: #374151; font-size: 16px; margin: 0 0 20px 0;">Hi ${clientName},</p>
+        <p style="color: #374151; font-size: 16px; margin: 0 0 20px 0;">Hi ${escapeFanEmailHtml(clientName)},</p>
         
         <p style="color: #374151; font-size: 16px; margin: 0 0 20px 0;">
-          Your booking request has been sent to <strong>${artistName}</strong>. You'll be notified when the artist responds.
+          Your booking request has been sent to <strong>${escapeFanEmailHtml(artistName)}</strong>. You'll be notified when the artist responds.
         </p>
 
         <div style="background: #f5f3ff; padding: 24px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #6D28D9;">
@@ -1285,41 +1287,41 @@ export async function sendClientBookingConfirmationEmail(params: {
           <table style="width: 100%; border-collapse: collapse;">
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px; width: 120px;">Reference</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">#${bookingId}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">#${escapeFanEmailHtml(bookingId)}</td>
             </tr>
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Artist</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">${artistName}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">${escapeFanEmailHtml(artistName)}</td>
             </tr>
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Event Type</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${eventTypeLabel}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(eventTypeLabel)}</td>
             </tr>
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Date</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${eventDate}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(eventDate)}</td>
             </tr>
             ${eventTime ? `<tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Time</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${eventTime}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(eventTime)}</td>
             </tr>` : ''}
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Venue</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${venueName}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(venueName)}</td>
             </tr>
             ${venueAddress ? `<tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Address</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${venueAddress}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(venueAddress)}</td>
             </tr>` : ''}
             ${totalFee ? `<tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Offered Fee</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">$${totalFee.toLocaleString()}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">$${escapeFanEmailHtml(totalFee.toLocaleString())}</td>
             </tr>` : ''}
           </table>
           ${eventDetails ? `
             <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #ddd5f5;">
               <p style="color: #6b7280; margin: 0 0 4px 0; font-size: 13px;">Event Details</p>
-              <p style="color: #374151; margin: 0; font-size: 14px;">${eventDetails}</p>
+              <p style="color: #374151; margin: 0; font-size: 14px;">${escapeFanEmailHtml(eventDetails)}</p>
             </div>
           ` : ''}
         </div>
@@ -1331,11 +1333,11 @@ export async function sendClientBookingConfirmationEmail(params: {
         </div>
 
         <div style="text-align: center; margin: 30px 0;">
-          <a href="${baseUrl}/my-bookings" style="background: linear-gradient(135deg, #6D28D9 0%, #7c3aed 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: 600; font-size: 16px;">View My Bookings</a>
+          <a href="${escapeFanEmailHtml(baseUrl)}/my-bookings" style="background: linear-gradient(135deg, #6D28D9 0%, #7c3aed 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: 600; font-size: 16px;">View My Bookings</a>
         </div>
 
         <p style="color: #6b7280; font-size: 14px; margin: 20px 0 0 0;">
-          Need to make changes? <a href="${baseUrl}/messages?bookingId=${bookingId}" style="color: #6D28D9; text-decoration: none;">Message the artist</a> directly through Ologywood.
+          Need to make changes? <a href="${escapeFanEmailHtml(baseUrl)}/messages?bookingId=${escapeFanEmailHtml(bookingId)}" style="color: #6D28D9; text-decoration: none;">Message the artist</a> directly through Ologywood.
         </p>
       </div>
       <div style="background: #f9fafb; padding: 20px; border-radius: 0 0 8px 8px; border-top: 1px solid #e5e7eb;">
@@ -1343,9 +1345,9 @@ export async function sendClientBookingConfirmationEmail(params: {
           You're receiving this email because you submitted a booking request on Ologywood.
         </p>
         <p style="color: #6b7280; font-size: 12px; margin: 0;">
-          <a href="${unsubscribeUrl}" style="color: #6D28D9; text-decoration: none;">Unsubscribe</a> | 
-          <a href="${baseUrl}/settings" style="color: #6D28D9; text-decoration: none;">Manage preferences</a> | 
-          <a href="${baseUrl}/privacy" style="color: #6D28D9; text-decoration: none;">Privacy Policy</a>
+          <a href="${escapeFanEmailHtml(unsubscribeUrl)}" style="color: #6D28D9; text-decoration: none;">Unsubscribe</a> |
+          <a href="${escapeFanEmailHtml(baseUrl)}/settings" style="color: #6D28D9; text-decoration: none;">Manage preferences</a> |
+          <a href="${escapeFanEmailHtml(baseUrl)}/privacy" style="color: #6D28D9; text-decoration: none;">Privacy Policy</a>
         </p>
         <p style="color: #9ca3af; font-size: 11px; margin: 8px 0 0 0;">
           &copy; 2026 Ologywood. All rights reserved.
@@ -1395,10 +1397,10 @@ export async function sendClientBookingNotificationToArtist(params: {
         <h1 style="color: white; margin: 0; font-size: 24px;">New Booking Request!</h1>
       </div>
       <div style="padding: 30px 24px;">
-        <p style="color: #374151; font-size: 16px; margin: 0 0 20px 0;">Hi ${artistName},</p>
+        <p style="color: #374151; font-size: 16px; margin: 0 0 20px 0;">Hi ${escapeFanEmailHtml(artistName)},</p>
         
         <p style="color: #374151; font-size: 16px; margin: 0 0 20px 0;">
-          You have a new booking request from <strong>${clientName}</strong> for a <strong>${eventTypeLabel}</strong>.
+          You have a new booking request from <strong>${escapeFanEmailHtml(clientName)}</strong> for a <strong>${escapeFanEmailHtml(eventTypeLabel)}</strong>.
         </p>
 
         <div style="background: #f5f3ff; padding: 24px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #6D28D9;">
@@ -1406,51 +1408,51 @@ export async function sendClientBookingNotificationToArtist(params: {
           <table style="width: 100%; border-collapse: collapse;">
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px; width: 120px;">Reference</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">#${bookingId}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">#${escapeFanEmailHtml(bookingId)}</td>
             </tr>
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Client</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">${clientName}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">${escapeFanEmailHtml(clientName)}</td>
             </tr>
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Email</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${clientEmailAddr}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(clientEmailAddr)}</td>
             </tr>
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Event Type</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${eventTypeLabel}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(eventTypeLabel)}</td>
             </tr>
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Date</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${eventDate}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(eventDate)}</td>
             </tr>
             ${eventTime ? `<tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Time</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${eventTime}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(eventTime)}</td>
             </tr>` : ''}
             <tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Venue</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${venueName}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(venueName)}</td>
             </tr>
             ${venueAddress ? `<tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Address</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${venueAddress}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px;">${escapeFanEmailHtml(venueAddress)}</td>
             </tr>` : ''}
             ${totalFee ? `<tr>
               <td style="color: #6b7280; padding: 6px 0; font-size: 14px;">Offered Fee</td>
-              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">$${totalFee.toLocaleString()}</td>
+              <td style="color: #1f2937; padding: 6px 0; font-size: 14px; font-weight: 600;">$${escapeFanEmailHtml(totalFee.toLocaleString())}</td>
             </tr>` : ''}
           </table>
           ${eventDetails ? `
             <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #ddd5f5;">
               <p style="color: #6b7280; margin: 0 0 4px 0; font-size: 13px;">Event Details</p>
-              <p style="color: #374151; margin: 0; font-size: 14px;">${eventDetails}</p>
+              <p style="color: #374151; margin: 0; font-size: 14px;">${escapeFanEmailHtml(eventDetails)}</p>
             </div>
           ` : ''}
         </div>
 
         <div style="text-align: center; margin: 30px 0;">
-          <a href="${baseUrl}/dashboard" style="background: linear-gradient(135deg, #6D28D9 0%, #7c3aed 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: 600; font-size: 16px;">Review & Respond</a>
+          <a href="${escapeFanEmailHtml(baseUrl)}/dashboard" style="background: linear-gradient(135deg, #6D28D9 0%, #7c3aed 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: 600; font-size: 16px;">Review & Respond</a>
         </div>
 
         <p style="color: #6b7280; font-size: 14px; margin: 20px 0 0 0;">
@@ -1462,9 +1464,9 @@ export async function sendClientBookingNotificationToArtist(params: {
           You're receiving this email because you have an Ologywood artist account.
         </p>
         <p style="color: #6b7280; font-size: 12px; margin: 0;">
-          <a href="${unsubscribeUrl}" style="color: #6D28D9; text-decoration: none;">Unsubscribe</a> | 
-          <a href="${baseUrl}/settings" style="color: #6D28D9; text-decoration: none;">Manage preferences</a> | 
-          <a href="${baseUrl}/privacy" style="color: #6D28D9; text-decoration: none;">Privacy Policy</a>
+          <a href="${escapeFanEmailHtml(unsubscribeUrl)}" style="color: #6D28D9; text-decoration: none;">Unsubscribe</a> |
+          <a href="${escapeFanEmailHtml(baseUrl)}/settings" style="color: #6D28D9; text-decoration: none;">Manage preferences</a> |
+          <a href="${escapeFanEmailHtml(baseUrl)}/privacy" style="color: #6D28D9; text-decoration: none;">Privacy Policy</a>
         </p>
         <p style="color: #9ca3af; font-size: 11px; margin: 8px 0 0 0;">
           &copy; 2026 Ologywood. All rights reserved.
@@ -1799,16 +1801,16 @@ export async function sendDisputeFiled(params: {
   // Send both emails (best-effort, don't block the dispute creation)
   try {
     await sendEmail({ to: reporterEmail, subject: reporterSubject, html: reporterHtml });
-    console.log(`[DisputeFiled] Reporter confirmation sent to ${reporterEmail} for dispute #${disputeId}`);
-  } catch (err) {
-    console.error(`[DisputeFiled] Failed to send reporter confirmation for dispute #${disputeId}:`, err);
+    console.log('[DisputeFiled] Reporter confirmation attempt completed');
+  } catch {
+    console.error('[DisputeFiled] Reporter confirmation failed');
   }
 
   try {
     await sendEmail({ to: respondentEmail, subject: respondentSubject, html: respondentHtml });
-    console.log(`[DisputeFiled] Respondent notice sent to ${respondentEmail} for dispute #${disputeId}`);
-  } catch (err) {
-    console.error(`[DisputeFiled] Failed to send respondent notice for dispute #${disputeId}:`, err);
+    console.log('[DisputeFiled] Respondent notice attempt completed');
+  } catch {
+    console.error('[DisputeFiled] Respondent notice failed');
   }
 }
 

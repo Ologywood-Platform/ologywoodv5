@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db';
 import { users } from '../../drizzle/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { sdk } from '../_core/sdk';
 import { getOAuthSessionCookieOptions } from '../_core/cookies';
 import { COOKIE_NAME, ONE_YEAR_MS } from '@shared/const';
@@ -170,7 +170,7 @@ router.get('/spotify/callback', async (req: Request, res: Response) => {
 
     // Check if user already exists with this Spotify ID
     const existingSpotifyUser = await db.select().from(users)
-      .where(eq(users.oauthProviderId, spotifyUser.id))
+      .where(and(eq(users.oauthProvider, 'spotify'), eq(users.oauthProviderId, spotifyUser.id)))
       .limit(1);
 
     let user;
@@ -192,17 +192,9 @@ router.get('/spotify/callback', async (req: Request, res: Response) => {
           .limit(1);
 
         if (existingEmailUser.length > 0) {
-          // Link Spotify to existing email account
-          user = existingEmailUser[0];
-          const { updateUserEmailIdentity } = await import('../services/userEmailIdentityService');
-          await updateUserEmailIdentity(user.id, {
-            oauthProvider: 'spotify',
-            oauthProviderId: spotifyUser.id,
-            avatarUrl: avatarUrl || user.avatarUrl,
-            emailVerified: true,
-            lastSignedIn: new Date(),
-          });
-          console.log('[Spotify OAuth] Linked Spotify to existing account');
+          // Spotify's profile response has no verified-mailbox claim. An email
+          // string alone cannot authorize linking to an existing local account.
+          return res.redirect(302, `${origin}/?oauth_error=EMAIL_SIGN_IN_REQUIRED`);
         } else {
           // Create brand new user
           const openId = `spotify_${spotifyUser.id}`;
@@ -215,7 +207,7 @@ router.get('/spotify/callback', async (req: Request, res: Response) => {
             oauthProvider: 'spotify',
             oauthProviderId: spotifyUser.id,
             avatarUrl,
-            emailVerified: true,
+            emailVerified: false,
             lastSignedIn: new Date(),
           });
 
@@ -259,7 +251,7 @@ router.get('/spotify/callback', async (req: Request, res: Response) => {
     // Create session token
     const sessionToken = await sdk.createSessionToken(
       user.openId || `spotify_${spotifyUser.id}`,
-      { name: user.name || spotifyUser.display_name, expiresInMs: ONE_YEAR_MS }
+      { name: user.name || spotifyUser.display_name, expiresInMs: ONE_YEAR_MS, sessionVersion: user.sessionVersion }
     );
 
     // Set session cookie and redirect via HTML page.

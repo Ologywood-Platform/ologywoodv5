@@ -127,8 +127,11 @@ describe("Referral System", () => {
     );
 
     it("passes referral code through OAuth state returnPath", () => {
-      expect(constSource).toContain('urlParams.get("ref")');
+      expect(constSource).toContain("new URLSearchParams(window.location.search).get('ref')");
       expect(constSource).toContain("/get-started?ref=");
+      expect(constSource).toContain('encodeURIComponent(refCode)');
+      expect(constSource).toContain('/api/auth/manus?');
+      expect(constSource).toContain('returnPath: finalReturnPath');
     });
   });
 
