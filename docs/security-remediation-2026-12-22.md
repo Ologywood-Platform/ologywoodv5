@@ -1,6 +1,6 @@
 # Security remediation — December 22, 2026
 
-The first managed recheck resolved eleven initial findings and left one booking access-control finding open. It also reported three new findings. The follow-up repairs passed their combined local checks. The permitted second managed recheck is the remaining source-review gate. The candidate remains unpublished. Public database ingress, excessive runtime database privileges and remaining dependency advisories are unresolved.
+The final managed source-code recheck reported zero open findings. The application repairs also passed their combined local checks and are saved for owner publication. They remain unpublished. Public database ingress, excessive runtime database privileges and remaining dependency advisories are unresolved.
 
 The preserved incident investigation established probing. It did not establish successful compromise. This repair does not convert that historical observation into a breach finding. Original forensic records and the evidence manifest were kept outside the repository and were not overwritten.
 
@@ -99,9 +99,17 @@ The first follow-up full run preserved four failures in old source-string assert
 
 Provider callbacks were tested locally with fictional identity/session transports. Callback HTML was inspected and parsed as data, not executed. Notification, webhook, cron and historical invoice checks used actual handlers with isolated transports. No provider operation, scheduled job or shared runtime test write was performed. Historical `server/check-reminders.mjs` remains outside the active-entrypoint scope; no old data or notification backfill was attempted.
 
+## Managed recheck result
+
+The first managed recheck completed at 16:22:54 UTC. It resolved eleven original findings and left one booking finding plus three new findings open. Its interrupted upload was retried only after a status check confirmed the missing effect.
+
+The follow-up repair checkpoint is `0ce76162c3a733d59be1e88ed9fe3cca801533b0`. Its independent final recheck completed at 16:53:53 UTC. It found none of the four open findings still present and reported no new findings. The managed finish response confirmed zero open findings at every severity. The reviewer also identified no confirmed non-security regression in the reviewed changes.
+
+The saved source remained byte-identical during the review. Only this handoff and the requirements status were updated afterward. No further scan, application edit, publication or infrastructure/credential cutover was performed. A static source review does not replace deployment, provider-login or infrastructure verification.
+
 ## Remaining work before a security-complete release
 
-The first managed recheck completed at 16:22:54 UTC: eleven resolved findings, three open high findings and one open medium finding. Its interrupted upload was retried only after a status check confirmed the missing effect. The remaining booking issue and three new findings are repaired locally; only the managed second recheck can close their findings. If the original booking finding persists after that check, stop and report it rather than repeat scans.
+The application repairs can now be reviewed and published by the owner. After publication, verify the deployed revision and real Google/email sign-in before proceeding with the separate database cutover. No new runtime schema installation is required for the follow-up repairs.
 
 The RDS security group still permits public TCP 3306. The runtime credential retains global administrative privileges with grant capability. Existing runtime schema helpers complicate a blind DML-only credential change. A supported private or stable-egress connection path has not been established. Do not guess an IP allowlist, close ingress or revoke grants without a tested cutover.
 
