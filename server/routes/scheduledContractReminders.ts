@@ -1,10 +1,11 @@
 import { Request, Response } from 'express';
-import { getDb } from '../db';
-import { venueContracts, bookings, users } from '../../drizzle/schema';
+import { getDb, getArtistProfileById, getVenueProfileById, getUserById } from '../db';
+import { venueContracts, bookings } from '../../drizzle/schema';
 import { eq, and, lte, gt, inArray } from 'drizzle-orm';
 import { sendEmail } from '../email';
 import { escapeFanEmailHtml, sanitizeFanEmailSubject } from '../services/fanEmailFormatting';
 import { requireVerifiedCronTask } from '../services/cronAuth';
+import { isClientBookingSource } from '../services/bookingPartyPolicy';
 
 /**
  * Heartbeat handler: POST /api/scheduled/contract-expiry-reminders
@@ -50,11 +51,9 @@ export async function contractExpiryRemindersHandler(req: Request, res: Response
 
         if (!booking) continue;
 
-        // Look up the artist's email
-        const [artist] = await db.select()
-          .from(users)
-          .where(eq(users.id, booking.artistId))
-          .limit(1);
+        // The booking identifies an artist profile, never a same-number account.
+        const artistProfile = await getArtistProfileById(booking.artistId);
+        const artist = artistProfile ? await getUserById(artistProfile.userId) : null;
 
         if (!artist?.email) continue;
 
@@ -111,10 +110,10 @@ export async function contractExpiryRemindersHandler(req: Request, res: Response
           .limit(1);
 
         if (booking) {
-          const [venue] = await db.select()
-            .from(users)
-            .where(eq(users.id, booking.venueId))
-            .limit(1);
+          const clientSource = isClientBookingSource(booking.bookingSource);
+          const venueProfile = clientSource ? null : await getVenueProfileById(booking.venueId);
+          const bookerUserId = clientSource ? booking.venueId : venueProfile?.userId;
+          const venue = bookerUserId != null ? await getUserById(bookerUserId) : null;
 
           if (venue?.email) {
             const safeVenueName = escapeFanEmailHtml(venue.name || 'there');

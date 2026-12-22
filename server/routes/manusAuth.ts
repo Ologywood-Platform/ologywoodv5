@@ -7,6 +7,7 @@ import { COOKIE_NAME, ONE_YEAR_MS } from '@shared/const';
 import { getOAuthSessionCookieOptions } from '../_core/cookies';
 import { safeOAuthReturnPath } from '../services/oauthState';
 import { singleQueryString } from './routeInput';
+import { htmlSafeJson } from '../utils/htmlSafeJson';
 
 const router = Router();
 const STATE_COOKIE = 'ologywood_manus_oauth_state';
@@ -80,7 +81,7 @@ router.get('/oauth/callback', async (req, res) => {
     const token = await sdk.createSessionFromOAuthCode(code, payload.redirectUri as string);
     res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: ONE_YEAR_MS });
     const destination = `${safeOAuthReturnPath(payload.returnPath)}#__session_token=${encodeURIComponent(token)}`;
-    const scriptDestination = JSON.stringify(destination).replace(/</g, '\\u003c');
+    const scriptDestination = htmlSafeJson(destination);
     return res.status(200).type('html').send(`<!doctype html><html><head><meta charset="utf-8"><title>Signing in</title></head><body><p>Signing you in…</p><script>window.location.replace(${scriptDestination});</script></body></html>`);
   } catch {
     console.error('[Manus OAuth] Sign-in failed');

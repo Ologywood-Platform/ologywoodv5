@@ -9,7 +9,7 @@ export async function syncBookingInbox(
 ) {
   await actor(s, userId);
   const rows = await s.rows<{ id: number }>(
-    `SELECT DISTINCT b.id FROM bookings b JOIN artist_profiles a ON a.id=b.artistId JOIN venue_profiles v ON v.id=b.venueId WHERE b.bookingSource<>'client_booking' AND (a.userId=? OR v.userId=?) AND b.id<? ORDER BY b.id DESC LIMIT ?`,
+    `SELECT DISTINCT b.id FROM bookings b JOIN artist_profiles a ON a.id=b.artistId JOIN venue_profiles v ON v.id=b.venueId WHERE COALESCE(b.bookingSource,'') NOT IN ('client','client_booking') AND (a.userId=? OR v.userId=?) AND b.id<? ORDER BY b.id DESC LIMIT ?`,
     [userId, userId, input.cursor ?? 2147483647, input.limit + 1]
   );
   const results = [];

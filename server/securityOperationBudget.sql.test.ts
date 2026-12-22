@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import mysql from 'mysql2/promise';
 
 const boundary = vi.hoisted(() => ({
@@ -31,7 +31,8 @@ vi.mock('./db', () => ({
 vi.mock('./_core/env', () => ({ ENV: { forgeApiUrl: 'https://provider.example.test', forgeApiKey: 'fixture-not-real', isProduction: false } }));
 vi.mock('./_core/logger', () => ({ logger: { trpcCall: vi.fn(), trpcError: vi.fn() } }));
 
-const enabled = process.env.SECURITY_BUDGET_SQL_TEST_OPT_IN === '1';
+const configPath = new URL('../.issue-06-budget-sql.json', import.meta.url);
+const enabled = existsSync(configPath);
 const suite = enabled ? describe : describe.skip;
 let budget: typeof import('./services/securityOperationBudget');
 let promote: typeof import('./routers/promote').promoteRouter;
@@ -53,7 +54,8 @@ suite('durable security admission — actual service/route, disposable SQL only'
   beforeAll(async () => {
     if (process.env.DATABASE_URL) throw new Error('Refusing inherited DATABASE_URL');
     if (process.env.CONTROLLED_TEST_NO_EXTERNAL !== '1') throw new Error('Requires controlled network boundary');
-    const url = new URL(process.env.SECURITY_BUDGET_SQL_TEST_URL || '');
+    if ((statSync(configPath).mode & 0o077) !== 0) throw new Error('Fixture config must be private');
+    const url = new URL(JSON.parse(readFileSync(configPath, 'utf8')).url);
     if (url.hostname !== '127.0.0.1' || !/^ologywood_budget_test_[a-z0-9_]+$/.test(url.pathname.slice(1)) || url.username !== 'budget_test') throw new Error('Not a guarded disposable budget DB');
     // Two independent application pools exercise cross-instance row locking.
     for (let i = 0; i < 2; i++) boundary.pools.push(mysql.createPool({ host: url.hostname, port: Number(url.port), user: url.username, password: url.password, database: url.pathname.slice(1), connectionLimit: 12, timezone: 'Z' }));

@@ -1,6 +1,6 @@
 import express from 'express';
 import multer from 'multer';
-import request from 'supertest';
+import { browserUploadRequest as request } from './testSupport/uploadOriginFixture';
 import http from 'node:http';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -37,7 +37,7 @@ async function listen(app: express.Express) {
 }
 function chunkedRequest(port: number, write: (req: http.ClientRequest) => void) {
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
-    const req = http.request({ hostname: '127.0.0.1', port, path: '/upload', method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=BOUNDARY' } }, (res) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: '/upload', method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=BOUNDARY', Origin: 'https://www.ologywood.com' } }, (res) => {
       let body = '';
       res.on('data', (chunk) => { body += chunk; });
       res.on('end', () => resolve({ status: res.statusCode!, body }));
@@ -89,7 +89,7 @@ describe('issue 10 actual streaming middleware limits', () => {
     const { app, handled } = boundedApp();
     const { server, port } = await listen(app);
     try {
-      const req = http.request({ hostname: '127.0.0.1', port, path: '/upload', method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=BOUNDARY' } });
+      const req = http.request({ hostname: '127.0.0.1', port, path: '/upload', method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=BOUNDARY', Origin: 'https://www.ologywood.com' } });
       req.on('error', () => {});
       req.write(header);
       req.write('partial');

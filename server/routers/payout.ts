@@ -5,6 +5,7 @@ import { artistEarnings, artistPayouts, bookings, releasePurchases, artistReleas
 import { eq, sql, and, gte, lte, desc, inArray } from 'drizzle-orm';
 import * as db from '../db';
 import { TRPCError } from '@trpc/server';
+import { isClientBookingSource } from '../services/bookingPartyPolicy';
 
 const payoutId = z.number().int().safe().positive();
 const payoutAmount = z.number().finite().positive().max(1_000_000)
@@ -129,8 +130,12 @@ export const payoutRouter = router({
         filteredBookings
           .filter(b => b.status === 'confirmed' || b.status === 'completed')
           .map(async (b) => {
-            const venueProfile = await db.getVenueProfileById(b.venueId);
-            const venueName = venueProfile?.organizationName || `Venue #${b.venueId}`;
+            const clientSource = isClientBookingSource(b.bookingSource);
+            const venueProfile = clientSource ? null : await db.getVenueProfileById(b.venueId);
+            const clientUser = clientSource ? await db.getUserById(b.venueId) : null;
+            const venueName = clientSource
+              ? b.clientName || clientUser?.name || b.venueName || 'Client'
+              : venueProfile?.organizationName || `Venue #${b.venueId}`;
 
             // Calculate earnings based on payment terms
             let grossAmount = 0;

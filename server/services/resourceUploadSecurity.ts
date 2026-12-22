@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { reserveSecurityBudget, acquireSecurityLease } from './securityOperationBudget';
+import { reserveSecurityBudgets, acquireSecurityLease, type SecurityBudgetReservation } from './securityOperationBudget';
 import { getArtistProfileByUserId, getSubscriptionByUserId } from '../db';
 import { getEffectiveSubscriptionTier } from '../../shared/subscriptionEntitlements';
 
@@ -10,6 +10,31 @@ export const UPLOAD_CUMULATIVE_SECONDS = 315_360_000;
 export const PROFILE_IMAGE_MAX_BYTES = 10_000_000;
 const MAX_ACTIVE_LOCAL = 8;
 const activeOwners = new Set<number>();
+const attemptWindows = new Map<number, { startedAt: number; count: number }>();
+const ATTEMPT_WINDOW_MS = 60_000;
+const MAX_ATTEMPT_OWNERS = 4096;
+
+// Cheap pressure relief only, NOT a cross-instance quota. SQL transactions and
+// durable leases remain authoritative. Never evict an unexpired owner's limit.
+function admitLocalAttempt(userId: number): void {
+  const now = performance.now();
+  let entry = attemptWindows.get(userId);
+  if (!entry || now - entry.startedAt >= ATTEMPT_WINDOW_MS) {
+    for (const [owner, window] of attemptWindows) {
+      if (now - window.startedAt >= ATTEMPT_WINDOW_MS) attemptWindows.delete(owner);
+    }
+    if (attemptWindows.size >= MAX_ATTEMPT_OWNERS) {
+      throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'Upload attempts are busy. Please retry in 60 seconds.' });
+    }
+    entry = { startedAt: now, count: 0 };
+    attemptWindows.set(userId, entry);
+  }
+  if (entry.count >= 60) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((entry.startedAt + ATTEMPT_WINDOW_MS - now) / 1000));
+    throw Object.assign(new TRPCError({ code: 'TOO_MANY_REQUESTS', message: `Upload attempt limit reached. Please retry in ${retryAfterSeconds} seconds.` }), { retryAfterSeconds });
+  }
+  entry.count++;
+}
 
 export async function requireReleaseUploadOwner(user: { id: number; role?: string }) {
   if (user.role !== 'artist' && user.role !== 'admin') {
@@ -45,23 +70,26 @@ export function inspectUploadBase64(value: string, mimeType: string, maximum: nu
 }
 
 /** Shared per-owner and global bounds across all issue-11 upload purposes. */
-export async function reserveUploadResources(userId: number, bytes: number): Promise<void> {
+export async function reserveUploadResources(userId: number, bytes: number, additional: readonly SecurityBudgetReservation[] = []): Promise<void> {
   if (!Number.isSafeInteger(userId) || userId < 1 || !Number.isSafeInteger(bytes) || bytes < 1) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid upload.' });
   }
   const subjectId = String(userId);
-  for (const policy of [
+  await reserveSecurityBudgets([
     { operation: 'uploads:global:day', subjectId: 'global', limit: 10_000, windowSeconds: UPLOAD_DAY_SECONDS },
     { operation: 'uploads:owner:day', subjectId, limit: 30, windowSeconds: UPLOAD_DAY_SECONDS },
     { operation: 'uploads:owner:bytes:day', subjectId, units: bytes, limit: 250 * 1024 * 1024, windowSeconds: UPLOAD_DAY_SECONDS },
     { operation: 'uploads:owner:cumulative', subjectId, limit: 500, windowSeconds: UPLOAD_CUMULATIVE_SECONDS },
     { operation: 'uploads:owner:bytes:cumulative', subjectId, units: bytes, limit: 2 * 1024 * 1024 * 1024, windowSeconds: UPLOAD_CUMULATIVE_SECONDS },
     { operation: 'uploads:global:bytes:day', subjectId: 'global', units: bytes, limit: 10 * 1024 * 1024 * 1024, windowSeconds: UPLOAD_DAY_SECONDS },
-  ]) await reserveSecurityBudget(policy);
+    ...additional,
+  ]);
 }
 
 /** No queued decoded bodies. Durable leases complement per-process allocation caps. */
 export async function withUploadAdmission<T>(userId: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (!Number.isSafeInteger(userId) || userId < 1) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid upload.' });
+  admitLocalAttempt(userId);
   if (activeOwners.size >= MAX_ACTIVE_LOCAL || activeOwners.has(userId)) {
     throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'An upload is already active. Please retry shortly.' });
   }
@@ -72,6 +100,7 @@ export async function withUploadAdmission<T>(userId: number, work: (signal: Abor
   let releaseOwner: (() => Promise<void>) | undefined;
   let releaseGlobal: (() => Promise<void>) | undefined;
   try {
+    signal.throwIfAborted();
     releaseOwner = await acquireSecurityLease({ operation: 'uploads:owner:active', subjectId: String(userId), limit: 1, ttlSeconds: 90 });
     signal.throwIfAborted();
     releaseGlobal = await acquireSecurityLease({ operation: 'uploads:global:active', subjectId: 'global', limit: 8, ttlSeconds: 90 });

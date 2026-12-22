@@ -15,7 +15,8 @@ vi.mock('./db', () => ({
   getArtistProfileByUserId: f.unexpected, getSubscriptionByUserId: f.unexpected,
 }));
 vi.mock('./storage', () => ({ storagePut: f.put, storageGet: f.unexpected }));
-vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, acquireSecurityLease: f.lease }));
+// SQL atomicity is covered with real pools; keep per-policy transport assertions.
+vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, reserveSecurityBudgets: async (policies: any[]) => { for (const policy of policies) await f.reserve(policy); }, acquireSecurityLease: f.lease }));
 vi.mock('./_core/env', () => ({ ENV: { cookieSecret: 'avatar-fixture-not-a-live-secret', forgeApiUrl: '', forgeApiKey: '' } }));
 vi.mock('./_core/sdk', () => ({ sdk: { createSessionToken: f.unexpected, requireRecentAuthentication: f.unexpected } }));
 vi.mock('./email', () => ({ sendEmail: f.unexpected }));

@@ -6,7 +6,7 @@ vi.mock('./db', () => new Proxy({ getDb: f.getDb, getPool: f.getPool, getVenuePr
 vi.mock('./_core/env', () => ({ ENV: { get cookieSecret() { return f.secret; }, forgeApiUrl: '', forgeApiKey: '' } }));
 vi.mock('./storage', () => ({ storagePut: f.put, storageGet: () => { throw new Error('Unexpected storage read'); } }));
 vi.mock('./email', () => new Proxy({}, { get: (_, key) => key === 'then' ? undefined : () => { throw new Error('Unexpected email'); } }));
-vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, acquireSecurityLease: f.lease }));
+vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, reserveSecurityBudgets: async (policies: any[]) => { for (const policy of policies) await f.reserve(policy); }, acquireSecurityLease: f.lease }));
 import { venueRouter } from './routers/venue';
 import { disputeRouter } from './routers/dispute';
 import { appRouter } from './routers';
@@ -115,7 +115,7 @@ describe('actual dispute evidence router and locked append service', () => {
     const result = await disputeRouter.createCaller(ctx()).uploadEvidence(evidence);
     expect(result.success).toBe(true); expect(f.reserve).toHaveBeenCalledTimes(8);
     expect(f.reserve).toHaveBeenCalledWith(expect.objectContaining({ operation: 'evidence:dispute:bytes', units: 3, limit: 50000000 }));
-    expect(sql.calls[0][0]).toContain('FOR UPDATE'); expect(sql.dispute.evidenceUrls).toBe(JSON.stringify([result.url])); expect(sql.commit).toHaveBeenCalledTimes(1);
+    expect(sql.calls[0][0]).toContain('FOR UPDATE'); expect(sql.dispute.evidenceUrls).toBe(JSON.stringify([result.url])); expect(sql.commit).toHaveBeenCalledTimes(2);
   });
   it.each([{ evidenceUrls: JSON.stringify(Array(10).fill('https://fixture.invalid/a')) }, { evidenceUrls: '{}' }, { evidenceUrls: 'malformed' }, { status: 'resolved' }])('rejects full/malformed/closed disputes before storage (%j)', async patch => {
     Object.assign(sql.dispute, patch);
@@ -125,9 +125,9 @@ describe('actual dispute evidence router and locked append service', () => {
     f.dispute.mockResolvedValueOnce({ ...sql.dispute }); sql.dispute.reporterId = 99;
     await expect(disputeRouter.createCaller(ctx()).uploadEvidence(evidence)).rejects.toMatchObject({ code: 'FORBIDDEN' }); expect(f.put).not.toHaveBeenCalled();
   });
-  it('denies quota before object persist and rolls back', async () => {
+  it('denies quota after releasing preflight connection and before object persistence', async () => {
     f.reserve.mockRejectedValueOnce(new TRPCError({ code: 'TOO_MANY_REQUESTS' }));
-    await expect(disputeRouter.createCaller(ctx()).uploadEvidence(evidence)).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' }); expect(f.put).not.toHaveBeenCalled(); expect(sql.rollback).toHaveBeenCalledTimes(1);
+    await expect(disputeRouter.createCaller(ctx()).uploadEvidence(evidence)).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' }); expect(f.put).not.toHaveBeenCalled(); expect(sql.release).toHaveBeenCalledTimes(1); expect(sql.rollback).not.toHaveBeenCalled();
   });
   it('does not return success if post-upload DB append fails (reservation retained)', async () => {
     sql.failUpdate = true;

@@ -4,6 +4,7 @@ import { publicProcedure, protectedProcedure, router } from "../_core/trpc";
 import * as db from "../db";
 import { sendDisputeStatusUpdate, sendDisputeFiled } from "../email";
 import { uploadBoundedDisputeEvidence } from '../services/disputeEvidenceSecurity';
+import { isClientBookingSource, resolveBookingParties } from '../services/bookingPartyPolicy';
 
 const disputeTypeSchema = z.enum([
   "payment_issue",
@@ -43,11 +44,12 @@ export const disputeRouter = router({
 
       // Determine if the authenticated user is actually a party to this booking.
       const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
-      const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
-      const isArtist = artistProfile?.id === booking.artistId;
-      const isVenue = venueProfile?.id === booking.venueId;
-      if (!isArtist && !isVenue) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "Only artists and venues can file disputes" });
+      const venueProfile = isClientBookingSource(booking.bookingSource) ? null : await db.getVenueProfileByUserId(ctx.user.id);
+      const parties = resolveBookingParties(booking, {
+        userId: ctx.user.id, artistProfileId: artistProfile?.id, venueProfileId: venueProfile?.id,
+      });
+      if (!parties.isParty) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Only booking parties can file disputes" });
       }
 
       // Check if dispute already exists for this booking
@@ -58,13 +60,15 @@ export const disputeRouter = router({
 
       // Determine respondent
       let respondentId: number;
-      if (isVenue) {
-        // Venue is reporting — respondent is the artist's user ID
+      if (parties.isBooker) {
+        // The actual venue/client booker reports the artist's account.
         const bookingArtistProfile = await db.getArtistProfileById(booking.artistId);
         if (!bookingArtistProfile) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Artist not found" });
         }
         respondentId = bookingArtistProfile.userId;
+      } else if (isClientBookingSource(booking.bookingSource)) {
+        respondentId = booking.venueId;
       } else {
         // Artist is reporting — respondent is the venue's user ID
         const bookingVenueProfile = await db.getVenueProfileById(booking.venueId);
@@ -345,8 +349,10 @@ export const disputeRouter = router({
       const booking = await db.getBookingById(input.bookingId);
       if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found" });
       const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
-      const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
-      const isParty = artistProfile?.id === booking.artistId || venueProfile?.id === booking.venueId;
+      const venueProfile = isClientBookingSource(booking.bookingSource) ? null : await db.getVenueProfileByUserId(ctx.user.id);
+      const { isParty } = resolveBookingParties(booking, {
+        userId: ctx.user.id, artistProfileId: artistProfile?.id, venueProfileId: venueProfile?.id,
+      });
       if (!isParty && ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "Not authorized for this booking" });
       }

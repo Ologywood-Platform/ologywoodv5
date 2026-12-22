@@ -2522,6 +2522,7 @@ export async function getVenueBookingsByDateRange(
   const venueBookings = await db.select().from(bookings)
     .where(and(
       eq(bookings.venueId, venueId),
+      sql`COALESCE(${bookings.bookingSource}, '') NOT IN ('client', 'client_booking')`,
       gte(bookings.eventDate, new Date(startStr)),
       lte(bookings.eventDate, new Date(endStr))
     ));

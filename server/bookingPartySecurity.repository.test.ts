@@ -3,7 +3,7 @@ import { MySqlDialect } from 'drizzle-orm/mysql-core';
 
 const f = vi.hoisted(() => ({
   predicates: [] as any[],
-  rows: [{ id: 71, artistId: 9, venueId: 42, bookingSource: 'venue_dashboard' }],
+  rows: [{ id: 71, artistId: 9, venueId: 42, bookingSource: 'venue_dashboard', eventDate: '2027-01-10', eventTime: '20:00', status: 'confirmed' }],
   createPool: vi.fn(), drizzle: vi.fn(), getConnection: vi.fn(), query: vi.fn(), release: vi.fn(),
 }));
 vi.mock('mysql2/promise', () => ({ default: { createPool: f.createPool } }));
@@ -66,5 +66,15 @@ describe('actual db.ts source-discriminated booking repository (transport isolat
     expect(compiled().sql).toContain("NOT IN ('client', 'client_booking')");
     expect(compiled().params).toEqual([42]);
     expect(f.query).toHaveBeenCalledTimes(1); // Connection probe only; no real database transport.
+  });
+
+  it('source-scopes the compatibility venue calendar before artist enrichment', async () => {
+    const result = await repository.getVenueBookingsByDateRange(42, new Date('2027-01-01Z'), new Date('2027-01-31Z'));
+    const query = new MySqlDialect().sqlToQuery(f.predicates[0]);
+    expect(query.sql).toContain("COALESCE(`bookings`.`bookingSource`, '') NOT IN ('client', 'client_booking')");
+    expect(query.sql).toContain('`bookings`.`venueId` = ?');
+    expect(query.params).toEqual([42, '2027-01-01 00:00:00.000', '2027-01-31 00:00:00.000']);
+    expect(result).toEqual([{ id: 71, artistId: 9, artistName: 'Unknown', eventDate: '2027-01-10', eventTime: '20:00', status: 'confirmed' }]);
+    expect(f.predicates).toHaveLength(2);
   });
 });

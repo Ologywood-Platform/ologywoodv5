@@ -880,6 +880,7 @@ export const venueRouter = router({
         .from(bookings)
         .where(and(
           eq(bookings.venueId, venueProfile.id),
+          sql`COALESCE(${bookings.bookingSource}, '') NOT IN ('client', 'client_booking')`,
           gte(bookings.createdAt, startDate)
         ));
       const bookingRequests = requestsResult[0]?.count || 0;
@@ -890,6 +891,7 @@ export const venueRouter = router({
         .from(bookings)
         .where(and(
           eq(bookings.venueId, venueProfile.id),
+          sql`COALESCE(${bookings.bookingSource}, '') NOT IN ('client', 'client_booking')`,
           eq(bookings.status, 'confirmed'),
           gte(bookings.createdAt, startDate)
         ));
@@ -901,6 +903,7 @@ export const venueRouter = router({
         .from(bookings)
         .where(and(
           eq(bookings.venueId, venueProfile.id),
+          sql`COALESCE(${bookings.bookingSource}, '') NOT IN ('client', 'client_booking')`,
           eq(bookings.status, 'completed'),
           gte(bookings.createdAt, startDate)
         ));
@@ -944,7 +947,7 @@ export const venueRouter = router({
           // Count confirmed bookings in next 30 days
           const [bookingRows] = await pool.query(
             `SELECT COUNT(*) as cnt FROM bookings 
-             WHERE venueId = ? AND status = 'confirmed' AND eventDate BETWEEN ? AND ?`,
+             WHERE venueId = ? AND COALESCE(bookingSource, '') NOT IN ('client', 'client_booking') AND status = 'confirmed' AND eventDate BETWEEN ? AND ?`,
             [venueId, now.toISOString().split('T')[0], thirtyDaysFromNow.toISOString().split('T')[0]]
           );
           const confirmedCount = (bookingRows as any)[0]?.cnt || 0;

@@ -1,10 +1,11 @@
 import { Request, Response } from 'express';
-import { getDb } from '../db';
-import { bookings, users, artistProfiles } from '../../drizzle/schema';
+import { getDb, getArtistProfileById, getVenueProfileById, getUserById } from '../db';
+import { bookings } from '../../drizzle/schema';
 import { eq, and, lte } from 'drizzle-orm';
 import { sendSettlementReminderEmail } from '../email';
 import { requireVerifiedCronTask } from '../services/cronAuth';
 import { isManagedBookingPayment } from '../services/bookingWorkflowPaymentService';
+import { isClientBookingSource } from '../services/bookingPartyPolicy';
 
 /**
  * Heartbeat handler: POST /api/scheduled/auto-complete-bookings
@@ -72,17 +73,18 @@ export async function autoCompleteBookingsHandler(req: Request, res: Response) {
       const paymentTermsType = booking.paymentTermsType;
       if (paymentTermsType === 'door_split' || paymentTermsType === 'guarantee_vs_percentage') {
         try {
-          // Get venue user info for the email
-          const venueUser = await db.select().from(users).where(eq(users.id, booking.venueId)).limit(1);
-          
-          // Get artist name from artist profiles
-          const artistProfile = await db.select().from(artistProfiles).where(eq(artistProfiles.userId, booking.artistId)).limit(1);
-          const artistName = artistProfile.length > 0 ? artistProfile[0].artistName : 'Artist';
+          // Client sources store an account ID; all other sources store a venue profile ID.
+          const clientSource = isClientBookingSource(booking.bookingSource);
+          const venueProfile = clientSource ? null : await getVenueProfileById(booking.venueId);
+          const bookerUserId = clientSource ? booking.venueId : venueProfile?.userId;
+          const venueUser = bookerUserId != null ? await getUserById(bookerUserId) : null;
+          const artistProfile = await getArtistProfileById(booking.artistId);
+          const artistName = artistProfile?.artistName || 'Artist';
 
-          if (venueUser.length > 0 && venueUser[0].email) {
+          if (venueUser?.email) {
             await sendSettlementReminderEmail({
-              venueEmail: venueUser[0].email,
-              venueName: venueUser[0].name || 'Venue',
+              venueEmail: venueUser.email,
+              venueName: venueProfile?.organizationName || venueUser.name || 'Venue',
               artistName,
               eventDate: booking.eventDate ? new Date(booking.eventDate).toISOString() : new Date().toISOString(),
               bookingId: booking.id,

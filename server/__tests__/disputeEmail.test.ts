@@ -156,7 +156,12 @@ describe("Dispute Email Notifications", () => {
       const checkBlock = routerSource.slice(routerSource.indexOf('checkBookingDispute: protectedProcedure'));
       expect(createBlock).toContain('db.getArtistProfileByUserId(ctx.user.id)');
       expect(createBlock).toContain('db.getVenueProfileByUserId(ctx.user.id)');
-      expect(createBlock).toContain('Only artists and venues can file disputes');
+      expect(createBlock).toContain('resolveBookingParties(booking,');
+      expect(createBlock).toContain('isClientBookingSource(booking.bookingSource) ? null');
+      expect(createBlock).toContain('if (!parties.isParty)');
+      expect(createBlock).toContain('Only booking parties can file disputes');
+      expect(createBlock.indexOf('if (!parties.isParty)')).toBeLessThan(createBlock.indexOf('db.createDispute('));
+      expect(checkBlock).toContain('resolveBookingParties(booking,');
       expect(checkBlock).toContain('Not authorized for this booking');
       expect(checkBlock).toContain('ctx.user.role !== "admin"');
     });

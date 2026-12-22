@@ -9,7 +9,7 @@ vi.mock('./storage', () => ({ storagePut: f.put }));
 vi.mock('./email', () => new Proxy({}, { get: (_, key) => key === 'then' ? undefined : () => { throw new Error('No email in SQL tests'); } }));
 // SQL verification of the shared quota implementation belongs to issue6. Only
 // its transport is isolated here; route/service, row locks and manual DDL are real.
-vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, acquireSecurityLease: f.lease }));
+vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, reserveSecurityBudgets: async (policies: any[]) => { for (const policy of policies) await f.reserve(policy); }, acquireSecurityLease: f.lease }));
 import { venueRouter } from './routers/venue';
 import { disputeRouter } from './routers/dispute';
 import { uploadBoundedDisputeEvidence } from './services/disputeEvidenceSecurity';

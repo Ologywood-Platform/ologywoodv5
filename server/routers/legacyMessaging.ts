@@ -176,7 +176,7 @@ export const legacyMessagingRouter = router({
       return {
         count: await count(
           s,
-          `SELECT COUNT(*) n FROM messages m JOIN bookings b ON b.id=m.bookingId JOIN artist_profiles a ON a.id=b.artistId JOIN venue_profiles v ON v.id=b.venueId WHERE m.recipientId=? AND m.isRead=0 AND b.bookingSource<>'client_booking' AND (a.userId=? OR v.userId=?) AND ((m.senderId=a.userId AND m.recipientId=v.userId) OR (m.senderId=v.userId AND m.recipientId=a.userId))`,
+          `SELECT COUNT(*) n FROM messages m JOIN bookings b ON b.id=m.bookingId JOIN artist_profiles a ON a.id=b.artistId JOIN venue_profiles v ON v.id=b.venueId WHERE m.recipientId=? AND m.isRead=0 AND COALESCE(b.bookingSource,'') NOT IN ('client','client_booking') AND (a.userId=? OR v.userId=?) AND ((m.senderId=a.userId AND m.recipientId=v.userId) OR (m.senderId=v.userId AND m.recipientId=a.userId))`,
           [ctx.user.id, ctx.user.id, ctx.user.id]
         ),
       };

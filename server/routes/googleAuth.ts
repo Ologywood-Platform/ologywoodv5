@@ -11,6 +11,7 @@ import { persistAvatarToS3 } from '../utils/persistAvatar';
 import { createOAuthState, safeOAuthReturnPath, verifyOAuthState } from '../services/oauthState';
 import { singleQueryString } from './routeInput';
 import { authenticateGoogleIdentity } from '../services/googleIdentityService';
+import { htmlSafeJson } from '../utils/htmlSafeJson';
 
 const router = Router();
 
@@ -239,7 +240,7 @@ router.get('/google/callback', async (req: Request, res: Response) => {
 <html><head><meta charset="utf-8"><title>Signing in...</title>
 <style>body{font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f9fafb;color:#374151;}</style>
 </head><body><p>Signing you in...</p>
-<script>window.location.replace(${JSON.stringify(redirectUrl)});</script>
+<script>window.location.replace(${htmlSafeJson(redirectUrl)});</script>
 </body></html>`);
   } catch (error) {
     console.error('[Google OAuth] Callback error', { error: error instanceof Error ? error.name : 'UnknownError' });

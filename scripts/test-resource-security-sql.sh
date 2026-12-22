@@ -35,4 +35,5 @@ SQL
 umask 077
 printf '{"host":"127.0.0.1","port":%s,"user":"resource_test","password":"%s","database":"%s"}\n' "$port" "$password" "$schema" >"$config"
 printf 'Isolated issue-11 MariaDB ready; guarded disposable schema: %s\n' "$schema"
-bash scripts/test-controlled.sh server/profileEvidenceResourceSecurity.sql.test.ts
+if (( $# == 0 )); then set -- server/profileEvidenceResourceSecurity.sql.test.ts; fi
+bash scripts/test-controlled.sh "$@"

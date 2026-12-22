@@ -61,7 +61,7 @@ describe("booking message authorization (canonical compatibility adapter)", () =
       "WHERE bookingId=? AND recipientId=? AND isRead=0"
     );
     expect(legacy).toContain("[input.bookingId, ctx.user.id]");
-    expect(legacy).toContain("b.bookingSource<>'client_booking'");
+    expect(legacy).toContain("COALESCE(b.bookingSource,'') NOT IN ('client','client_booking')");
     expect(legacy).toContain(
       "(m.senderId=a.userId AND m.recipientId=v.userId) OR (m.senderId=v.userId AND m.recipientId=a.userId)"
     );

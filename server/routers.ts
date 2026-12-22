@@ -15,7 +15,7 @@ import { assertLegacyBookingPaymentRoute, isManagedBookingPayment, bookingReceip
 import { getBookingWorkflowSnapshot } from "./services/bookingWorkflowService";
 import * as db from "./db";
 import * as schema from "../drizzle/schema";
-import { eq, gte, and } from "drizzle-orm";
+import { eq, gte, and, sql } from "drizzle-orm";
 import { ENV } from "./_core/env";
 import { storagePut } from "./storage";
 import { TRPCError } from "@trpc/server";
@@ -262,6 +262,18 @@ async function isBookingParty(user: { id: number; role: string }, booking: { ven
   return (await getBookingParties(user, booking)).isParty;
 }
 
+/** Preserve the venue-shaped compatibility presentation without crossing ID domains. */
+async function getBookingBooker(booking: Pick<schema.Booking, 'venueId' | 'bookingSource' | 'clientName' | 'venueName' | 'venueAddress'>) {
+  if (!isClientBookingSource(booking.bookingSource)) return db.getVenueProfileById(booking.venueId);
+  const user = await db.getUserById(booking.venueId);
+  return user ? {
+    userId: user.id,
+    organizationName: booking.clientName || user.name || booking.venueName || 'Client',
+    location: booking.venueAddress || '',
+    profilePhotoUrl: null,
+  } : undefined;
+}
+
 function toPublicReview(review: any) {
   if (!review) return null;
   return {
@@ -416,9 +428,11 @@ export const appRouter = router({
       }
 
       // Enrich each contract with booking, signature, and party info
-      const enriched = await Promise.all(
+      const enrichedRows = await Promise.all(
         contractsList.map(async (contract) => {
           const booking = await db.getBookingById(contract.bookingId);
+          if (!booking || booking.artistId !== contract.artistId || booking.venueId !== contract.venueId
+              || !(await getBookingParties(ctx.user, booking)).isParty) return null;
           const sigs = await db.getSignaturesByContractId(contract.id);
           const artistSig = sigs.find(s => s.signerRole === 'artist');
           const venueSig = sigs.find(s => s.signerRole === 'venue');
@@ -431,7 +445,7 @@ export const appRouter = router({
           const artistProf = await db.getArtistProfileById(contract.artistId);
           if (artistProf) artistName = artistProf.artistName || artistName;
 
-          const venueProf = await db.getVenueProfileById(contract.venueId);
+          const venueProf = await getBookingBooker(booking);
           if (venueProf) venueName = venueProf.organizationName || venueName;
 
           // Get rider template name
@@ -464,6 +478,7 @@ export const appRouter = router({
           };
         })
       );
+      const enriched = enrichedRows.filter((row): row is NonNullable<typeof row> => row !== null);
 
       // Sort by most recent first
       enriched.sort((a, b) => {
@@ -493,14 +508,16 @@ export const appRouter = router({
         }
       } catch (_) { /* venue_contracts table may not exist yet */ }
 
-      const enrichedVenueContracts = await Promise.all(
+      const enrichedVenueContractRows = await Promise.all(
         venueContractsList.map(async (vc) => {
           const booking = await db.getBookingById(vc.bookingId);
+          if (!booking || booking.artistId !== vc.artistId || booking.venueId !== vc.venueId
+              || !(await getBookingParties(ctx.user, booking)).isParty) return null;
           let artistName = 'Unknown Artist';
           let venueName = 'Unknown Venue';
           const artistProf = await db.getArtistProfileById(vc.artistId);
           if (artistProf) artistName = artistProf.artistName || artistName;
-          const venueProf = await db.getVenueProfileById(vc.venueId);
+          const venueProf = await getBookingBooker(booking);
           if (venueProf) venueName = venueProf.organizationName || venueName;
 
           return {
@@ -526,6 +543,7 @@ export const appRouter = router({
           };
         })
       );
+      const enrichedVenueContracts = enrichedVenueContractRows.filter((row): row is NonNullable<typeof row> => row !== null);
 
       // Mark rider contracts with source
       const riderWithSource = enriched.map(c => ({ ...c, contractSource: 'rider' as const }));
@@ -1465,7 +1483,9 @@ export const appRouter = router({
             const now = new Date();
             const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
             const monthlyBookings = await database.select().from(schema.bookings)
-              .where(and(eq(schema.bookings.venueId, venueProfile.id), gte(schema.bookings.createdAt, startOfMonth)));
+              .where(and(eq(schema.bookings.venueId, venueProfile.id),
+                sql`COALESCE(${schema.bookings.bookingSource}, '') NOT IN ('client', 'client_booking')`,
+                gte(schema.bookings.createdAt, startOfMonth)));
             if (monthlyBookings.length >= 2) {
               throw new TRPCError({ code: 'FORBIDDEN', message: 'Free plan is limited to 2 booking requests per month. Upgrade to Starter for unlimited bookings.' });
             }
@@ -1794,10 +1814,12 @@ export const appRouter = router({
       // Enrich bookings with venue name and photo
       const enrichedBookings = await Promise.all(
         bookings.map(async (booking) => {
-          let venueName = `Venue #${booking.venueId}`;
+          let venueName = isClientBookingSource(booking.bookingSource)
+            ? booking.venueName || booking.clientName || 'Client event'
+            : `Venue #${booking.venueId}`;
           let venuePhoto: string | null = null;
           try {
-            const venueProfile = await db.getVenueProfileById(booking.venueId);
+            const venueProfile = isClientBookingSource(booking.bookingSource) ? null : await db.getVenueProfileById(booking.venueId);
             if (venueProfile) {
               venueName = venueProfile.organizationName || venueName;
               venuePhoto = venueProfile.profilePhotoUrl || null;
@@ -1879,7 +1901,7 @@ export const appRouter = router({
 
         // Send email notifications based on status change
         const bookingArtistProfile = await db.getArtistProfileById(booking.artistId);
-        const bookingVenueProfile = await db.getVenueProfileById(booking.venueId);
+        const bookingVenueProfile = await getBookingBooker(booking);
         
         if (bookingArtistProfile && bookingVenueProfile) {
           const artistUser = await db.getUserById(bookingArtistProfile.userId);
@@ -2010,14 +2032,11 @@ export const appRouter = router({
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
         }
         
-        // Verify this booking belongs to this venue
-        if (booking.venueId !== venueProfile.id) {
+        // This profile-only compatibility endpoint cannot act for client accounts.
+        if (!resolveBookingParties(booking, { userId: ctx.user.id, venueProfileId: venueProfile.id }).isVenue) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this booking' });
         }
         
-        if (booking.bookingSource === 'client_booking') {
-          throw new TRPCError({ code: 'FORBIDDEN', message: 'This request does not belong to this venue profile.' });
-        }
         const transition = input.status === 'confirmed'
           ? await confirmScheduledBooking(input.id, ctx.user.id, 'venue')
           : await cancelScheduledBooking(input.id, ctx.user.id, 'venue');
@@ -2303,7 +2322,7 @@ export const appRouter = router({
         
         // Send confirmation emails
         const artistProfile = await db.getArtistProfileById(booking.artistId);
-        const venueProfile = await db.getVenueProfileById(booking.venueId);
+        const venueProfile = await getBookingBooker(booking);
         
         if (artistProfile && venueProfile) {
           const artistUser = await db.getUserById(artistProfile.userId);
@@ -2408,7 +2427,8 @@ export const appRouter = router({
         if (!venueProfile) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Only venues can leave reviews' });
         }
-        if (booking.venueId !== venueProfile.id || booking.artistId !== input.artistId) {
+        if (!resolveBookingParties(booking, { userId: ctx.user.id, venueProfileId: venueProfile.id }).isVenue
+            || booking.artistId !== input.artistId) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'You can only review an artist from your completed booking' });
         }
         
@@ -2594,7 +2614,7 @@ export const appRouter = router({
         if (!artistProfile) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Only artists can leave venue reviews' });
         }
-        if (booking.artistId !== artistProfile.id || booking.venueId !== input.venueId) {
+        if (isClientBookingSource(booking.bookingSource) || booking.artistId !== artistProfile.id || booking.venueId !== input.venueId) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'You can only review a venue from your completed booking' });
         }
         
@@ -2637,7 +2657,7 @@ export const appRouter = router({
           const venueProfile = await db.getVenueProfileByUserId(ctx.user.id);
           const artistProfile = await db.getArtistProfileByUserId(ctx.user.id);
           const hasCompletedBooking = artistProfile
-            ? (await db.getBookingsByArtistId(artistProfile.id)).some((booking) => booking.venueId === input.venueId && booking.status === 'completed')
+            ? (await db.getBookingsByArtistId(artistProfile.id)).some((booking) => !isClientBookingSource(booking.bookingSource) && booking.venueId === input.venueId && booking.status === 'completed')
             : false;
           if ((!venueProfile || venueProfile.id !== input.venueId) && !hasCompletedBooking) {
             throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to view these venue reviews' });
@@ -2725,7 +2745,8 @@ export const appRouter = router({
         if (!venueProfile) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Only venues can leave artist reviews' });
         }
-        if (booking.venueId !== venueProfile.id || booking.artistId !== input.artistId) {
+        if (!resolveBookingParties(booking, { userId: ctx.user.id, venueProfileId: venueProfile.id }).isVenue
+            || booking.artistId !== input.artistId) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'You can only review an artist from your completed booking' });
         }
         await db.createArtistReview({
@@ -3564,7 +3585,7 @@ export const appRouter = router({
           const daysUntil = Math.floor((eventDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
           
           const artist = await db.getArtistProfileById(booking.artistId);
-          const venue = await db.getVenueProfileById(booking.venueId);
+          const venue = await getBookingBooker(booking);
           
           if (!artist || !venue) continue;
           

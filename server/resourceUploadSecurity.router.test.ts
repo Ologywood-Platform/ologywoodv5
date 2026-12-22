@@ -8,7 +8,8 @@ const f = vi.hoisted(() => ({ auth: vi.fn(), put: vi.fn(), reserve: vi.fn(), lea
 vi.mock('./_core/sdk', () => ({ sdk: { authenticateRequest: f.auth } }));
 vi.mock('./storage', () => ({ storagePut: f.put }));
 vi.mock('./db', () => ({ getArtistProfileByUserId: f.profile, getSubscriptionByUserId: f.subscription }));
-vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, acquireSecurityLease: f.lease }));
+// Expand the transport fixture only; atomic SQL is exercised by the SQL suite.
+vi.mock('./services/securityOperationBudget', () => ({ reserveSecurityBudget: f.reserve, reserveSecurityBudgets: async (policies: any[]) => { for (const policy of policies) await f.reserve(policy); }, acquireSecurityLease: f.lease }));
 import releaseUpload from './routes/releaseUpload';
 import { inspectUploadBase64, reserveUploadResources, withUploadAdmission } from './services/resourceUploadSecurity';
 import { uploadBoundedProfilePhoto } from './services/profilePhotoSecurity';

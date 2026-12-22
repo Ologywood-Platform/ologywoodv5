@@ -21,6 +21,7 @@ vi.mock("./db", () => ({
 }));
 vi.mock("./services/securityOperationBudget", () => ({
   reserveSecurityBudget: mocks.reserveSecurityBudget,
+  reserveSecurityBudgets: async (policies: any[]) => { for (const policy of policies) await mocks.reserveSecurityBudget(policy); },
   acquireSecurityLease: mocks.acquireSecurityLease,
 }));
 

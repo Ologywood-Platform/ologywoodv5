@@ -4,6 +4,7 @@ import * as db from "../db";
 import { getRiderTemplate } from "../services/riderTemplateService";
 import { sdk } from "../_core/sdk";
 import { positiveRouteId } from "./routeInput";
+import { isClientBookingSource, resolveBookingParties } from '../services/bookingPartyPolicy';
 
 const router = Router();
 
@@ -40,10 +41,12 @@ router.get("/:bookingId/pdf", async (req: Request, res: Response) => {
 
     // Verify user is involved in this booking
     const artistProfile = await db.getArtistProfileByUserId(userId);
-    const venueProfile = await db.getVenueProfileByUserId(userId);
-    const isArtist = artistProfile && booking.artistId === artistProfile.id;
-    const isVenue = venueProfile && booking.venueId === venueProfile.id;
-    if (!isArtist && !isVenue) {
+    const clientBooking = isClientBookingSource(booking.bookingSource);
+    const venueProfile = clientBooking ? null : await db.getVenueProfileByUserId(userId);
+    const parties = resolveBookingParties(booking, {
+      userId, artistProfileId: artistProfile?.id, venueProfileId: venueProfile?.id,
+    });
+    if (!parties.isParty) {
       return res.status(403).json({ error: "Not authorized for this booking" });
     }
 
@@ -73,9 +76,10 @@ router.get("/:bookingId/pdf", async (req: Request, res: Response) => {
 
     // Get artist and venue info
     const artistProf = await db.getArtistProfileById(booking.artistId);
-    const venueProf = await db.getVenueProfileById(booking.venueId);
+    const venueProf = clientBooking ? null : await db.getVenueProfileById(booking.venueId);
     const artistUser = artistProf ? await db.getUserById(artistProf.userId) : null;
-    const venueUser = venueProf ? await db.getUserById(venueProf.userId) : null;
+    const venueUser = clientBooking ? await db.getUserById(booking.venueId)
+      : venueProf ? await db.getUserById(venueProf.userId) : null;
 
     console.log("[Contract PDF] Generating PDF...");
 
@@ -255,7 +259,7 @@ router.get("/:bookingId/pdf", async (req: Request, res: Response) => {
     drawSectionHeader("PARTIES");
     drawKeyValue("Artist", artistProf?.artistName || "N/A");
     drawKeyValue("Artist Email", artistUser?.email || "N/A");
-    drawKeyValue("Venue", venueProf?.organizationName || "N/A");
+    drawKeyValue("Venue", clientBooking ? booking.clientName || venueUser?.name || booking.venueName || 'Client' : venueProf?.organizationName || "N/A");
     drawKeyValue("Venue Email", venueUser?.email || "N/A");
     y -= 5;
 

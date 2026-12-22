@@ -1,6 +1,6 @@
 # Security remediation — December 22, 2026
 
-The application repair candidate passed its combined local release checks. It remains unpublished. The managed security recheck is the next gate; the twelve earlier findings remain open until that service confirms their status. Public database ingress, excessive runtime database privileges and remaining dependency advisories are unresolved.
+The first managed recheck resolved eleven initial findings and left one booking access-control finding open. It also reported three new findings. The follow-up repairs passed their combined local checks. The permitted second managed recheck is the remaining source-review gate. The candidate remains unpublished. Public database ingress, excessive runtime database privileges and remaining dependency advisories are unresolved.
 
 The preserved incident investigation established probing. It did not establish successful compromise. This repair does not convert that historical observation into a breach finding. Original forensic records and the evidence manifest were kept outside the repository and were not overwritten.
 
@@ -18,18 +18,24 @@ Google linking requires Google's strict verified-email claim and a locked curren
 | --- | --- |
 | Private events | Legacy REST and alternate tRPC paths enforce parent visibility and actual ownership. Portfolio pagination, totals, recent photos and stats use the same SQL visibility predicate before limiting or counting. Dangling parents fail closed. |
 | Paid downloads | A bound buyer account ID wins over mailbox matching. Unbound guest mailbox access requires current email verification. Existing exact guest-checkout capabilities remain supported. |
-| Booking parties | Client sources use account IDs; venue sources use venue-profile IDs. Client lists use the dedicated account-scoped repository. |
+| Booking parties | Client sources use account IDs; venue sources use venue-profile IDs. The policy also covers contract dashboards/PDFs, calendar feeds, disputes, reviews/event authority, legacy messaging and booking counts. Receipts, reminders and display data resolve the actual account/profile domain. |
 | Live-session links | Unpaid, cancelled or refunded fan bookings receive no private join link, including reminder mail. Host and legitimate free/public paths remain available. |
 | Saved riders | Current paid/trial/owner/complimentary entitlement is checked on saved-template writes. Historical owned reads, export/removal and basic booking agreements retain their existing policy. |
 | AI operations | Durable per-account/IP/global quotas and active leases bound expensive operations. Model output limits reach the actual transport. Canonical free Help responses remain available. |
 | Performance requests | Durable admission precedes effects. The pending-request duplicate gate runs inside the existing participant-lock transaction, before booking/PDF/workflow effects. |
 | Venue verification | Issuance is persisted and bound to the current account mailbox. Canonical and direct venue redemption share single-use account/venue transaction semantics. Proof of one mailbox never verifies a different public venue contact address. |
 | Outbound fetches | Public A/AAAA validation and pinned DNS prevent re-resolution to unapproved destinations. Redirects and compression are refused. Streamed bytes, elapsed time and calendar entry/date ranges are bounded. |
-| Return paths | Shared validation permits only bounded root-relative paths and checks each decoding layer. Valid token/query encoding is preserved. |
-| Uploads | Authentication, ownership, entitlement/capacity and shared admission precede multipart/raw allocation. Multipart bodies spool to bounded disk storage. Storage calls carry cancellation signals. |
-| Images, evidence and views | Profile/avatar bytes are normalized and dimension-bounded. Stable per-owner/type keys avoid new random replacement objects. Mutable proxy keys bypass caching. Evidence appends are locked; new venue views are deduplicated and linked to bounded retention. |
+| Return paths | Shared validation permits only bounded root-relative paths and checks each decoding layer. Google, Spotify and Manus HTML script sinks use one HTML-safe JSON serializer. Valid token/query encoding and mobile session exchange are preserved. |
+| Uploads | Exact trusted Origin is checked before authentication, quotas or parsing. Authentication, ownership, entitlement/capacity and shared admission precede multipart/raw allocation. Multipart bodies spool to bounded disk storage. Storage calls carry cancellation signals. |
+| Images, evidence and views | Profile/avatar bytes are normalized and dimension-bounded. Stable per-owner/type keys avoid new random replacement objects. Mutable proxy keys bypass caching. Evidence preflight/final append use short locks, with storage outside database connections. New venue views are deduplicated and linked to bounded retention. |
 
 The parent also corrected the shared profile-upload deadline to start before durable lease acquisition. Late lease acknowledgments cannot start work after the absolute deadline. A late upload callback result cannot authorize subsequent metadata persistence.
+
+Upload owner/global count and byte reservations now commit in one canonically ordered transaction. Any admission denial rolls back every counter. A bounded per-process attempt window reduces pressure before lease acquisition; durable SQL quotas remain the cross-instance authority. Admitted failed provider work stays charged.
+
+Dispute evidence is uploaded between a short preflight and a fresh locked append. The final transaction rechecks reporter, status and capacity, and appends to the current array. Persisted attempt receipts limit new failed/unreferenced evidence to the existing ten-file/50 MB ten-year policy. Storage has no deletion API; orphan cleanup is a separate operation. SQL calls are not cancellable, so ambiguous commits remain charged and late results cannot return success.
+
+Upload Origin trust uses exact production/configured frontend origins, never a request host or a domain suffix. Cookie-only requests without Origin are denied. The two exact current sandbox Preview origins are explicitly allowed only in development. Reconcile that public configuration after runtime replacement; production does not inherit it. Preview cookie attributes are unchanged.
 
 ## Runtime preparation already completed
 
@@ -53,7 +59,7 @@ The project pins pnpm 10.18.0. The older 10.4.1 manager ignored the required wor
 
 The initial application shell exceeded its unchanged ceiling by 153 bytes. Deferring the existing 404 page reduced the final shell to 596,807 bytes. The security validator and all size ceilings were preserved. The 404 page passed desktop/mobile rendering checks.
 
-## Combined validation
+## First candidate validation before the recheck
 
 All unit/router checks ran through `scripts/test-controlled.sh`, with runtime secrets removed, dotenv disabled and external HTTP/fetch denied. Database mutation proofs used fresh disposable loopback MariaDB instances, not the shared runtime database.
 
@@ -76,9 +82,26 @@ Each disposable SQL runner confirmed cleanup of its owned process, credentials, 
 
 Earlier failures remain in the private evidence directory. They include the initial combined failures, obsolete fixture assumptions, a bad Dockerfile continuation edit, the initial bundle excess, a browser selector collision and a preview restart interruption. Test fixes retained permission denials and adapted only obsolete source expectations or external transport fixtures. No unsafe parser order or ownership fallback was restored.
 
+## Follow-up repair validation
+
+The final full suite ran against a frozen executable/test source set. TypeScript was rerun after the only subsequent test changes. The production build's application source remained unchanged through final validation.
+
+| Gate | Follow-up outcome |
+| --- | --- |
+| Complete controlled regression | 493 files passed; 17 opt-in files skipped. 8,032 tests passed; 322 skipped; zero failures. |
+| Actual quota/lease and evidence SQL | 59 distinct tests passed across three fresh disposable suites, including 25 new atomicity/concurrency/no-connection-during-storage cases. The parent independently repeated those 25 cases on another fresh database. |
+| Exact Preview Origin integration | 159 controlled middleware/handler tests passed, including two new development-only exact-origin regressions. These tests overlap the complete suite. |
+| TypeScript | Fresh secret-free check passed. |
+| Production build and bundle limits | Client, public SSR and server passed; the four original bundle sizes/ceilings above are unchanged. |
+| Static and runtime checks | Shell syntax, whitespace and executable/test source stability passed. Existing managed Preview health returned HTTP 200. |
+
+The first follow-up full run preserved four failures in old source-string assertions. They expected a one-source client exclusion, direct numeric equality or an artist/venue-only dispute message. The tests now require the shared two-source policy, party resolver and denial-before-write checks. No application source changed to accommodate them. All four remain covered by new direct-handler collision cases and passed in the final full run.
+
+Provider callbacks were tested locally with fictional identity/session transports. Callback HTML was inspected and parsed as data, not executed. Notification, webhook, cron and historical invoice checks used actual handlers with isolated transports. No provider operation, scheduled job or shared runtime test write was performed. Historical `server/check-reminders.mjs` remains outside the active-entrypoint scope; no old data or notification backfill was attempted.
+
 ## Remaining work before a security-complete release
 
-The managed recheck must confirm whether the twelve source findings are repaired. Its result must be recorded separately from the passing local tests.
+The first managed recheck completed at 16:22:54 UTC: eleven resolved findings, three open high findings and one open medium finding. Its interrupted upload was retried only after a status check confirmed the missing effect. The remaining booking issue and three new findings are repaired locally; only the managed second recheck can close their findings. If the original booking finding persists after that check, stop and report it rather than repeat scans.
 
 The RDS security group still permits public TCP 3306. The runtime credential retains global administrative privileges with grant capability. Existing runtime schema helpers complicate a blind DML-only credential change. A supported private or stable-egress connection path has not been established. Do not guess an IP allowlist, close ingress or revoke grants without a tested cutover.
 

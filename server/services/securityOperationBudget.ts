@@ -70,29 +70,47 @@ async function transaction<T>(work: (connection: PoolConnection) => Promise<T>):
  * Distinct policies must use distinct operation names; changing a window fails closed.
  */
 export async function reserveSecurityBudget(input: SecurityBudgetReservation): Promise<void> {
-  const { operation, subjectId, limit, windowSeconds } = input;
-  const units = input.units === undefined ? 1 : input.units;
-  scope(operation, subjectId);
-  if (!integer(units) || !integer(limit) || !integer(windowSeconds, 315_360_000)) throw unavailable();
-  if (units > limit) throw quota(windowSeconds);
+  await reserveSecurityBudgets([input]);
+}
+
+/** All scopes commit together, including new rows and window resets.
+ * INSERT also locks existing rows, so canonical binary key ordering starts there.
+ * Duplicate keys fail closed rather than silently undercharging or drifting policy.
+ */
+export async function reserveSecurityBudgets(inputs: readonly SecurityBudgetReservation[]): Promise<void> {
+  if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 32) throw unavailable();
+  const policies = Array.from(inputs, input => {
+    if (!input || typeof input !== 'object') throw unavailable();
+    const { operation, subjectId, limit, windowSeconds } = input;
+    const units = input.units === undefined ? 1 : input.units;
+    scope(operation, subjectId);
+    if (!integer(units) || !integer(limit) || !integer(windowSeconds, 315_360_000)) throw unavailable();
+    if (units > limit) throw quota(windowSeconds);
+    return { operation, subjectId, limit, windowSeconds, units };
+  }).sort((a, b) => Buffer.compare(Buffer.from(a.operation), Buffer.from(b.operation)) || Buffer.compare(Buffer.from(a.subjectId), Buffer.from(b.subjectId)));
+  for (let i = 1; i < policies.length; i++) {
+    if (policies[i - 1].operation === policies[i].operation && policies[i - 1].subjectId === policies[i].subjectId) throw unavailable();
+  }
   await transaction(async connection => {
-    await connection.execute(
-      `INSERT INTO security_operation_budgets (operation,subjectId,windowSeconds,windowStartedAt,usedUnits)
-       VALUES (?,?,?,FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))),0)
-       ON DUPLICATE KEY UPDATE operation=VALUES(operation)`, [operation, subjectId, windowSeconds]);
-    const [rows]: any = await connection.execute(
-      `SELECT windowSeconds,windowStartedAt,usedUnits,FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))) AS dbNow
-       FROM security_operation_budgets WHERE operation=? AND subjectId=? FOR UPDATE`, [operation, subjectId]);
-    if (rows.length !== 1 || Number(rows[0].windowSeconds) !== windowSeconds) throw unavailable();
-    const now = safeCount(rows[0].dbNow);
-    let startedAt = safeCount(rows[0].windowStartedAt);
-    let used = safeCount(rows[0].usedUnits);
-    if (now < startedAt) throw unavailable();
-    if (now >= startedAt + windowSeconds) { startedAt = now; used = 0; }
-    if (units > limit - used) throw quota(Math.max(1, startedAt + windowSeconds - now));
-    await connection.execute(
-      'UPDATE security_operation_budgets SET windowStartedAt=?,usedUnits=? WHERE operation=? AND subjectId=?',
-      [startedAt, used + units, operation, subjectId]);
+    for (const { operation, subjectId, limit, windowSeconds, units } of policies) {
+      await connection.execute(
+        `INSERT INTO security_operation_budgets (operation,subjectId,windowSeconds,windowStartedAt,usedUnits)
+         VALUES (?,?,?,FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))),0)
+         ON DUPLICATE KEY UPDATE operation=VALUES(operation)`, [operation, subjectId, windowSeconds]);
+      const [rows]: any = await connection.execute(
+        `SELECT windowSeconds,windowStartedAt,usedUnits,FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))) AS dbNow
+         FROM security_operation_budgets WHERE operation=? AND subjectId=? FOR UPDATE`, [operation, subjectId]);
+      if (rows.length !== 1 || Number(rows[0].windowSeconds) !== windowSeconds) throw unavailable();
+      const now = safeCount(rows[0].dbNow);
+      let startedAt = safeCount(rows[0].windowStartedAt);
+      let used = safeCount(rows[0].usedUnits);
+      if (now < startedAt) throw unavailable();
+      if (now >= startedAt + windowSeconds) { startedAt = now; used = 0; }
+      if (units > limit - used) throw quota(Math.max(1, startedAt + windowSeconds - now));
+      await connection.execute(
+        'UPDATE security_operation_budgets SET windowStartedAt=?,usedUnits=? WHERE operation=? AND subjectId=?',
+        [startedAt, used + units, operation, subjectId]);
+    }
   });
 }
 

@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import * as db from '../db';
 import { notifyFansNewEvent } from '../services/fanNotificationService';
+import { resolveBookingParties } from '../services/bookingPartyPolicy';
 
 function eventErrorKind(error: unknown): string {
   return error instanceof Error ? error.name : 'UnknownError';
@@ -119,7 +120,7 @@ export const eventsRouter = router({
         if (input.bookingId) {
           const booking = await db.getBookingById(input.bookingId);
           if (!booking) throw new Error('Booking not found');
-          if (booking.venueId !== venueProfile.id) throw new Error('Booking does not belong to this venue');
+          if (!resolveBookingParties(booking, { userId: ctx.user.id, venueProfileId: venueProfile.id }).isVenue) throw new Error('Booking does not belong to this venue');
           if (booking.artistId !== input.artistId) throw new Error('Event artist must match the booking artist');
           if (booking.status !== 'confirmed' && booking.status !== 'completed') {
             throw new Error('Can only create events for confirmed bookings');

@@ -3,10 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 for tool in mariadbd mariadb-install-db mariadb; do command -v "$tool" >/dev/null || { echo "Missing $tool"; exit 1; }; done
+config="$PWD/.issue-06-budget-sql.json"
+[[ ! -e "$config" ]] || { echo 'Refusing existing issue-06 SQL config.'; exit 1; }
 base=$(mktemp -d /tmp/ologywood-budget-sql.XXXXXX)
 pid=""
 cleanup() {
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+  rm -f "$config"
   rm -rf "$base"
   echo 'Temporary MariaDB stopped; disposable budget schema/user/data directory removed.'
 }
@@ -30,4 +33,6 @@ CREATE USER 'budget_test'@'127.0.0.1' IDENTIFIED BY '$password';
 GRANT ALL PRIVILEGES ON \`$schema\`.* TO 'budget_test'@'127.0.0.1';
 SQL
 printf 'Isolated MariaDB ready on loopback; guarded disposable schema: %s\n' "$schema"
-env -i PATH="$PATH" HOME="$HOME" NODE_ENV=test CONTROLLED_TEST_NO_EXTERNAL=1 SECURITY_BUDGET_SQL_TEST_OPT_IN=1 SECURITY_BUDGET_SQL_TEST_URL="mysql://budget_test:$password@127.0.0.1:$port/$schema" pnpm exec vitest run server/securityOperationBudget.sql.test.ts --maxWorkers=1 --minWorkers=1
+umask 077
+printf '{"url":"mysql://budget_test:%s@127.0.0.1:%s/%s"}\n' "$password" "$port" "$schema" >"$config"
+bash scripts/test-controlled.sh server/securityOperationBudget.sql.test.ts

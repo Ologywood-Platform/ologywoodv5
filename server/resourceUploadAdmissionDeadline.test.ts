@@ -93,4 +93,26 @@ describe('upload admission absolute deadline', () => {
     vi.mocked(AbortSignal.timeout).mockReturnValue(controller.signal);
     await expect(withUploadAdmission(704, async () => 'retry')).resolves.toBe('retry');
   });
+  it('does not acquire any durable lease if the deadline is already cancelled', async () => {
+    controller.abort(new Error('deadline'));
+    await expect(withUploadAdmission(705, vi.fn())).rejects.toThrow('deadline');
+    expect(transport.acquire).not.toHaveBeenCalled();
+  });
+  it('bounds sequential rejected attempts before any further durable global writes', async () => {
+    transport.acquire.mockReset().mockRejectedValue(new Error('fixture owner denial'));
+    for (let i = 0; i < 60; i++) await expect(withUploadAdmission(706, vi.fn())).rejects.toThrow('fixture owner denial');
+    await expect(withUploadAdmission(706, vi.fn())).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS', retryAfterSeconds: expect.any(Number) });
+    expect(transport.acquire).toHaveBeenCalledTimes(60);
+    expect(transport.acquire.mock.calls.every(([policy]) => policy.operation === 'uploads:owner:active')).toBe(true);
+  });
+  it('reopens an expired attempt window using the monotonic clock without resetting durable quotas', async () => {
+    let now = 1_000_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    transport.acquire.mockReset().mockRejectedValue(new Error('fixture owner denial'));
+    for (let i = 0; i < 60; i++) await expect(withUploadAdmission(707, vi.fn())).rejects.toThrow('fixture owner denial');
+    await expect(withUploadAdmission(707, vi.fn())).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+    now += 60_000;
+    await expect(withUploadAdmission(707, vi.fn())).rejects.toThrow('fixture owner denial');
+    expect(transport.acquire).toHaveBeenCalledTimes(61); expect(transport.reserve).not.toHaveBeenCalled();
+  });
 });

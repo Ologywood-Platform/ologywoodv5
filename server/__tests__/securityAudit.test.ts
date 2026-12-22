@@ -36,7 +36,10 @@ describe('Security Audit Fixes', () => {
     });
     it('verifies actual profile owners and never trusts client email participation', () => {
       expect(service).toContain('a.userId artistUserId,v.userId venueUserId');
-      expect(service.replace(/\s/g, '')).toContain("b.bookingSource===\"client_booking\"");
+      expect(service).toContain('isClientBookingSource(b.bookingSource)');
+      expect(service).toContain("COALESCE(b.bookingSource,'') NOT IN ('client','client_booking')");
+      const policy = readFileSync(join(serverDir, 'services', 'bookingPartyPolicy.ts'), 'utf-8');
+      expect(policy).toContain("source === 'client' || source === 'client_booking'");
       expect(service.replace(/\s/g, '')).toContain("userId!==b.artistUserId&&userId!==b.venueUserId");
     });
     it('enforces recipient identity and rider authorization without admin bypass', () => {

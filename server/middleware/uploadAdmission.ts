@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { getRequestClientIp } from '../utils/clientIp';
 import { reserveSecurityBudget, acquireSecurityLease } from '../services/securityOperationBudget';
+import { hasTrustedUploadOrigin } from '../services/uploadTrustedOrigin';
 
 export class UploadAdmissionError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -36,6 +37,16 @@ function reject(req: Request, res: Response, status: number, message: string) {
   res.status(status).json({ error: message });
 }
 
+/** Install on upload route namespaces before global JSON/form body parsers. */
+export const uploadOriginBoundary: RequestHandler = (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if (!hasTrustedUploadOrigin(req)) {
+    reject(req, res, 403, 'A trusted application Origin is required for uploads');
+    return;
+  }
+  next();
+};
+
 export type UploadAdmissionOptions<T extends { user: { id: number } }> = {
   authorize: (req: Request) => Promise<T>;
   maxBodyBytes: number;
@@ -46,13 +57,19 @@ export type UploadAdmissionOptions<T extends { user: { id: number } }> = {
   budgetBytes?: (context: T) => number;
 };
 
-/** Authentication and authorization finish before budgets, temp files, or any body parser. */
+/** Origin, then authentication/authorization, before budgets, temp files or route parsing. */
 export function admittedUpload<T extends { user: { id: number } }>(
   options: UploadAdmissionOptions<T>,
   parser: RequestHandler | null,
   handler: (req: Request, res: Response, context: T) => Promise<unknown>,
 ): RequestHandler {
   return async (req, res) => {
+    // Recheck here even when mounted without the runtime's pre-parser guard.
+    // No auth synchronization, state, timer, quota or disk allocation on denial.
+    if (!hasTrustedUploadOrigin(req)) {
+      reject(req, res, 403, 'A trusted application Origin is required for uploads');
+      return;
+    }
     const controller = new AbortController();
     const state: AdmissionState = { controller, writes: new Set() };
     states.set(req, state);

@@ -1,5 +1,5 @@
 import express from 'express';
-import request from 'supertest';
+import { browserUploadRequest as request } from './testSupport/uploadOriginFixture';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';

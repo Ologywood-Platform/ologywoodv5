@@ -26,6 +26,7 @@ import { isManagedBookingPayment, bookingReceiptFromCheckout, bookingReceiptFrom
 import type { StripeWebhookMode } from '../services/stripeWebhookMode';
 import { legacyCheckoutEvidence, legacyIntentEvidence, legacyRefundEvidence } from '../services/legacyBookingPayment';
 import { applyScheduledBookingPayment } from '../services/bookingScheduleService';
+import { isClientBookingSource } from '../services/bookingPartyPolicy';
 
 export async function handleStripeWebhook(req: Request, res: Response) {
   const sig = req.headers['stripe-signature'];
@@ -722,9 +723,14 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent,
     const booking = await db.getBookingById(parseInt(bookingId));
     if (booking) {
       const artistProfile = await db.getArtistProfileById(booking.artistId);
-      const venueProfile = await db.getVenueProfileById(booking.venueId);
-      if (artistProfile && venueProfile) {
-        const venueUser = await db.getUserById(venueProfile.userId);
+      const clientSource = isClientBookingSource(booking.bookingSource);
+      const venueProfile = clientSource ? null : await db.getVenueProfileById(booking.venueId);
+      const bookerUserId = clientSource ? booking.venueId : venueProfile?.userId;
+      const venueUser = bookerUserId != null ? await db.getUserById(bookerUserId) : null;
+      const venueName = clientSource
+        ? booking.clientName || venueUser?.name || booking.venueName || 'Client'
+        : venueProfile?.organizationName || 'Venue';
+      if (artistProfile) {
         const eventDateStr = booking.eventDate instanceof Date
           ? booking.eventDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
           : new Date(booking.eventDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -734,7 +740,7 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent,
         if (venueUser?.email) {
           await email.sendPaymentReceipt(
             venueUser.email,
-            venueProfile.organizationName,
+            venueName,
             artistProfile.artistName,
             amount,
             paymentType,
@@ -747,7 +753,7 @@ async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent,
         if (artistUser?.email) {
           await email.sendPaymentReceipt(
             artistUser.email,
-            venueProfile.organizationName,
+            venueName,
             artistProfile.artistName,
             amount,
             paymentType,
@@ -912,14 +918,19 @@ async function handleChargeRefunded(charge: Stripe.Charge, verifiedMode?: Stripe
     // Send refund notification email
     try {
       const artistProfile = await db.getArtistProfileById(booking.artistId);
-      const venueProfile = await db.getVenueProfileById(booking.venueId);
-      if (artistProfile && venueProfile) {
-        const venueUser = await db.getUserById(venueProfile.userId);
+      const clientSource = isClientBookingSource(booking.bookingSource);
+      const venueProfile = clientSource ? null : await db.getVenueProfileById(booking.venueId);
+      const bookerUserId = clientSource ? booking.venueId : venueProfile?.userId;
+      const venueUser = bookerUserId != null ? await db.getUserById(bookerUserId) : null;
+      const venueName = clientSource
+        ? booking.clientName || venueUser?.name || booking.venueName || 'Client'
+        : venueProfile?.organizationName || 'Venue';
+      if (artistProfile) {
         const refundAmount = (charge.amount_refunded || charge.amount) / 100;
         if (venueUser?.email) {
           await email.sendRefundNotification(
             venueUser.email,
-            venueProfile.organizationName,
+            venueName,
             artistProfile.artistName,
             refundAmount,
             'Booking refund processed'
@@ -929,7 +940,7 @@ async function handleChargeRefunded(charge: Stripe.Charge, verifiedMode?: Stripe
         if (artistUser?.email) {
           await email.sendRefundNotification(
             artistUser.email,
-            venueProfile.organizationName,
+            venueName,
             artistProfile.artistName,
             refundAmount,
             'Booking refund processed'

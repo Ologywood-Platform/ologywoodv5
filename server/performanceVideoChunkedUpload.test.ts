@@ -1,5 +1,5 @@
 import express from 'express';
-import request from 'supertest';
+import { browserUploadRequest as request } from './testSupport/uploadOriginFixture';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

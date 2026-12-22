@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { getDb } from '../db';
 import { bookings, users, artistProfiles, venueProfiles } from '../../drizzle/schema';
-import { eq, and, or } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { generateInvoicePDF } from '../invoice-service';
 import { positiveRouteId } from './routeInput';
+import { isClientBookingSource, resolveBookingParties } from '../services/bookingPartyPolicy';
 
 const router = Router();
 
@@ -43,24 +44,18 @@ router.get('/:bookingId/download', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
-    // Check authorization: user must be the artist or venue on this booking
-    let isAuthorized = false;
-    if (booking.venueId === userId) {
-      isAuthorized = true;
-    }
-    // Check if user is the artist (artistId on booking is the profile ID, need to check)
-    if (booking.artistId) {
-      const [artistProfile] = await db.select().from(artistProfiles)
-        .where(and(eq(artistProfiles.id, booking.artistId), eq(artistProfiles.userId, userId)))
-        .limit(1);
-      if (artistProfile) {
-        isAuthorized = true;
-      }
-    }
-    // Admin can also download
-    if (user.role === 'admin') {
-      isAuthorized = true;
-    }
+    // Profile IDs must be scoped to the historical authenticated account.
+    const [ownedArtist] = await db.select().from(artistProfiles)
+      .where(and(eq(artistProfiles.id, booking.artistId), eq(artistProfiles.userId, userId)))
+      .limit(1);
+    const [ownedVenue] = isClientBookingSource(booking.bookingSource) ? [] : await db.select().from(venueProfiles)
+      .where(and(eq(venueProfiles.id, booking.venueId), eq(venueProfiles.userId, userId)))
+      .limit(1);
+    const parties = resolveBookingParties(booking, {
+      userId, artistProfileId: ownedArtist?.id, venueProfileId: ownedVenue?.id,
+    });
+    // Retain this historical handler's explicit admin download compatibility.
+    const isAuthorized = parties.isParty || user.role === 'admin';
 
     if (!isAuthorized) {
       return res.status(403).json({ error: 'You are not authorized to download this invoice' });
@@ -86,18 +81,19 @@ router.get('/:bookingId/download', async (req: Request, res: Response) => {
     let venueName = 'Venue';
     let venueEmail = '';
     if (booking.venueId) {
-      const [venueUser] = await db.select().from(users)
-        .where(eq(users.id, booking.venueId)).limit(1);
+      const clientSource = isClientBookingSource(booking.bookingSource);
+      const [venueProfile] = clientSource ? [] : await db.select().from(venueProfiles)
+        .where(eq(venueProfiles.id, booking.venueId)).limit(1);
+      const bookerUserId = clientSource ? booking.venueId : venueProfile?.userId;
+      const [venueUser] = bookerUserId == null ? [] : await db.select().from(users)
+        .where(eq(users.id, bookerUserId)).limit(1);
       if (venueUser) {
         venueEmail = venueUser.email || '';
         venueName = venueUser.name || 'Venue';
       }
-      // Try to get venue profile name
-      const [venueProfile] = await db.select().from(venueProfiles)
-        .where(eq(venueProfiles.userId, booking.venueId)).limit(1);
-      if (venueProfile) {
-        venueName = venueProfile.organizationName || venueName;
-      }
+      venueName = clientSource
+        ? booking.clientName || venueUser?.name || booking.venueName || 'Client'
+        : venueProfile?.organizationName || venueName;
     }
 
     const totalFee = parseFloat(String(booking.totalFee || '0'));

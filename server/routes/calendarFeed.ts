@@ -18,6 +18,7 @@ import crypto from 'crypto';
 import { bookingCalendarDateLines } from '../services/bookingCalendarFormatting';
 import { ensureScheduleSchema } from '../services/scheduleSchemaService';
 import { positiveRouteId, singleQueryString } from './routeInput';
+import { isClientBookingSource } from '../services/bookingPartyPolicy';
 
 const router = Router();
 
@@ -123,6 +124,7 @@ router.get('/:artistId/bookings.ics', async (req: Request, res: Response) => {
         venueName: bookings.venueName,
         venueAddress: bookings.venueAddress,
         venueId: bookings.venueId,
+        bookingSource: bookings.bookingSource,
         eventType: bookings.eventType,
         createdAt: bookings.createdAt,
         updatedAt: bookings.updatedAt,
@@ -136,7 +138,7 @@ router.get('/:artistId/bookings.ics', async (req: Request, res: Response) => {
       );
 
     // Get venue names for bookings that don't have venueName set
-    const venueIds: number[] = [...new Set(artistBookings.filter((b: any) => !b.venueName && b.venueId).map((b: any) => b.venueId as number))];
+    const venueIds: number[] = [...new Set(artistBookings.filter((b: any) => !isClientBookingSource(b.bookingSource) && !b.venueName && b.venueId).map((b: any) => b.venueId as number))];
     const venueMap = new Map<number, string>();
     
     if (venueIds.length > 0) {
@@ -166,7 +168,7 @@ router.get('/:artistId/bookings.ics', async (req: Request, res: Response) => {
     for (const booking of artistBookings) {
       const dateLines = bookingCalendarDateLines(booking);
 
-      const venueName = booking.venueName || venueMap.get(booking.venueId) || 'Venue';
+      const venueName = booking.venueName || (isClientBookingSource(booking.bookingSource) ? 'Client event' : venueMap.get(booking.venueId)) || 'Venue';
       const location = booking.venueAddress || venueName;
       const eventTypeLabel = booking.eventType 
         ? booking.eventType.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())
@@ -297,7 +299,7 @@ router.get('/venue/:venueId/events.ics', async (req: Request, res: Response) => 
       .where(
         and(
           eq(bookings.venueId, venueId),
-          sql`${bookings.bookingSource} <> 'client_booking'`,
+          sql`COALESCE(${bookings.bookingSource}, '') NOT IN ('client', 'client_booking')`,
           sql`${bookings.status} IN ('confirmed', 'completed')`
         )
       );

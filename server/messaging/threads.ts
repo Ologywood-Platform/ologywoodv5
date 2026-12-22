@@ -1,3 +1,4 @@
+import { isClientBookingSource } from '../services/bookingPartyPolicy';
 import {
   actor,
   ensureMailbox,
@@ -153,12 +154,12 @@ export async function bookingParticipants(s: Sql, bookingId: number) {
       eventDetails: string | null;
     }>(
       s,
-      `SELECT b.id,b.bookingSource,b.eventDetails,a.userId artistUserId,v.userId venueUserId FROM bookings b JOIN artist_profiles a ON a.id=b.artistId JOIN venue_profiles v ON v.id=b.venueId WHERE b.id=?`,
+      `SELECT b.id,b.bookingSource,b.eventDetails,a.userId artistUserId,v.userId venueUserId FROM bookings b JOIN artist_profiles a ON a.id=b.artistId JOIN venue_profiles v ON v.id=b.venueId AND COALESCE(b.bookingSource,'') NOT IN ('client','client_booking') WHERE b.id=?`,
       [bookingId]
     )
   );
   // Client contact email and a coincidental profile numeric ID are not authenticated participation.
-  if (b.bookingSource === "client_booking" || b.artistUserId === b.venueUserId)
+  if (isClientBookingSource(b.bookingSource) || b.artistUserId === b.venueUserId)
     fail("NOT_FOUND");
   return b;
 }

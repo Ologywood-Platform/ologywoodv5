@@ -19,6 +19,7 @@ import bookingCheckoutRoutes from '../routes/bookingCheckout';
 import contractPdfRoutes from '../routes/contractPdf';
 import videoUploadRoutes from '../routes/videoUpload';
 import bookFileRoutes from '../routes/bookFiles';
+import { uploadOriginBoundary } from '../middleware/uploadAdmission';
 import riderDocumentRoutes from '../routes/riderDocuments';
 import calendarFeedRoutes from '../routes/calendarFeed';
 import googleCalendarSyncRoutes from '../routes/googleCalendarSync';
@@ -113,6 +114,10 @@ async function startServer() {
   // Stripe webhook MUST be registered before express.json() for signature verification
   const { handleStripeWebhook } = await import('../webhooks/stripe');
   app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), handleStripeWebhook);
+
+  // Reject untrusted cookie-authenticated upload writes before any body parser.
+  // Admission also checks this independently before authentication or quotas.
+  app.use(['/api/video', '/api/books'], uploadOriginBoundary);
 
   // Media bytes use bounded raw chunks; start metadata never enters the 50 MB JSON parser.
   app.use('/api/media-uploads', express.json({ limit: '16kb' }), mediaUploadRoutes);

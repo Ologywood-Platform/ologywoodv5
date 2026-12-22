@@ -1,5 +1,5 @@
 import express from 'express';
-import request from 'supertest';
+import { browserUploadRequest as request } from './testSupport/uploadOriginFixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
